@@ -31,6 +31,9 @@ const generateFeeReceipt = async (data) => {
   if (!transaction) {
     throw new Error(`Transaction with receipt number ${receiptNumber} not found.`);
   }
+  if (transaction.financialSchemaVersion === 2 || transaction.amountUnit === 'PAISE') {
+    throw new Error('V2 paise receipts use the V2 receipt snapshot; legacy rupee PDF generation is not compatible.');
+  }
 
   return new Promise(async (resolve, reject) => {
     try {

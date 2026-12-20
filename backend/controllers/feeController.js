@@ -22,6 +22,9 @@ const getFeeDetails = async (req, res, next) => {
     const details = await feeService.getStudentFeeDetails(classId, rollNumber, academicYear || '2026-2027');
     return successResponse(res, details, 'Fee details fetched successfully');
   } catch (error) {
+    if (error.code === 'AMBIGUOUS_STUDENT_MATCH') {
+      return errorResponse(res, error.message, 409, { candidates: Array.isArray(error.matches) ? error.matches : [] });
+    }
     if (error.message.includes('not found')) {
       return errorResponse(res, error.message, 404);
     }
@@ -342,6 +345,8 @@ const getMonthlyFinancialSummary = async (req, res, next) => {
       { 
         $match: { 
           status: 'Paid',
+          amountUnit: { $ne: 'PAISE' },
+          financialSchemaVersion: { $ne: 2 },
           academicYear: academicYear
         } 
       },
@@ -483,6 +488,9 @@ const addCustomFee = async (req, res, next) => {
 
     return successResponse(res, details, 'Custom fee added successfully', 201);
   } catch (error) {
+    if (error.code === 'AMBIGUOUS_STUDENT_MATCH') {
+      return errorResponse(res, error.message, 409, { candidates: Array.isArray(error.matches) ? error.matches : [] });
+    }
     if (error.message.includes('not found')) {
       return errorResponse(res, error.message, 404);
     }

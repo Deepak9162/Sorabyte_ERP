@@ -20,9 +20,9 @@ class FeeService {
     return settings.monthlyFeeDueDate || 10;
   }
 
-  async getStatusForMonth(monthName, academicYear, dbStatus, monthlyFeeDueDate = 10, currentDate = new Date()) {
-    if (dbStatus === 'PAID') return 'PAID';
-    if (dbStatus === 'EXEMPTED') return 'EXEMPTED';
+  async getStatusForMonth(monthName, academicYear, dbStatus, monthlyFeeDueDate = 10, currentDate = new Date(), paidAmount = 0) {
+    // PAID is evaluated after checking whether this is a future month.
+    // EXEMPTED is resolved after checking whether the month is in the future.
 
     const startYear = parseInt(academicYear.split('-')[0]); // e.g. 2026
     const monthMapping = {
@@ -46,6 +46,14 @@ class FeeService {
     const monthYear = startYear + mapping.offset;
     const monthIdx = mapping.idx;
 
+    const monthStart = new Date(monthYear, monthIdx, 1);
+    const currentMonthStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+    // A zero-value month may be auto-marked PAID by the ledger hook. Do not
+    // show future months as PAID unless an actual advance payment exists.
+    if (dbStatus === 'EXEMPTED') return 'EXEMPTED';
+    if (dbStatus === 'PAID' && Number(paidAmount || 0) > 0) return 'PAID';
+    if (monthStart > currentMonthStart) return 'UPCOMING';
+
     const dueDate = new Date(monthYear, monthIdx, monthlyFeeDueDate, 23, 59, 59, 999);
 
     if (currentDate >= dueDate) {
@@ -62,6 +70,10 @@ class FeeService {
   async ensureFeeLedger(studentId, academicYear, tuitionFee = 0) {
     const FeeLedger = require('../models/FeeLedger');
     let ledger = await FeeLedger.findOne({ studentId, academicYear });
+    if (ledger?.financialSchemaVersion === 2) {
+      // Phase 03 ledgers are paise-based snapshots. Never let the legacy rupee synchronizer rewrite them.
+      return ledger;
+    }
 
     if (ledger) {
       // Synchronize ledger with student's current profile settings (admission date, discount, transport)
@@ -122,14 +134,27 @@ class FeeService {
           } else {
             // It should NOT be exempted.
             // If it is currently EXEMPTED, restore it to UNPAID and set standard fees
-            if (m.status === 'EXEMPTED') {
+            if (discount >= 100) {
+              // Full tuition discount is a waiver, not a zero-value payment.
+              // Keep real historical payments intact.
+              m.amount = 0;
+              m.status = Number(m.paidAmount || 0) > 0 ? 'PAID' : 'EXEMPTED';
+              modified = true;
+            } else if (m.status === 'EXEMPTED' || (m.status === 'PAID' && Number(m.paidAmount || 0) <= 0)) {
+              // Restore waived or legacy false-PAID months when the discount is removed.
               m.status = 'UNPAID';
               m.amount = finalTuitionFee;
               m.paidAmount = 0;
+              m.paidOn = undefined;
               modified = true;
             } else {
-              // Even if not exempted, make sure amount aligns with tuition base (in case discount was updated)
-              if (m.status === 'UNPAID' && m.amount !== finalTuitionFee) {
+              // Keep genuine collected amounts; update only the outstanding fee base.
+              if (m.status === 'PAID' && Number(m.paidAmount || 0) > 0) {
+                if (m.amount !== m.paidAmount) { m.amount = m.paidAmount; modified = true; }
+              } else if (m.status === 'PARTIAL') {
+                const correctedAmount = Math.max(finalTuitionFee, Number(m.paidAmount || 0));
+                if (m.amount !== correctedAmount) { m.amount = correctedAmount; modified = true; }
+              } else if (m.amount !== finalTuitionFee) {
                 m.amount = finalTuitionFee;
                 modified = true;
               }
@@ -137,7 +162,7 @@ class FeeService {
 
             // Sync Transport
             if (hasSchoolBus) {
-              const expectedTransportFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500;
+              const expectedTransportFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 0;
               if (m.transportStatus === 'EXEMPTED') {
                 m.transportStatus = 'UNPAID';
                 m.transportAmount = expectedTransportFee;
@@ -179,10 +204,11 @@ class FeeService {
       let finalTuitionFee = tuitionFee;
       let studentAdmissionDate = null;
       let hasSchoolBus = false;
- 
+      let discount = 0;
+
       const student = await Student.findById(studentId);
       if (student) {
-        const discount = student.discountPercentage || 0;
+        discount = Number(student.discountPercentage) || 0;
         finalTuitionFee = Math.round(tuitionFee * (1 - (discount / 100)));
         studentAdmissionDate = student.admissionDate || student.createdAt || null;
         hasSchoolBus = student.transportMode === 'School Bus';
@@ -211,33 +237,33 @@ class FeeService {
       };
 
       const monthlyFees = months.map(m => {
-        let status = 'UNPAID';
+        let status = discount >= 100 ? 'EXEMPTED' : 'UNPAID';
         let amount = finalTuitionFee;
- 
+
         if (studentAdmissionDate && !isNaN(startYear)) {
           const mapping = monthMapping[m];
           const monthYear = startYear + mapping.offset;
           const monthIdx = mapping.idx;
- 
+
           const { extractYearMonth } = require('../utils/dateUtils');
           const admYm = extractYearMonth(studentAdmissionDate);
           const admYear = admYm ? admYm.year : new Date(studentAdmissionDate).getFullYear();
           const admMonth = admYm ? admYm.month - 1 : new Date(studentAdmissionDate).getMonth(); // 0-indexed
- 
+
           // If the month-year is BEFORE the student's admission month-year
           if (monthYear < admYear || (monthYear === admYear && monthIdx < admMonth)) {
             status = 'EXEMPTED';
             amount = 0;
           }
         }
- 
-        let transportAmountVal = hasSchoolBus ? (student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500) : 0;
+
+        let transportAmountVal = hasSchoolBus ? (student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 0) : 0;
         let transportStatusVal = hasSchoolBus ? 'UNPAID' : 'EXEMPTED';
         if (status === 'EXEMPTED') {
           transportAmountVal = 0;
           transportStatusVal = 'EXEMPTED';
         }
- 
+
         return {
           month: m,
           amount,
@@ -264,30 +290,82 @@ class FeeService {
   }
 
   /**
-   * Fetch student fee summary using class and roll number
+   * Fetch student fee summary using a class and any supported student identifier.
    */
-  async getStudentFeeDetails(classId, rollNumber, academicYear = '2026-2027') {
+  async getStudentFeeDetails(classId, searchTerm, academicYear = '2026-2027') {
     const FeeLedger = require('../models/FeeLedger');
-    
-    // 1. Find student and populate class info
-    const student = await Student.findOne({ class: classId, rollNumber })
-      .populate('class', 'name tuitionFee');
+    const mongoose = require('mongoose');
+    const normalizedSearch = String(searchTerm ?? '').trim();
+    if (!normalizedSearch) throw new Error('Please enter a student name, roll number, admission number, or student ID');
 
-    if (!student) {
-      throw new Error('Student not found with the given class and roll number');
+    const escapeRegex = (value) => { const slash = String.fromCharCode(92); const specials = '.^$*+?()[]{}|' + slash; return [...value].map((character) => specials.includes(character) ? slash + character : character).join(''); };
+    const selectedClass = mongoose.isValidObjectId(classId)
+      ? await Class.findById(classId).select('_id name tuitionFee').lean()
+      : await Class.findOne({ name: new RegExp('^' + escapeRegex(String(classId).trim()) + '$', 'i') }).select('_id name tuitionFee').lean();
+    if (!selectedClass) throw new Error('Selected academic class was not found');
+
+    const selectedName = String(selectedClass.name || '').trim();
+    const sectionMatch = selectedName.match(/^(.+?)[ -]+([A-Z])$/i);
+    const classScope = [{ class: selectedClass._id }];
+    if (sectionMatch) {
+      const baseClassName = sectionMatch[1].trim();
+      const selectedSection = sectionMatch[2].trim();
+      classScope.push(
+        { className: new RegExp('^' + escapeRegex(selectedName) + '$', 'i') },
+        { className: new RegExp('^' + escapeRegex(baseClassName) + '$', 'i'), section: new RegExp('^' + escapeRegex(selectedSection) + '$', 'i') }
+      );
+    } else {
+      classScope.push({ className: new RegExp('^' + escapeRegex(selectedName) + '(?: *[- ] *[A-Z])?$', 'i') });
     }
 
-    // 2. Fetch or initialize Fee Ledger for the student
-    const ledger = await this.ensureFeeLedger(
-      student._id, 
-      academicYear, 
-      student.class.tuitionFee || 0
-    );
+    const scopeFilter = { $or: classScope };
+    const exactIdentityFilter = {
+      $or: [
+        { rollNumber: new RegExp('^' + escapeRegex(normalizedSearch) + '$', 'i') },
+        { admissionNumber: new RegExp('^' + escapeRegex(normalizedSearch) + '$', 'i') },
+        { studentId: new RegExp('^' + escapeRegex(normalizedSearch) + '$', 'i') },
+        ...(mongoose.isValidObjectId(normalizedSearch) ? [{ _id: normalizedSearch }] : [])
+      ]
+    };
 
+    let matches = await Student.find({ $and: [scopeFilter, exactIdentityFilter] })
+      .populate('class', 'name tuitionFee section')
+      .limit(20);
+    if (matches.length === 0) {
+      matches = await Student.find({
+        $and: [scopeFilter, { fullName: new RegExp(escapeRegex(normalizedSearch), 'i') }]
+      }).populate('class', 'name tuitionFee section').limit(20);
+    }
+    if (matches.length > 1) {
+      const ambiguityError = new Error('Multiple students match this search in the selected class. Please select the correct student below.');
+      ambiguityError.code = 'AMBIGUOUS_STUDENT_MATCH';
+      ambiguityError.matches = matches.map((match) => ({
+        _id: String(match._id),
+        fullName: match.fullName || '',
+        fatherName: match.fatherName || '',
+        rollNumber: match.rollNumber || '',
+        admissionNumber: match.admissionNumber || '',
+        studentId: match.studentId || '',
+        section: match.section || '',
+        className: match.class?.name || match.className || selectedName,
+      }));
+      throw ambiguityError;
+    }
+
+    const student = matches[0];
+    if (!student) throw new Error('Student not found in the selected class');
+    const effectiveClass = student.class || selectedClass;
+    const tuitionFee = Number(effectiveClass.tuitionFee) || 0;
+
+    // Fetch or initialize the ledger using the original student ID.
+    const ledger = await this.ensureFeeLedger(student._id, academicYear, tuitionFee);
+    if (ledger?.financialSchemaVersion === 2 || ledger?.amountUnit === 'PAISE') {
+      throw new Error('This student uses the V2 paise fee ledger. Use the V2 Finance ledger workspace; legacy rupee fee details are not available for this record.');
+    }
     // 3. Aggregate all 'Paid' transactions
     const transactions = await FeeTransaction.find({ 
       student: student._id, 
-      status: 'Paid' 
+      status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 }
     }).populate({
       path: 'student',
       populate: { path: 'class', select: 'name' }
@@ -303,11 +381,11 @@ class FeeService {
 
     if (ledger) {
       for (const m of ledger.monthlyFees) {
-        const dynamicStatus = await this.getStatusForMonth(m.month, ledger.academicYear, m.status, monthlyFeeDueDate, currentDate);
-        
+        const dynamicStatus = await this.getStatusForMonth(m.month, ledger.academicYear, m.status, monthlyFeeDueDate, currentDate, m.paidAmount);
+
         let dynamicTransportStatus = m.transportStatus;
         if (m.transportStatus !== 'EXEMPTED') {
-          dynamicTransportStatus = await this.getStatusForMonth(m.month, ledger.academicYear, m.transportStatus, monthlyFeeDueDate, currentDate);
+          dynamicTransportStatus = await this.getStatusForMonth(m.month, ledger.academicYear, m.transportStatus, monthlyFeeDueDate, currentDate, m.transportPaidAmount);
         }
 
         const tuitionPending = m.status === 'EXEMPTED' ? 0 : Math.max(0, m.amount - m.paidAmount);
@@ -379,7 +457,7 @@ class FeeService {
       student: {
         id: student._id,
         fullName: student.fullName,
-        class: student.class.name,
+        class: effectiveClass.name || selectedClass.name,
         rollNumber: student.rollNumber,
         transportMode: student.transportMode || 'Private',
         transportFee: student.transportFee !== undefined ? student.transportFee : 0,
@@ -397,13 +475,16 @@ class FeeService {
         dueFee: dueFeeTotal + customDueTotal,
         upcomingFee: upcomingFeeTotal
       } : {
-        totalFee: (student.class.tuitionFee || 0) * 12,
+        totalFee: tuitionFee * 12,
         paidFee: 0,
         dueFee: 0,
-        upcomingFee: (student.class.tuitionFee || 0) * 12
+        upcomingFee: tuitionFee * 12
       },
       ledger: ledger ? {
         academicYear: ledger.academicYear,
+        financialSchemaVersion: ledger.financialSchemaVersion || 1,
+        amountUnit: ledger.amountUnit || 'LEGACY_RUPEES',
+        academicSession: ledger.academicSession || null,
         monthlyBreakdown: monthlyBreakdown,
         customFees: customFeesList
       } : null,
@@ -412,7 +493,7 @@ class FeeService {
   }
 
   /**
-   * Record a new fee payment (Transaction-Safe)
+   * Record a legacy fee payment. Multi-document atomicity is pending replica-set deployment support.
    */
   async processPayment(studentId, paymentData) {
     const mongoose = require('mongoose');
@@ -420,6 +501,14 @@ class FeeService {
     const { amount, type, transactionId, remarks, dueDate, month, academicYear, paymentMode, includeTransport, selectedCustomFeeIds } = paymentData;
 
     try {
+      // Reuse an existing transaction when a client retries the same payment attempt
+      // after a timeout or a lost HTTP response. This prevents duplicate collection.
+      const normalizedTransactionId = String(transactionId || '').trim();
+      if (normalizedTransactionId) {
+        const existingTransaction = await FeeTransaction.findOne({ transactionId: normalizedTransactionId, amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 } });
+        if (existingTransaction) return existingTransaction;
+      }
+
       // Normalize month to a string for FeeTransaction database record and target months array
       let monthDbValue = '';
       let targetMonths = [];
@@ -446,28 +535,88 @@ class FeeService {
       });
 
       // 1. Generate unique receipt number
-      const receiptNumber = await generateReceiptNumber();
+      // Validate selected months against the current synchronized ledger before creating a receipt.
+      const studentForValidation = await Student.findById(studentId).populate('class');
+      if (!studentForValidation) throw new Error('Student not found');
+      // Registered billing identities override the implicit legacy compatibility path.
+      const AcademicSession = require('../models/AcademicSession');
+      const FinancialLedgerIdentity = require('../models/FinancialLedgerIdentity');
+      const sessionForBilling = await AcademicSession.findOne({
+        instituteKey: String(studentForValidation.instituteKey || 'default'),
+        $or: [{ sessionName: String(academicYear) }, { sessionName: String(academicYear).replace(/-/g, '/') }]
+      }).lean();
+      if (sessionForBilling) {
+        const registeredAuthorities = await FinancialLedgerIdentity.find({
+          instituteKey: String(studentForValidation.instituteKey || 'default'),
+          student: studentForValidation._id,
+          academicSession: sessionForBilling._id
+        }).lean();
+        require('./billingAuthorityService').assertLegacyAuthorityState(registeredAuthorities);
+      }
+      const tuitionFeeForValidation = studentForValidation?.class?.tuitionFee || 0;
+      const existingBillingLedger = await FeeLedger.findOne({ studentId, academicYear }).select('financialSchemaVersion feeItems');
+      if (existingBillingLedger?.financialSchemaVersion === 2 && existingBillingLedger.feeItems?.length) {
+        throw new Error('This student is using the new paise-based fee ledger. Live payment processing is not enabled for Phase 03; do not collect through the legacy receipt screen.');
+      }
+      const ledgerForValidation = await this.ensureFeeLedger(studentId, academicYear, tuitionFeeForValidation);
+      const monthlyFeeDueDate = await this.getMonthlyFeeDueDate();
+      const currentDate = new Date();
 
-      // 2. Create a new transaction record
-      const transaction = await FeeTransaction.create({
-        student: studentId,
-        amount,
-        type,
-        status: 'Paid',
-        paymentDate: new Date(),
-        dueDate: dueDate || new Date(),
-        transactionId,
-        receiptNumber,
-        month: monthDbValue,
-        academicYear,
-        remarks,
-        paymentMode
-      });
+      for (const monthName of targetMonths) {
+        const monthEntry = ledgerForValidation.monthlyFees.find((entry) => entry.month === monthName);
+        if (!monthEntry) throw new Error(`Month ${monthName} not found in the fee ledger`);
+        const effectiveStatus = await this.getStatusForMonth(
+          monthName,
+          ledgerForValidation.academicYear,
+          monthEntry.status,
+          monthlyFeeDueDate,
+          currentDate,
+          monthEntry.paidAmount
+        );
+        if (!['DUE', 'PARTIAL', 'UPCOMING'].includes(effectiveStatus)) {
+          throw new Error(`${monthName} cannot be selected for payment because its status is ${effectiveStatus}`);
+        }
+      }
 
-      // 3. Update the FeeLedger (ensure it exists with student's class tuition fee)
-      const student = await Student.findById(studentId).populate('class');
-      const tuitionFee = student?.class?.tuitionFee || 0;
-      const ledger = await this.ensureFeeLedger(studentId, academicYear, tuitionFee);
+      // Reject overpayment before creating a transaction or receipt. Never push excess
+      // money into an arbitrary last-selected month.
+      const { rupeesToPaise, addPaise } = require('../utils/money');
+      const asPaise = (value) => rupeesToPaise(String(value == null ? 0 : value));
+      let selectedOutstandingPaise = 0;
+
+      if (Array.isArray(selectedCustomFeeIds)) {
+        for (const customFeeId of selectedCustomFeeIds) {
+          const customEntry = (ledgerForValidation.customFees || []).find((entry) => String(entry._id) === String(customFeeId));
+          if (!customEntry) throw new Error('A selected custom fee was not found in this student ledger');
+          const customDue = Math.max(0, asPaise(customEntry.amount || 0) - asPaise(customEntry.paidAmount || 0));
+          selectedOutstandingPaise = addPaise(selectedOutstandingPaise, customDue);
+        }
+      }
+
+      for (const monthName of targetMonths) {
+        const monthEntry = ledgerForValidation.monthlyFees.find((entry) => entry.month === monthName);
+        if (!monthEntry || monthEntry.status === 'EXEMPTED') continue;
+        if (includeTransport && studentForValidation.transportMode === 'School Bus' && monthEntry.transportStatus !== 'EXEMPTED') {
+          const transportDue = Math.max(0, asPaise(monthEntry.transportAmount || 0) - asPaise(monthEntry.transportPaidAmount || 0));
+          selectedOutstandingPaise = addPaise(selectedOutstandingPaise, transportDue);
+        }
+        const tuitionDue = Math.max(0, asPaise(monthEntry.amount || 0) - asPaise(monthEntry.paidAmount || 0));
+        selectedOutstandingPaise = addPaise(selectedOutstandingPaise, tuitionDue);
+      }
+
+      const requestedAmountPaise = asPaise(amount);
+      if (requestedAmountPaise <= 0) throw new Error('Payment amount must be greater than zero');
+      if (requestedAmountPaise > selectedOutstandingPaise) {
+        const excessPaise = requestedAmountPaise - selectedOutstandingPaise;
+        throw new Error(`Payment exceeds selected fee items by ₹${(excessPaise / 100).toFixed(2)}. Select additional fee items or correct the amount.`);
+      }
+
+      // Receipt creation is deferred until every selected fee item has been allocated.
+      // Transaction record is created after allocation validation.
+
+      // Apply the payment to the selected ledger items in memory before persistence.
+      const student = studentForValidation;
+      const ledger = ledgerForValidation;
 
       let remainingAmount = amount;
       let totalTransportPaid = 0;
@@ -519,7 +668,7 @@ class FeeService {
 
         // A. Pay Transport first for this month if included and student uses School Bus
         if (includeTransport && student.transportMode === 'School Bus' && monthEntry.transportStatus !== 'EXEMPTED') {
-          const tPending = Math.max(0, (monthEntry.transportAmount || 500) - (monthEntry.transportPaidAmount || 0));
+          const tPending = Math.max(0, (monthEntry.transportAmount || 0) - (monthEntry.transportPaidAmount || 0));
           if (tPending > 0 && remainingAmount > 0) {
             if (remainingAmount >= tPending) {
               monthEntry.transportPaidAmount = (monthEntry.transportPaidAmount || 0) + tPending;
@@ -552,40 +701,31 @@ class FeeService {
           }
         }
       }
-
-      // If there's still remaining amount (overpayment), apply it to the last selected non-exempted month
-      if (remainingAmount > 0 && targetMonths.length > 0) {
-        let lastNonExemptedEntry = null;
-        for (let i = targetMonths.length - 1; i >= 0; i--) {
-          const mEntry = ledger.monthlyFees.find(m => m.month === targetMonths[i]);
-          if (mEntry && mEntry.status !== 'EXEMPTED') {
-            lastNonExemptedEntry = mEntry;
-            break;
-          }
-        }
-        if (lastNonExemptedEntry) {
-          lastNonExemptedEntry.paidAmount += remainingAmount;
-          lastNonExemptedEntry.status = 'PAID';
-          lastNonExemptedEntry.paidOn = new Date();
-        }
+      // The selected-balance check above should leave no remainder. Never auto-assign excess.
+      if (remainingAmount > 0.005) {
+        throw new Error('Payment could not be allocated exactly. Unallocated amount ₹' + remainingAmount.toFixed(2) + '; no automatic allocation was made.');
       }
 
-      // Save transportAmount on the transaction record if any transport fee was settled
-      let needTxSave = false;
-      if (totalTransportPaid > 0) {
-        transaction.transportAmount = totalTransportPaid;
-        needTxSave = true;
-      }
+      // Create a receipt only after the selected fee items absorb the exact payment amount.
+      const receiptNumber = await generateReceiptNumber();
+      const transaction = await FeeTransaction.create({
+        student: studentId,
+        amount,
+        type,
+        status: 'Paid',
+        paymentDate: new Date(),
+        dueDate: dueDate || new Date(),
+        transactionId,
+        receiptNumber,
+        month: monthDbValue,
+        academicYear,
+        remarks,
+        paymentMode,
+        transportAmount: totalTransportPaid,
+        customFees: paidCustomFeesList,
+      });
+      if (paidCustomFeesList.length > 0) ledger.markModified('customFees');
 
-      if (paidCustomFeesList.length > 0) {
-        transaction.customFees = paidCustomFeesList;
-        ledger.markModified('customFees');
-        needTxSave = true;
-      }
-
-      if (needTxSave) {
-        await transaction.save();
-      }
 
       // Mark the array modified so Mongoose saves changes
       ledger.markModified('monthlyFees');
@@ -619,6 +759,9 @@ class FeeService {
       });
 
     if (!transaction) throw new Error('Transaction not found');
+    if (transaction.financialSchemaVersion === 2 || transaction.amountUnit === 'PAISE') {
+      throw new Error('V2 paise receipts are not supported by the legacy rupee PDF renderer. Use the V2 receipt identity endpoint.');
+    }
 
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
@@ -628,23 +771,23 @@ class FeeService {
     const fs = require('fs');
     const path = require('path');
     const logoPath = path.join(__dirname, '../assets/schoollogo.png');
-    
+
     if (fs.existsSync(logoPath)) {
       doc.save();
       doc.circle(62.5, 57.5, 22.5).clip();
       doc.image(logoPath, 40, 35, { width: 45, height: 45 });
       doc.restore();
-      
-      doc.fillColor('#1e3a8a').fontSize(18).text('SORABYTE', 100, 40, { weight: 'bold' });
+
+      doc.fillColor('#1e3a8a').fontSize(18).text('LITTLE FLOWER ENGLISH SCHOOL', 100, 40, { weight: 'bold' });
       doc.fontSize(9).fillColor('#4b5563').text('Dindayalpur, Siwan, Bihar', 100, 58);
       doc.fontSize(8).text('Website: www.lfessiwan.in | Phone: +91 82946 80282', 100, 70);
       doc.y = 85;
     } else {
-      doc.fillColor('#1e3a8a').fontSize(24).text('SORABYTE', { align: 'center', weight: 'bold' });
+      doc.fillColor('#1e3a8a').fontSize(24).text('LITTLE FLOWER ENGLISH SCHOOL', { align: 'center', weight: 'bold' });
       doc.fontSize(10).fillColor('#4b5563').text('Dindayalpur, Siwan, Bihar', { align: 'center' });
       doc.text('Website: www.lfessiwan.in | Phone: +91 82946 80282', { align: 'center' });
     }
-    
+
     // Draw horizontal line
     doc.moveTo(40, 95).lineTo(555, 95).stroke('#e5e7eb');
 
@@ -658,16 +801,16 @@ class FeeService {
     const metaY = doc.y;
     doc.fillColor('#4b5563').text('Receipt Number:', 40, metaY);
     doc.fillColor('#111827').text(transaction.receiptNumber || transaction._id.toString().toUpperCase(), 120, metaY, { weight: 'bold' });
-    
+
     doc.fillColor('#4b5563').text('Payment Date:', 320, metaY);
     doc.fillColor('#111827').text(transaction.paymentDate ? transaction.paymentDate.toLocaleDateString('en-IN') : 'N/A', 400, metaY);
-    
+
     doc.fillColor('#4b5563').text('Academic Session:', 40, metaY + 15);
     doc.fillColor('#111827').text(transaction.academicYear || '2026 - 2027', 120, metaY + 15);
-    
+
     doc.fillColor('#4b5563').text('Payment Status:', 320, metaY + 15);
     doc.fillColor('#059669').text('SUCCESSFUL / PAID', 400, metaY + 15, { weight: 'bold' });
-    
+
     doc.fillColor('#4b5563').text('Payment Mode:', 320, metaY + 30);
     doc.fillColor('#1e40af').text((transaction.paymentMode || 'CASH').toUpperCase(), 400, metaY + 30, { weight: 'bold' });
 
@@ -685,13 +828,13 @@ class FeeService {
     doc.fillColor('#111827').text(transaction.student.aadhar || 'N/A', 400, studentY);
     doc.fillColor('#6b7280').text('Class / Section:', 50, studentY + 18);
     doc.fillColor('#111827').text(`${transaction.student.class?.name || 'N/A'} - ${transaction.student.section || 'A'}`, 130, studentY + 18);
-    
+
     doc.fillColor('#6b7280').text('Roll Number:', 320, studentY + 18);
     doc.fillColor('#111827').text(transaction.student.rollNumber || 'N/A', 400, studentY + 18);
 
     doc.fillColor('#6b7280').text('Father Name:', 50, studentY + 36);
     doc.fillColor('#111827').text((transaction.student.fatherName || 'N/A').toUpperCase(), 130, studentY + 36);
-    
+
     doc.fillColor('#6b7280').text('Contact Phone:', 320, studentY + 36);
     doc.fillColor('#111827').text(transaction.student.phone || 'N/A', 400, studentY + 36);
 
@@ -706,24 +849,24 @@ class FeeService {
     doc.fillColor('#111827').text('FEE COMPONENT PARTICULARS', 50, tableY, { weight: 'bold' });
     doc.text('BILL PERIOD', 250, tableY, { weight: 'bold' });
     doc.text('AMOUNT PAID', 450, tableY, { weight: 'bold' });
-    
+
     doc.moveTo(40, tableY + 12).lineTo(555, tableY + 12).stroke('#e5e7eb');
-    
+
     const transportPaid = transaction.transportAmount || 0;
     const customFeesPaid = transaction.customFees || [];
     const customFeesTotalPaid = customFeesPaid.reduce((acc, cf) => acc + (cf.amount || 0), 0);
     const tuitionPaid = Math.max(0, transaction.amount - transportPaid - customFeesTotalPaid);
     const billMonth = transaction.month || 'Current Installment';
-    
+
     let currentY = tableY + 20;
-    
+
     if (tuitionPaid > 0 || (transportPaid === 0 && customFeesPaid.length === 0)) {
       doc.rect(40, currentY - 4, 515, 18).fill('#ffffff');
       doc.fillColor('#374151').fontSize(8.5).text(`${transaction.type || 'Tuition'} Fee`, 50, currentY);
       doc.text(billMonth, 250, currentY);
       doc.fillColor('#111827').text(`INR ${(tuitionPaid > 0 ? tuitionPaid : transaction.amount).toLocaleString('en-IN')}.00`, 420, currentY, { align: 'right', width: 100 });
       doc.moveTo(40, currentY + 12).lineTo(555, currentY + 12).stroke('#f3f4f6');
-      
+
       currentY += 18;
     }
 
@@ -733,7 +876,7 @@ class FeeService {
       doc.text(billMonth, 250, currentY);
       doc.fillColor('#111827').text(`INR ${transportPaid.toLocaleString('en-IN')}.00`, 420, currentY, { align: 'right', width: 100 });
       doc.moveTo(40, currentY + 12).lineTo(555, currentY + 12).stroke('#f3f4f6');
-      
+
       currentY += 18;
     }
 
@@ -746,7 +889,7 @@ class FeeService {
         doc.text(billMonth, 250, currentY);
         doc.fillColor('#111827').text(`INR ${(cf.amount || 0).toLocaleString('en-IN')}.00`, 420, currentY, { align: 'right', width: 100 });
         doc.moveTo(40, currentY + 12).lineTo(555, currentY + 12).stroke('#f3f4f6');
-        
+
         currentY += 18;
       });
     }
@@ -757,14 +900,14 @@ class FeeService {
     doc.rect(40, doc.y, 515, 30).fill('#eff6ff');
     doc.fillColor('#1e40af').fontSize(11).text('GRAND TOTAL PAID:', 60, doc.y + 10, { weight: 'bold' });
     doc.text(`INR ${transaction.amount.toLocaleString('en-IN')}.00`, 380, doc.y - 11, { weight: 'bold', align: 'right', width: 150 });
-    
+
     doc.moveDown(2);
     doc.fillColor('#4b5563').fontSize(8).text(`Amount in words: ${this.numberToWords(transaction.amount)}`, { italic: true });
 
     // 5. Digital Verification & Signature/Stamp Grid
     doc.moveDown(2.5);
     const verifyY = doc.y;
-    
+
     // QR Code async buffer resolution
     let qrBuffer = null;
     try {
@@ -791,20 +934,20 @@ class FeeService {
       doc.rect(40, verifyY, 75, 75).stroke('#d1d5db');
       doc.fontSize(6).fillColor('#9ca3af').text('DIGITAL\nVERIFICATION\nQR CODE', 42, verifyY + 25, { width: 70, align: 'center' });
     }
-    
+
     doc.fillColor('#059669').fontSize(9).text('VERIFIED DIGITALLY', 130, verifyY + 10, { weight: 'bold' });
     doc.fillColor('#6b7280').fontSize(7.5).text('Digital Ledger Hash: ' + (transaction.receiptNumber || transaction._id.toString().toUpperCase()), 130, verifyY + 22);
     doc.text('Verification available via QR Code scanner.', 130, verifyY + 32);
-    
+
     // Registrar / Principal Signature with overlapping stamp
     const signaturePath = path.join(__dirname, '../assets/official/principal-signature.png');
     const stampPath = path.join(__dirname, '../assets/official/school-stamp.png');
-    
+
     // Draw signature
     if (fs.existsSync(signaturePath)) {
       doc.image(signaturePath, 410, verifyY + 2, { width: 95, height: 35 });
     }
-    
+
     // Draw stamp overlapping signature (20-30% overlap, 75% opacity)
     if (fs.existsSync(stampPath)) {
       doc.save();
@@ -814,11 +957,11 @@ class FeeService {
     }
 
     doc.fillColor('#111827').fontSize(9).text('Principal', 400, verifyY + 50, { align: 'center', width: 120 });
-    doc.fontSize(7.5).fillColor('#6b7280').text('Sorabyte', 400, verifyY + 60, { align: 'center', width: 120 });
+    doc.fontSize(7.5).fillColor('#6b7280').text('Little Flower English School', 400, verifyY + 60, { align: 'center', width: 120 });
 
     // 6. Footer
     doc.fontSize(7.5).fillColor('#9ca3af').text(
-      'This is a system-generated receipt for Sorabyte and does not require a physical signature.',
+      'This is a system-generated receipt for Little Flower English School and does not require a physical signature.',
       40, 780, { align: 'center' }
     );
 
@@ -831,9 +974,9 @@ class FeeService {
   numberToWords(num) {
     const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
     const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-    
+
     if (num === 0) return 'Zero';
-    
+
     function convert(n) {
       if (n < 20) return ones[n];
       if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 !== 0 ? ' ' + ones[n % 10] : '');
@@ -842,7 +985,7 @@ class FeeService {
       if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 !== 0 ? ' ' + convert(n % 100000) : '');
       return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 !== 0 ? ' ' + convert(n % 10000000) : '');
     }
-    
+
     return convert(num);
   }
 
@@ -851,6 +994,8 @@ class FeeService {
     const FeeLedger = require('../models/FeeLedger');
 
     // 1. Update Student profile
+    const v2Ledger = await FeeLedger.findOne({ studentId, academicYear, financialSchemaVersion: 2 }).select('feeItems');
+    if (v2Ledger?.feeItems?.length) throw new Error('Transport charges for this paise-based ledger are versioned in Finance Setup; update the session transport assignment instead.');
     const student = await Student.findByIdAndUpdate(studentId, { transportFee: newFee }, { new: true });
     if (!student) throw new Error('Student not found');
 
@@ -888,6 +1033,7 @@ class FeeService {
 
     const FeeLedger = require('../models/FeeLedger');
     const FeeTransaction = require('../models/FeeTransaction');
+    const FeeWaiver = require('../models/FeeWaiver');
 
     // 1. Build Student Query
     const studentQuery = { status: 'Active' };
@@ -910,16 +1056,26 @@ class FeeService {
         summary: { totalStudents: 0, paidStudents: 0, partiallyPaidStudents: 0, dueStudents: 0, totalExpectedFee: 0, totalCollected: 0, totalDue: 0 },
         details: [],
         classSummary: [],
-        monthSummary: []
+        monthSummary: [],
+        feeWaivers: []
       };
     }
 
     const studentIds = students.map(s => s._id);
+    const sessionStart = new Date(`${academicYear.split('-')[0]}-04-01T00:00:00.000Z`);
+    const sessionEnd = new Date(`${Number(academicYear.split('-')[0]) + 1}-03-31T23:59:59.999Z`);
+    const officialWaiverRecords = await FeeWaiver.find({ amountUnit: { $ne: 'PAISE' }, academicYear, studentId: { $in: studentIds }, status: 'Active', effectiveFrom: { $lte: sessionEnd }, $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: sessionStart } }] }).lean();
+    const waiverMap = new Map();
+    officialWaiverRecords.forEach((waiver) => {
+      const key = waiver.studentId.toString();
+      if (!waiverMap.has(key)) waiverMap.set(key, []);
+      waiverMap.get(key).push(waiver);
+    });
 
     // 2. Fetch Fee Ledgers and Transactions in parallel (Single batch query)
     const [ledgers, transactions] = await Promise.all([
-      FeeLedger.find({ academicYear, studentId: { $in: studentIds } }).lean(),
-      FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid' })
+      FeeLedger.find({ financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear, studentId: { $in: studentIds } }).lean(),
+      FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 } })
         .sort({ paymentDate: -1 })
         .select('student amount month paymentDate paymentMode receiptNumber transactionId type remarks status')
         .lean()
@@ -963,7 +1119,10 @@ class FeeService {
     };
 
     const startYear = parseInt(academicYear.split('-')[0]) || 2026;
-    const targetMonths = (month && month !== 'ALL') ? [month] : allMonths;
+    const requestedMonths = Array.isArray(month) ? month : String(month || 'ALL').split(',').map((item) => item.trim());
+    const targetMonths = requestedMonths.includes('ALL')
+      ? allMonths
+      : allMonths.filter((monthName) => requestedMonths.includes(monthName));
 
     // Process per-student fee details
     const studentReportList = [];
@@ -972,28 +1131,56 @@ class FeeService {
       const sIdStr = student._id.toString();
       const ledger = ledgerMap.get(sIdStr);
       const admissionDate = student.admissionDate || student.createdAt || new Date();
+      const studentWaivers = waiverMap.get(sIdStr) || [];
+      const officialWaivedAmount = studentWaivers.reduce((sum, waiver) => sum + Math.max(0, Number(waiver.waivedAmount) || 0), 0);
 
       let studentTotalExpected = 0;
       let studentTotalPaid = 0;
       const monthBreakdown = [];
+      let admissionDiscountWaived = 0;
+      const customFees = Array.isArray(ledger?.customFees) ? ledger.customFees : [];
+      const customFeeExpected = customFees.reduce((sum, fee) => sum + Math.max(0, Number(fee.amount) || 0), 0);
+      const customFeePaid = customFees.reduce((sum, fee) => sum + Math.max(0, Number(fee.paidAmount) || 0), 0);
+      const monthlyFeeMap = new Map((ledger?.monthlyFees || []).map((item) => [item.month, item]));
 
       targetMonths.forEach(mName => {
         let mAmount = 0;
         let mPaid = 0;
         let mStatus = 'UNPAID';
+        let tuitionExpected = 0;
+        let transportExpected = 0;
+        let discountAmount = 0;
+        let monthPaidOn = null;
 
         if (ledger && ledger.monthlyFees) {
-          const mItem = ledger.monthlyFees.find(item => item.month === mName);
+          const mItem = monthlyFeeMap.get(mName);
           if (mItem) {
             const tuitionExp = mItem.status === 'EXEMPTED' ? 0 : (mItem.amount || 0);
             const transportExp = mItem.transportStatus === 'EXEMPTED' ? 0 : (mItem.transportAmount || 0);
+            tuitionExpected = tuitionExp;
+            transportExpected = transportExp;
+            const mapping = monthMapping[mName];
+            if (mapping && Number(student.discountPercentage) > 0) {
+              const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
+              if (new Date(admissionDate) <= monthEndDate) {
+                discountAmount = Math.round((Number(student.class?.tuitionFee) || 0) * Math.min(100, Number(student.discountPercentage)) / 100);
+              }
+            }
+            if (mapping && (mItem.status === 'EXEMPTED' || mItem.transportStatus === 'EXEMPTED')) {
+              const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
+              if (new Date(admissionDate) <= monthEndDate) {
+                if (mItem.status === 'EXEMPTED') discountAmount = Math.max(discountAmount, Number(student.class?.tuitionFee) || 0);
+                if (mItem.transportStatus === 'EXEMPTED') discountAmount += Number(student.transportFee) || 0;
+              }
+            }
             mAmount = tuitionExp + transportExp;
 
+            monthPaidOn = mItem.paidOn || null;
             const tuitionPaid = mItem.paidAmount || 0;
             const transportPaid = mItem.transportPaidAmount || 0;
             mPaid = tuitionPaid + transportPaid;
 
-            if (mItem.status === 'EXEMPTED' && mItem.transportStatus === 'EXEMPTED') {
+            if (mItem.status === 'EXEMPTED' && (mItem.transportStatus === 'EXEMPTED' || transportExp === 0)) {
               mStatus = 'EXEMPTED';
             } else if (mPaid >= mAmount && mAmount > 0) {
               mStatus = 'PAID';
@@ -1016,7 +1203,11 @@ class FeeService {
               const discount = student.discountPercentage || 0;
               const tuitionBase = Math.round(student.class.tuitionFee * (1 - (discount / 100)));
               const transportBase = student.transportMode === 'School Bus' ? (student.transportFee || 0) : 0;
+              tuitionExpected = tuitionBase;
+              transportExpected = transportBase;
+              discountAmount = Math.round((Number(student.class.tuitionFee) || 0) * Math.min(100, Number(discount) || 0) / 100);
               mAmount = tuitionBase + transportBase;
+              if (discount >= 100 && tuitionBase === 0 && transportBase === 0) mStatus = 'EXEMPTED';
             } else {
               mStatus = 'EXEMPTED';
             }
@@ -1025,19 +1216,30 @@ class FeeService {
 
         studentTotalExpected += mAmount;
         studentTotalPaid += mPaid;
+        admissionDiscountWaived += Math.max(0, discountAmount);
 
         monthBreakdown.push({
           month: mName,
           expected: mAmount,
+          tuitionExpected,
+          transportExpected,
+          discountAmount,
+          paidOn: monthPaidOn,
           paid: mPaid,
           due: Math.max(0, mAmount - mPaid),
           status: mStatus
         });
       });
 
-      const studentTotalDue = Math.max(0, studentTotalExpected - studentTotalPaid);
+      studentTotalExpected += customFeeExpected;
+      studentTotalPaid += customFeePaid;
+      const applicableOfficialWaiver = targetMonths.length === allMonths.length ? officialWaivedAmount : 0;
+      const totalWaivedAmount = admissionDiscountWaived + applicableOfficialWaiver;
+      const studentTotalDue = Math.max(0, studentTotalExpected - studentTotalPaid - applicableOfficialWaiver);
       let overallStatus = 'UNPAID';
-      if (studentTotalExpected > 0 && studentTotalPaid >= studentTotalExpected) {
+      if (studentTotalDue <= 0 && totalWaivedAmount > 0) {
+        overallStatus = studentTotalPaid > 0 ? 'SETTLED_MAAFI' : 'EXEMPTED';
+      } else if (studentTotalExpected > 0 && studentTotalPaid >= studentTotalExpected) {
         overallStatus = 'PAID';
       } else if (studentTotalPaid > 0) {
         overallStatus = 'PARTIAL';
@@ -1052,6 +1254,7 @@ class FeeService {
       if (paymentStatus === 'PAID' && overallStatus !== 'PAID') matchesFilter = false;
       if (paymentStatus === 'PARTIAL' && overallStatus !== 'PARTIAL') matchesFilter = false;
       if (paymentStatus === 'DUE' && overallStatus !== 'DUE' && overallStatus !== 'UNPAID') matchesFilter = false;
+      if (paymentStatus === 'SETTLED_MAAFI' && (!(totalWaivedAmount > 0) || (overallStatus !== 'SETTLED_MAAFI' && overallStatus !== 'EXEMPTED'))) matchesFilter = false;
 
       if (matchesFilter) {
         studentReportList.push({
@@ -1063,13 +1266,26 @@ class FeeService {
           section: student.class ? (student.class.section || '-') : '-',
           fatherName: student.fatherName || '-',
           parentPhone: student.parentPhone || student.emergencyContact || '-',
+          discountPercentage: Number(student.discountPercentage) || 0,
+          admissionDate: student.admissionDate || student.createdAt || null,
+          classTuitionFee: Number(student.class?.tuitionFee) || 0,
+          customFees: customFees.map((fee) => ({
+            id: fee._id,
+            name: fee.name,
+            amount: Number(fee.amount) || 0,
+            paidAmount: Number(fee.paidAmount) || 0,
+            status: fee.status,
+            remarks: fee.remarks || '',
+            createdAt: fee.createdAt || null,
+          })),
           totalFee: studentTotalExpected,
           paidAmount: studentTotalPaid,
           dueAmount: studentTotalDue,
+          waivedAmount: totalWaivedAmount,
           paymentStatus: overallStatus,
           lastPaymentDate: lastPaymentMap.get(sIdStr) || null,
           monthBreakdown,
-          transactions: studentTransactionsMap.get(sIdStr) || []
+
         });
       }
     });
@@ -1090,7 +1306,7 @@ class FeeService {
     // Build Flat Transactions List for transaction-level table views & Excel/PDF exports
     const flatTransactions = [];
     studentReportList.forEach(s => {
-      const sTxs = s.transactions || [];
+      const sTxs = studentTransactionsMap.get(String(s.id)) || [];
       if (sTxs.length > 0) {
         sTxs.forEach(t => {
           flatTransactions.push({
@@ -1228,6 +1444,14 @@ class FeeService {
     });
 
     const monthSummary = Array.from(monthSummaryMap.values());
+    const includedStudentIds = studentReportList.map((student) => student.id);
+    const feeWaivers = await FeeWaiver.find({ amountUnit: { $ne: 'PAISE' },
+      academicYear,
+      studentId: { $in: includedStudentIds },
+    })
+      .populate({ path: 'studentId', select: 'fullName studentId', populate: { path: 'class', select: 'name' } })
+      .sort({ effectiveFrom: -1 })
+      .lean();
 
     return {
       metadata: {
@@ -1242,6 +1466,19 @@ class FeeService {
       details: studentReportList,
       classSummary,
       monthSummary,
+      feeWaivers: feeWaivers.map((waiver) => ({
+        id: waiver._id,
+        studentId: waiver.studentId?._id || null,
+        studentName: waiver.studentId?.fullName || 'N/A',
+        studentCode: waiver.studentId?.studentId || 'N/A',
+        className: waiver.studentId?.class?.name || 'N/A',
+        percentage: waiver.percentage,
+        waivedAmount: Number(waiver.waivedAmount) || 0,
+        effectiveFrom: waiver.effectiveFrom,
+        effectiveUntil: waiver.effectiveUntil,
+        status: waiver.status,
+        reason: waiver.remarks || '',
+      })),
       transactionsList: flatTransactions
     };
   }
@@ -1255,7 +1492,7 @@ class FeeService {
 
     if (!studentId) throw new Error('Student ID is required');
     if (!name || typeof name !== 'string' || !name.trim()) throw new Error('Fee name is required');
-    
+
     const parsedAmount = parseFloat(amount);
     if (isNaN(parsedAmount) || !isFinite(parsedAmount) || parsedAmount <= 0) {
       throw new Error('Fee amount must be a valid number greater than 0');
@@ -1266,7 +1503,11 @@ class FeeService {
 
     const tuitionFee = student.class?.tuitionFee || 0;
     const ledger = await this.ensureFeeLedger(student._id, academicYear, tuitionFee);
+    if (ledger?.financialSchemaVersion === 2 || ledger?.amountUnit === 'PAISE') {
+      throw new Error('This student uses the V2 paise fee ledger. Use the V2 Finance ledger workspace; legacy rupee fee details are not available for this record.');
+    }
 
+    if (ledger.financialSchemaVersion === 2) throw new Error('Custom fees for the paise-based ledger must be configured through fee heads and structures.');
     if (!ledger.customFees) ledger.customFees = [];
 
     ledger.customFees.push({
@@ -1302,6 +1543,7 @@ class FeeService {
     const ledger = await FeeLedger.findOne({ studentId: student._id, academicYear });
     if (!ledger) throw new Error('Fee ledger not found for this student');
 
+    if (ledger.financialSchemaVersion === 2) throw new Error('Custom fees for the paise-based ledger must be configured through fee heads and structures.');
     if (!ledger.customFees) ledger.customFees = [];
 
     const cfIndex = ledger.customFees.findIndex(cf => cf._id.toString() === customFeeId.toString());

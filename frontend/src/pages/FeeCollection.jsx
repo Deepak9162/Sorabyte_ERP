@@ -39,6 +39,8 @@ import { useToast } from "../context/ToastContext";
 import { cn } from "../utils/cn";
 import { formatToINR } from "../utils/format";
 import ReceiptPreview from "../components/ui/ReceiptPreview";
+import V2FeePaymentWorkspace from "../components/V2FeePaymentWorkspace";
+import V2FeeReliefWorkspace from "../components/V2FeeReliefWorkspace";
 
 const academicMonthOrder = [
   'April', 'May', 'June', 'July', 'August', 'September',
@@ -63,6 +65,8 @@ const FeeCollection = () => {
   const [selectedClass, setSelectedClass] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [student, setStudent] = useState(null);
+  const [showV2PaymentWorkspace, setShowV2PaymentWorkspace] = useState(false);
+  const [showV2ReliefWorkspace, setShowV2ReliefWorkspace] = useState(false);
   const [loading, setLoading] = useState(false);
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("CASH");
@@ -1372,6 +1376,14 @@ const FeeCollection = () => {
               /* STEP 2: ACTIVE STUDENT BILLING DETAILS PORTAL */
               student && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start animate-in fade-in duration-300">
+                  <div className="lg:col-span-12 space-y-3">
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button type="button" onClick={() => setShowV2PaymentWorkspace((value) => !value)} className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700">{showV2PaymentWorkspace ? "Hide V2 Payment Workspace" : "Open V2 Payment Workspace"}</button>
+                      <button type="button" onClick={() => setShowV2ReliefWorkspace((value) => !value)} className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">{showV2ReliefWorkspace ? "Hide V2 Waiver & Settlement" : "V2 Waiver & Settlement"}</button>
+                    </div>
+                    {showV2PaymentWorkspace && <V2FeePaymentWorkspace student={student} />}
+                    {showV2ReliefWorkspace && <V2FeeReliefWorkspace student={student} />}
+                  </div>
                   
                   {/* CENTER PANEL (Student Profile & Billing Summary - 5 cols) */}
                   <div className="lg:col-span-5 space-y-6">

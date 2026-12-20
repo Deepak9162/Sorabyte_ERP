@@ -21,6 +21,7 @@ import {
   Search,
   Award,
   HelpCircle,
+  ShieldCheck,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -46,6 +47,10 @@ const routeHeaderConfig = {
     description:
       "Monitor class performance, expected collection ratio, and record student receipts.",
   },
+  "/fees/setup": { category: "Finance & Fee Management", title: "Dynamic Fee Setup", description: "Configure academic sessions, fee heads, class structures, assignments and billing." },
+  "/fees/billing-authority": { category: "Finance & Fee Management", title: "Billing Authority Management", description: "Review cutover eligibility and manage audited billing authority transitions." },
+  "/fees/v2-reversals": { category: "Finance & Fee Management", title: "V2 Payment Reversals", description: "Search V2 receipts, request reversals and review approval history." },
+  "/reports/fees-v2": { category: "Finance & Fee Reports", title: "V2 Financial Reports", description: "Review paise-native collections, outstanding balances and allocations." },
   "/classes": {
     category: "Academic Setup",
     title: "Class Management",
@@ -439,6 +444,10 @@ const Layout = ({ children }) => {
       icon: CreditCard,
       roles: ["admin"],
     },
+    { id: "fee-setup", path: "/fees/setup", label: "Fee Setup", icon: BookOpen, roles: ["admin"] },
+    { id: "billing-authority", path: "/fees/billing-authority", label: "Billing Authority", icon: ShieldCheck, roles: ["admin"] },
+    { id: "v2-reversals", path: "/fees/v2-reversals", label: "V2 Payment Reversals", icon: ShieldCheck, roles: ["admin"] },
+    { id: "v2-financial-reports", path: "/reports/fees-v2", label: "V2 Financial Reports", icon: BarChart3, roles: ["admin"] },
     {
       id: "analytics",
       path: "/reports/attendance",
@@ -469,10 +478,6 @@ const Layout = ({ children }) => {
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
   const toggleMobileMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
 
-  const activeItem = filteredMenu.find((item) =>
-    location.pathname.startsWith(item.path),
-  );
-  const activeTabLabel = activeItem ? activeItem.label : "Dashboard";
 
   const getPageTitle = () => {
     const path = location.pathname;

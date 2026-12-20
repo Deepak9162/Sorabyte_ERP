@@ -311,7 +311,7 @@ const getStudentProfile = async (req, res, next) => {
     }
 
     // 2. Fetch the latest FeeLedger for the student
-    const feeLedger = await FeeLedger.findOne({ studentId: student._id })
+    const feeLedger = await FeeLedger.findOne({ studentId: student._id, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' } })
       .sort({ createdAt: -1 });
 
     // 3. Construct clean, frontend-ready JSON

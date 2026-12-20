@@ -21,6 +21,10 @@ const BulkIDCards = lazy(() => import("./pages/student/BulkIDCards"));
 const TeacherManagement = lazy(() => import("./pages/TeacherManagement"));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const FeeCollection = lazy(() => import("./pages/FeeCollection"));
+const FinanceSetup = lazy(() => import("./pages/FinanceSetup"));
+const BillingAuthorityManagement = lazy(() => import("./pages/BillingAuthorityManagement"));
+const V2FinancialReports = lazy(() => import("./pages/V2FinancialReports"));
+const V2PaymentReversal = lazy(() => import("./pages/V2PaymentReversal"));
 const FeeReports = lazy(() => import("./pages/FeeReports"));
 const ClassAttendanceReport = lazy(() => import("./pages/ClassAttendanceReport"));
 const StudentAttendanceDetail = lazy(() => import("./pages/StudentAttendanceDetail"));
@@ -269,6 +273,44 @@ function App() {
                   <Layout>
                     <FeeCollection />
                   </Layout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/fees/setup"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout>
+                    <FinanceSetup />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/fees/billing-authority"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout>
+                    <BillingAuthorityManagement />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/fees/v2-reversals"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout><V2PaymentReversal /></Layout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports/fees-v2"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout><V2FinancialReports /></Layout>
                 </ProtectedRoute>
               }
             />
