@@ -86,7 +86,7 @@ async function cleanupOwnedRecords() {
   const sessionId = owned.sessionId;
   const identityId = owned.identityId;
   const classId = owned.classId;
-  const feeHeadIds = [owned.feeHeadId, owned.transportFeeHeadId].filter(Boolean);
+  const feeHeadIds = [owned.feeHeadId, owned.transportFeeHeadId, owned.customFeeHeadId].filter(Boolean);
   const studentIds = studentId ? [studentId] : [];
   const sessionIds = [sessionId, owned.secondSessionId].filter(Boolean);
   await Promise.all([
@@ -197,6 +197,11 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
       category: 'TRANSPORT', frequency: 'RECURRING', isMandatory: false,
     }, adminUser);
     owned.transportFeeHeadId = transportFeeHead._id;
+    const customFeeHead = await setup.createFeeHead({
+      name: 'Phase 05.9 Custom Materials ' + suffix, code: 'CSTM59' + suffix.slice(-8),
+      category: 'CUSTOM', frequency: 'ONE_TIME', isMandatory: false,
+    }, adminUser);
+    owned.customFeeHeadId = customFeeHead._id;
     const structureResult = await setup.createOrVersionStructures({
       academicSession: session._id,
       classId: classDoc._id,
@@ -236,7 +241,7 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
     assert.equal(assignment.assignedAmountPaise, 12000);
     const transportAssignment = await setup.saveTransportAssignment({
       studentId: owned.studentId, academicSession: session._id, classId: classDoc._id,
-      feeHead: transportFeeHead._id, amountPaise: 6000, effectiveFrom: session.startDate, isEnabled: true,
+      feeHead: transportFeeHead._id, amountPaise: 6000, effectiveFrom: session.startDate, isEnabled: true, reason: 'Initial transport assignment for test',
     }, adminUser);
     assert.equal(transportAssignment.amountPaise, 6000);
     assert.equal(transportAssignment.isEnabled, true);
@@ -249,6 +254,24 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
 
     const generated = await setup.generateLedger({ academicSession: session._id, studentId: owned.studentId }, adminUser);
     assert.equal(generated.totalItemsCreated, 24);
+    const ledgerClassification = await payments.getStudentLedgerClassification(owned.studentId, session._id, adminUser);
+    assert.equal(ledgerClassification.ledgerVersion, 'V2_PAISE');
+    const ledgerBeforeTransportAmendment = await FeeLedgerV2.findOne({ studentId: owned.studentId, academicSession: session._id }).lean();
+    const oldTransportItem = ledgerBeforeTransportAmendment.feeItems.find((item) => String(item.transportFeeAssignment) === String(transportAssignment._id));
+    assert.ok(oldTransportItem);
+    assert.equal(oldTransportItem.amountPaise, 6000);
+    const amendedTransport = await setup.saveTransportAssignment({
+      studentId: owned.studentId, academicSession: session._id, classId: classDoc._id,
+      feeHead: transportFeeHead._id, amountPaise: 8000, effectiveFrom: new Date('2027-01-01'),
+      isEnabled: true, reason: 'Annual transport rate amendment',
+    }, adminUser);
+    assert.equal(amendedTransport.version, 2);
+    const supersededTransport = await TransportFeeAssignment.findById(transportAssignment._id).lean();
+    assert.equal(supersededTransport.status, 'SUPERSEDED');
+    assert.ok(supersededTransport.effectiveUntil);
+    const ledgerAfterTransportAmendment = await FeeLedgerV2.findOne({ studentId: owned.studentId, academicSession: session._id }).lean();
+    const preservedTransportItem = ledgerAfterTransportAmendment.feeItems.find((item) => String(item._id) === String(oldTransportItem._id));
+    assert.equal(preservedTransportItem.amountPaise, 6000, 'transport amendment must not rewrite previously billed fee items');
     const repeatedGeneration = await setup.generateLedger({ academicSession: session._id, studentId: owned.studentId }, adminUser);
     assert.equal(repeatedGeneration.totalItemsCreated, 0, 'Repeated billing must not duplicate periods');
 
@@ -316,6 +339,11 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
     assert.equal(online.allocations.length, 0);
     const afterOnline = await FeeLedgerV2.findById(identity.ledgerDocumentId).lean();
     assert.equal(afterOnline.totalPaidPaise, beforeOnline.totalPaidPaise);
+    await assert.rejects(
+      payments.findPaymentByReference(online.transaction.transactionId, adminUser),
+      (error) => error.statusCode === 404 && error.code === 'PAYMENT_NOT_FOUND',
+      'Pending ONLINE transactions must never be eligible for V2 reversal lookup',
+    );
 
     // Idempotent retry and conflicting reuse.
     const retryBody = {
@@ -443,6 +471,12 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
     assert.equal(processed.status, 'PROCESSED');
     const repeatedApproval = await payments.approveReversal(reversal._id, adminUser);
     assert.equal(repeatedApproval.status, 'PROCESSED');
+    const reversalTransaction = await FeeTransaction.findById(processed.reversalTransaction).lean();
+    await assert.rejects(
+      payments.findPaymentByReference(reversalTransaction.transactionId, adminUser),
+      (error) => error.statusCode === 404 && error.code === 'PAYMENT_NOT_FOUND',
+      'Compensating reversal transactions must not be accepted as original payments for another reversal',
+    );
     const afterReversalLedger = await FeeLedgerV2.findById(identity.ledgerDocumentId).lean();
     const reversedItem = afterReversalLedger.feeItems.find((row) => row.itemKey === feeItems[0].itemKey);
     assert.equal(reversedItem.paidAmountPaise, 2000);
@@ -506,6 +540,44 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
     assert.equal(settledItem.waivedAmountPaise, 1000);
     assert.equal(settledItem.outstandingAmountPaise, 11000);
 
+    const activityFeed = await payments.listStudentActivity(owned.studentId, session._id, { limit: 2, offset: 0 }, adminUser);
+    assert.equal(activityFeed.items.length, 2);
+    assert.equal(activityFeed.hasMore, true);
+    const nextActivityPage = await payments.listStudentActivity(owned.studentId, session._id, { limit: 2, offset: 2 }, adminUser);
+    assert.ok(nextActivityPage.items.every((row) => !activityFeed.items.some((existing) => existing.id === row.id)));
+    const allActivityEvents = await payments.listStudentActivity(owned.studentId, session._id, { limit: 100, offset: 0 }, adminUser);
+    assert.ok(allActivityEvents.items.some((row) => row.eventType === 'PAYMENT'));
+    assert.ok(allActivityEvents.items.some((row) => row.eventType === 'PAYMENT_REVERSAL'));
+    assert.ok(allActivityEvents.items.some((row) => row.eventType === 'WAIVER_CONCESSION'));
+    assert.ok(allActivityEvents.items.some((row) => row.eventType === 'SETTLEMENT_WRITE_OFF'));
+    await assert.rejects(payments.listStudentActivity(owned.studentId, session._id, {}, { ...adminUser, instituteKey: 'another-institute' }), (error) => error.statusCode === 403);
+
+    // Governed V2 custom fee preview, idempotent creation and safe cancellation.
+    const customFeeBody = {
+      studentId: String(owned.studentId), academicSessionId: String(session._id), feeHeadId: String(customFeeHead._id),
+      amountPaise: 4500, description: 'One-time examination materials', billingPeriod: '2026-12',
+      dueDate: '2026-12-15T00:00:00.000Z', idempotencyKey: 'P059-CUSTOM-FEE-' + suffix,
+    };
+    const customFeePreview = await payments.previewCustomFee(customFeeBody, adminUser);
+    assert.equal(customFeePreview.ledgerVersion, 'V2_PAISE');
+    assert.equal(customFeePreview.amountPaise, 4500);
+    const customFeeCreated = await payments.createCustomFee(customFeeBody, adminUser);
+    assert.equal(customFeeCreated.alreadyCreated, false);
+    const customFeeRetry = await payments.createCustomFee(customFeeBody, adminUser);
+    assert.equal(customFeeRetry.alreadyCreated, true);
+    assert.equal(customFeeRetry.item.itemKey, customFeeCreated.item.itemKey);
+    const ledgerWithCustomFee = await FeeLedgerV2.findById(identity.ledgerDocumentId).lean();
+    assert.ok(ledgerWithCustomFee.feeItems.some((item) => item.itemKey === customFeeCreated.item.itemKey));
+    const cancelledCustomFee = await payments.cancelCustomFee(
+      owned.studentId, session._id, customFeeCreated.item.itemKey,
+      { reason: 'Duplicate one-time materials charge' }, adminUser,
+    );
+    assert.equal(cancelledCustomFee.cancelled, true);
+    await assert.rejects(
+      payments.createCustomFee(customFeeBody, adminUser),
+      (error) => error.statusCode === 409 && error.code === 'IDEMPOTENCY_KEY_CONSUMED',
+    );
+
     // Legacy reports must exclude V2 paise payments/relief rather than mixing units.
     const legacyReport = await feeService.getFeeReportData({
       academicYear: '2026-2027', classId: String(classDoc._id), studentId: String(owned.studentId),
@@ -527,6 +599,8 @@ test('Phase 05.9 local financial E2E: setup, billing, authority, payment, receip
       dueDate: new Date(), transactionId: 'P059-FAILED-TXN-' + suffix, month: 'December',
       academicYear: session.sessionName, paymentMode: 'UPI',
     });
+    await assert.rejects(payments.findPaymentByReference('P059-LEGACY-' + suffix, adminUser), (error) => error.statusCode === 404);
+    await assert.rejects(payments.findPaymentByReference('P059-FAILED-TXN-' + suffix, adminUser), (error) => error.statusCode === 404);
 
     const reliefReport = await relief.getReliefReport({ academicSessionId: String(session._id) }, adminUser);
     assert.equal(reliefReport.totalWaiverPaise, 2000);

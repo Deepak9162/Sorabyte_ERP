@@ -12,6 +12,7 @@ const run = (method, message) => async (req, res, next) => {
   }
 };
 
+exports.dashboard = run('getDashboard', 'V2 fee collection dashboard fetched');
 exports.collectionSummary = run('getCollectionSummary', 'V2 collection summary fetched');
 exports.monthlyCollection = run('getMonthlyCollection', 'V2 monthly collection fetched');
 exports.outstanding = run('getOutstanding', 'V2 outstanding report fetched');

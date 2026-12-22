@@ -12,7 +12,7 @@ const { resolveLedgerIdentity, createV2LedgerInSession } = require('./financialL
 const FeeAuditLog = require('../models/FeeAuditLog');
 const Student = require('../models/Student');
 const Class = require('../models/Class');
-const { assertPaise, addPaise } = require('../utils/money');
+const { assertPaise, addPaise, percentageOfPaise } = require('../utils/money');
 const { classifyFeeLedger } = require('./financialLedgerVersion');
 const { transactionCapable } = require('./feePaymentV2Service');
 
@@ -26,15 +26,25 @@ const dateValue = (value, label) => {
   if (!value || Number.isNaN(date.getTime())) throw new Error(label + ' is required and must be a valid date');
   return date;
 };
-const audit = async ({ user, action, reason, previousValues = null, updatedValues = null, metadata = null }) =>
-  FeeAuditLog.create({ instituteKey: instituteKeyFor(user), user: user?._id || null, action, reason, previousValues, updatedValues, metadata });
-const ensureSession = async (id, instituteKey) => {
-  const session = await AcademicSession.findOne({ _id: validId(id, 'Academic session'), instituteKey });
+const audit = async ({ user, action, reason, previousValues = null, updatedValues = null, metadata = null, session = null }) => {
+  const document = { instituteKey: instituteKeyFor(user), user: user?._id || null, action, reason, previousValues, updatedValues, metadata };
+  if (session) {
+    const [created] = await FeeAuditLog.create([document], { session });
+    return created;
+  }
+  return FeeAuditLog.create(document);
+};
+const ensureSession = async (id, instituteKey, dbSession = null) => {
+  let query = AcademicSession.findOne({ _id: validId(id, 'Academic session'), instituteKey });
+  if (dbSession) query = query.session(dbSession);
+  const session = await query;
   if (!session) throw new Error('Academic session not found');
   return session;
 };
-const ensureClass = async (id, instituteKey = null) => {
-  const value = await Class.findById(validId(id, 'Class'));
+const ensureClass = async (id, instituteKey = null, dbSession = null) => {
+  let query = Class.findById(validId(id, 'Class'));
+  if (dbSession) query = query.session(dbSession);
+  const value = await query;
   if (!value || value.isActive === false) throw new Error('Active class not found');
   if (instituteKey && value.instituteKey && String(value.instituteKey) !== String(instituteKey)) throw new Error('Class does not belong to this institute');
   return value;
@@ -324,39 +334,62 @@ const listTransportAssignments = async (user, query = {}) => {
 };
 
 const saveTransportAssignment = async (body, user) => {
-  const student = await Student.findById(validId(body.studentId, 'Student'));
-  if (!student || student.status !== 'Active') throw new Error('Active student not found');
-  ensureStudentOwnership(student, instituteKeyFor(user));
-  const session = await ensureSession(body.academicSession, instituteKeyFor(user));
-  const classDoc = await ensureClass(body.classId, instituteKeyFor(user)); ensureStudentClass(student, classDoc);
-  const feeHead = await FeeHead.findOne({ _id: validId(body.feeHead, 'Transport fee head'), instituteKey: instituteKeyFor(user), category: 'TRANSPORT', isActive: true });
-  if (!feeHead) throw new Error('An active TRANSPORT fee head is required');
-  enforceFeeHeadApplicability(feeHead, student, classDoc);
-  const amountPaise = assertPaise(Number(body.amountPaise), 'amountPaise');
-  if (body.isEnabled && amountPaise <= 0) throw new Error('Enabled transport facility requires a positive monthly amount');
-  if (body.isEnabled && student.transportMode !== 'School Bus') throw new Error('Student is not eligible for transport: set the student transport mode to School Bus first');
-  const requestedEffectiveFrom = dateValue(body.effectiveFrom || session.startDate, 'Transport effective date');
-  const effectiveFrom = new Date(Math.max(requestedEffectiveFrom.getTime(), new Date(session.startDate).getTime()));
-  if (effectiveFrom > new Date(session.endDate)) throw new Error('Transport effective date falls after the academic session');
-  if (body.routeId || body.routeName) throw new Error('Route-wise transport is unavailable because this ERP has no route master yet');
-  const transportFilter = { student: student._id, academicSession: session._id };
-  const previous = await TransportFeeAssignment.findOne({ ...transportFilter, status: 'ACTIVE' }).sort({ version: -1 });
-  const latestTransport = await TransportFeeAssignment.findOne(transportFilter).sort({ version: -1 });
-  const assignment = new TransportFeeAssignment({
-    instituteKey: instituteKeyFor(user), student: student._id, academicSession: session._id, class: classDoc._id, feeHead: feeHead._id,
-    isEnabled: Boolean(body.isEnabled), amountPaise, transportMode: student.transportMode || '',
-    effectiveFrom, version: (latestTransport?.version || 0) + 1, status: 'ACTIVE',
-    snapshot: { studentName: student.fullName, className: classDoc.name, routeName: '', routeId: null, amountPaise }, createdBy: user._id,
-  });
-  await assignment.validate();
-  if (previous) {
-    previous.status = 'SUPERSEDED';
-    previous.effectiveUntil = new Date(effectiveFrom.getFullYear(), effectiveFrom.getMonth(), 0, 23, 59, 59, 999);
-    await previous.save();
+  if (!(await transactionCapable())) throw Object.assign(new Error('Transport assignment versioning requires MongoDB transactions; no sequential-write fallback is allowed'), { statusCode: 503 });
+  const dbSession = await mongoose.startSession();
+  try {
+    let result;
+    await dbSession.withTransaction(async () => {
+      const student = await Student.findById(validId(body.studentId, 'Student')).session(dbSession);
+      if (!student || student.status !== 'Active') throw new Error('Active student not found');
+      ensureStudentOwnership(student, instituteKeyFor(user));
+      const session = await ensureSession(body.academicSession, instituteKeyFor(user), dbSession);
+      const classDoc = await ensureClass(body.classId, instituteKeyFor(user), dbSession);
+      ensureStudentClass(student, classDoc);
+      const feeHead = await FeeHead.findOne({ _id: validId(body.feeHead, 'Transport fee head'), instituteKey: instituteKeyFor(user), category: 'TRANSPORT', isActive: true }).session(dbSession);
+      if (!feeHead) throw new Error('An active TRANSPORT fee head is required');
+      enforceFeeHeadApplicability(feeHead, student, classDoc);
+      const amountPaise = assertPaise(Number(body.amountPaise), 'amountPaise');
+      if (body.isEnabled && amountPaise <= 0) throw new Error('Enabled transport facility requires a positive monthly amount');
+      if (body.isEnabled && student.transportMode !== 'School Bus') throw new Error('Student is not eligible for transport: set the student transport mode to School Bus first');
+      const requestedEffectiveFrom = dateValue(body.effectiveFrom || session.startDate, 'Transport effective date');
+      const effectiveFrom = new Date(Math.max(requestedEffectiveFrom.getTime(), new Date(session.startDate).getTime()));
+      if (effectiveFrom > new Date(session.endDate)) throw new Error('Transport effective date falls after the academic session');
+      if (body.routeId || body.routeName) throw new Error('Route-wise transport is unavailable because this ERP has no route master yet');
+      const reason = String(body.reason || '').trim();
+      if (reason.length < 8) throw new Error('Transport amendment reason must contain at least 8 characters');
+      const transportFilter = { student: student._id, academicSession: session._id };
+      const previous = await TransportFeeAssignment.findOne({ ...transportFilter, status: 'ACTIVE' }).sort({ version: -1 }).session(dbSession);
+      const latestTransport = await TransportFeeAssignment.findOne(transportFilter).sort({ version: -1 }).session(dbSession);
+      if (previous && new Date(effectiveFrom) <= new Date(previous.effectiveFrom)) {
+        throw new Error('Transport amendment effective date must be later than the active assignment start date');
+      }
+      const assignment = new TransportFeeAssignment({
+        instituteKey: instituteKeyFor(user), student: student._id, academicSession: session._id, class: classDoc._id, feeHead: feeHead._id,
+        isEnabled: Boolean(body.isEnabled), amountPaise, transportMode: student.transportMode || '',
+        effectiveFrom, version: (latestTransport?.version || 0) + 1, status: 'ACTIVE',
+        snapshot: { studentName: student.fullName, className: classDoc.name, routeName: '', routeId: null, amountPaise }, createdBy: user._id,
+      });
+      await assignment.validate();
+      if (previous) {
+        previous.status = 'SUPERSEDED';
+        previous.effectiveUntil = new Date(effectiveFrom.getFullYear(), effectiveFrom.getMonth(), 0, 23, 59, 59, 999);
+        await previous.save({ session: dbSession });
+      }
+      await assignment.save({ session: dbSession });
+      await audit({
+        user, action: 'TRANSPORT_FEE_AMENDED', reason,
+        previousValues: previous?.toObject?.() || null, updatedValues: assignment.toObject(),
+        metadata: { effectiveFrom, version: assignment.version }, session: dbSession,
+      });
+      result = assignment;
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary' });
+    return result;
+  } catch (error) {
+    if (error?.code === 11000) throw Object.assign(new Error('A concurrent transport assignment version was created; refresh and retry'), { statusCode: 409 });
+    throw error;
+  } finally {
+    await dbSession.endSession();
   }
-  await assignment.save();
-  await audit({ user, action: 'TRANSPORT_FEE_ASSIGNED', reason: 'Student transport configuration saved', previousValues: previous?.toObject?.() || null, updatedValues: assignment.toObject() });
-  return assignment;
 };
 
 const monthKey = (date) => String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0');
@@ -454,7 +487,7 @@ const buildStudentItems = async (student, session) => {
       for (const period of periods) {
         const amountPaise = assertPaise(Number(period.amountPaise), 'billing amount');
         const percentage = Number(assignment.concession?.percentage || 0);
-        const discountPaise = Math.min(amountPaise, Math.round(amountPaise * percentage / 100));
+        const discountPaise = Math.min(amountPaise, percentageOfPaise(amountPaise, percentage));
         const waivedAmountPaise = discountPaise === amountPaise && amountPaise > 0 ? amountPaise : 0;
         const effectiveDiscount = waivedAmountPaise ? 0 : discountPaise;
         const outstandingAmountPaise = amountPaise - effectiveDiscount - waivedAmountPaise;

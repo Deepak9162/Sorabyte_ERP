@@ -8,15 +8,19 @@ const express = require('express');
 const router = express.Router();
 const { 
   getFeeDetails, 
-  recordPayment, 
+  recordPayment,
   downloadReceipt,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
+  getLegacyDashboard,
   updateTransportFee,
   getFeeReport,
   addCustomFee,
   deleteCustomFee,
+  getFeeWaiverStudents,
+  createFeeWaiver,
+  deactivateFeeWaiver,
 } = require('../controllers/feeController');
 const { protect, isAdmin } = require('../middleware/auth');
 
@@ -36,6 +40,10 @@ router.get('/pending-students', getPendingFeesStudents);
 router.get('/monthly-summary', getMonthlyFinancialSummary);
 
 router.use(isAdmin); // Restrict to admin role for direct financial edits
+router.get('/legacy-dashboard', getLegacyDashboard);
+router.get('/waivers', getFeeWaiverStudents);
+router.post('/waivers', createFeeWaiver);
+router.patch('/waivers/:waiverId/deactivate', deactivateFeeWaiver);
 
 // Custom Fee routes (Admin restricted)
 router.post('/custom', addCustomFee);

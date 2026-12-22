@@ -498,7 +498,8 @@ class FeeService {
   async processPayment(studentId, paymentData) {
     const mongoose = require('mongoose');
     const FeeLedger = require('../models/FeeLedger');
-    const { amount, type, transactionId, remarks, dueDate, month, academicYear, paymentMode, includeTransport, selectedCustomFeeIds } = paymentData;
+    const { amount, type, transactionId, remarks, dueDate, month, academicYear, paymentMode, includeTransport, includeBackDue, selectedCustomFeeIds } = paymentData;
+    const { getLegacyBackDueRows } = require('../utils/legacyBackDue');
 
     try {
       // Reuse an existing transaction when a client retries the same payment attempt
@@ -604,6 +605,13 @@ class FeeService {
         selectedOutstandingPaise = addPaise(selectedOutstandingPaise, tuitionDue);
       }
 
+      const backDueRows = includeBackDue
+        ? getLegacyBackDueRows(ledgerForValidation.monthlyFees, targetMonths, studentForValidation.transportMode === 'School Bus')
+        : [];
+      for (const row of backDueRows) {
+        selectedOutstandingPaise = addPaise(selectedOutstandingPaise, asPaise(row.amount));
+      }
+
       const requestedAmountPaise = asPaise(amount);
       if (requestedAmountPaise <= 0) throw new Error('Payment amount must be greater than zero');
       if (requestedAmountPaise > selectedOutstandingPaise) {
@@ -655,6 +663,25 @@ class FeeService {
         }
       }
 
+      // Allocate explicitly included prior-month back dues before the selected months.
+      for (const row of backDueRows) {
+        if (remainingAmount <= 0) break;
+        const entry = ledger.monthlyFees.find((item) => item.month === row.month);
+        if (!entry) throw new Error('Back-due month ' + row.month + ' not found in the fee ledger');
+        const isTransport = row.kind === 'TRANSPORT';
+        const paidField = isTransport ? 'transportPaidAmount' : 'paidAmount';
+        const statusField = isTransport ? 'transportStatus' : 'status';
+        const originalAmount = Number(isTransport ? entry.transportAmount : entry.amount) || 0;
+        const alreadyPaid = Number(entry[paidField]) || 0;
+        const pending = Math.max(0, originalAmount - alreadyPaid);
+        const allocation = Math.min(pending, remainingAmount);
+        if (allocation <= 0) continue;
+        entry[paidField] = alreadyPaid + allocation;
+        entry[statusField] = entry[paidField] >= originalAmount ? 'PAID' : 'PARTIAL';
+        if (!isTransport) entry.paidOn = new Date();
+        if (isTransport) totalTransportPaid += allocation;
+        remainingAmount = Math.max(0, remainingAmount - allocation);
+      }
       for (const mName of targetMonths) {
         const monthEntry = ledger.monthlyFees.find(m => m.month === mName);
         if (!monthEntry) {
@@ -778,12 +805,12 @@ class FeeService {
       doc.image(logoPath, 40, 35, { width: 45, height: 45 });
       doc.restore();
 
-      doc.fillColor('#1e3a8a').fontSize(18).text('LITTLE FLOWER ENGLISH SCHOOL', 100, 40, { weight: 'bold' });
+      doc.fillColor('#1e3a8a').fontSize(18).text('SORABYTE', 100, 40, { weight: 'bold' });
       doc.fontSize(9).fillColor('#4b5563').text('Dindayalpur, Siwan, Bihar', 100, 58);
       doc.fontSize(8).text('Website: www.lfessiwan.in | Phone: +91 82946 80282', 100, 70);
       doc.y = 85;
     } else {
-      doc.fillColor('#1e3a8a').fontSize(24).text('LITTLE FLOWER ENGLISH SCHOOL', { align: 'center', weight: 'bold' });
+      doc.fillColor('#1e3a8a').fontSize(24).text('SORABYTE', { align: 'center', weight: 'bold' });
       doc.fontSize(10).fillColor('#4b5563').text('Dindayalpur, Siwan, Bihar', { align: 'center' });
       doc.text('Website: www.lfessiwan.in | Phone: +91 82946 80282', { align: 'center' });
     }
@@ -957,11 +984,11 @@ class FeeService {
     }
 
     doc.fillColor('#111827').fontSize(9).text('Principal', 400, verifyY + 50, { align: 'center', width: 120 });
-    doc.fontSize(7.5).fillColor('#6b7280').text('Little Flower English School', 400, verifyY + 60, { align: 'center', width: 120 });
+    doc.fontSize(7.5).fillColor('#6b7280').text('Sorabyte', 400, verifyY + 60, { align: 'center', width: 120 });
 
     // 6. Footer
     doc.fontSize(7.5).fillColor('#9ca3af').text(
-      'This is a system-generated receipt for Little Flower English School and does not require a physical signature.',
+      'This is a system-generated receipt for Sorabyte and does not require a physical signature.',
       40, 780, { align: 'center' }
     );
 
