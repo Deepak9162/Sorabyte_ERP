@@ -947,9 +947,9 @@ const FeeCollection = () => {
     const paymentEvents = (transactions || []).map((tx) => ({
       id: 'tx-' + (tx._id || tx.receiptNumber || Math.random()),
       date: tx.paymentDate || tx.createdAt || null,
-      period: Array.isArray(tx.month) ? tx.month.join(', ') : (tx.month || 'â€”'),
+      period: Array.isArray(tx.month) ? tx.month.join(', ') : (tx.month || '—'),
       type: 'PAYMENT',
-      reference: tx.receiptNumber || tx.transactionId || 'â€”',
+      reference: tx.receiptNumber || tx.transactionId || '—',
       status: tx.status || 'Paid',
       actor: tx.paymentMode || 'CASH',
       reason: tx.remarks || 'Fee settlement',
@@ -1299,7 +1299,7 @@ const FeeCollection = () => {
                 <input type="date" value={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveFrom(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" required />
                 <input type="date" value={waiverEffectiveUntil} min={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveUntil(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" aria-label="Effective until (optional)" />
                 <input value={waiverRemarks} onChange={(e) => setWaiverRemarks(e.target.value)} placeholder="Remarks (optional)" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" />
-                <button disabled={savingFeeWaiver} className="rounded-lg bg-[#062E54] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{savingFeeWaiver ? "SavingÃ¯Â¿Â½" : "Grant 100% Waiver"}</button>
+                <button disabled={savingFeeWaiver} className="rounded-lg bg-[#062E54] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{savingFeeWaiver ? "Saving..." : "Grant 100% Waiver"}</button>
               </form>
             )}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -1320,7 +1320,7 @@ const FeeCollection = () => {
             <div className="space-y-1 sm:space-y-2">
               <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Students</span>
               <h3 className="text-xl sm:text-2xl font-black text-orange-500">
-                {kpiStats ? kpiStats.totalStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.totalStudents : "—"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
               <p className="text-[9px] text-zinc-400 font-semibold uppercase">
                 {isLegacyScope ? (kpiStats?.missingLedgers ? `Active students (${kpiStats.missingLedgers} missing ledger)` : 'Legacy rupee scope') : 'Registered V2 ledgers'}
@@ -1336,7 +1336,7 @@ const FeeCollection = () => {
             <div className="space-y-1 sm:space-y-2">
               <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">With Back Due</span>
               <h3 className="text-xl sm:text-2xl font-black text-red-505">
-                {kpiStats ? kpiStats.dueStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.dueStudents : "—"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
               <p className="text-[9px] text-zinc-400 font-semibold uppercase">Students with outstanding balance</p>
             </div>
@@ -1350,7 +1350,7 @@ const FeeCollection = () => {
             <div className="space-y-1 sm:space-y-2">
               <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">No Back Due</span>
               <h3 className="text-xl sm:text-2xl font-black text-emerald-650">
-                {kpiStats ? kpiStats.paidStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.paidStudents : "—"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
               <p className="text-[9px] text-zinc-400 font-semibold uppercase">No current outstanding balance</p>
             </div>
@@ -1364,7 +1364,7 @@ const FeeCollection = () => {
             <div className="space-y-1 sm:space-y-2">
               <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Fees Collected</span>
               <h3 className="text-xl sm:text-2xl font-black text-blue-600">
-                {kpiStats ? formatToINR(kpiStats.collection) : "â€”"}
+                {kpiStats ? formatToINR(kpiStats.collection) : "—"}
               </h3>
               <p className="text-[9px] text-zinc-400 font-semibold uppercase">{isLegacyScope ? 'Successful legacy Paid transactions (INR)' : 'Net V2 collection after processed reversals'}</p>
             </div>
@@ -1464,7 +1464,7 @@ const FeeCollection = () => {
                 )}
               </div>
 
-              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Academic Class Dropdown â€” AppCombobox Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
+              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Academic Class Dropdown — AppCombobox Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
               <AppCombobox
                 label="Academic Class"
                 placeholder="Select Class Group"
@@ -1504,12 +1504,12 @@ const FeeCollection = () => {
                         >
                           <span className="block text-xs font-bold text-zinc-800">{candidate.fullName}</span>
                           <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-zinc-500">
-                            <span>Roll: {candidate.rollNumber || "â€”"}</span>
-                            <span>Admission: {candidate.admissionNumber || "â€”"}</span>
-                            <span>Student ID: {candidate.studentId || "â€”"}</span>
-                            <span>Father: {candidate.fatherName || "â€”"}</span>
-                            <span>Class: {candidate.className || "â€”"}</span>
-                            <span>Section: {candidate.section || "â€”"}</span>
+                            <span>Roll: {candidate.rollNumber || "—"}</span>
+                            <span>Admission: {candidate.admissionNumber || "—"}</span>
+                            <span>Student ID: {candidate.studentId || "—"}</span>
+                            <span>Father: {candidate.fatherName || "—"}</span>
+                            <span>Class: {candidate.className || "—"}</span>
+                            <span>Section: {candidate.section || "—"}</span>
                           </span>
                         </button>
                       ))}
@@ -1745,7 +1745,7 @@ const FeeCollection = () => {
                                       )}
                                     </td>
                                     <td className="py-3.5 px-3 text-zinc-900 font-bold">
-                                      {v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : 'â€”'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small>
+                                      {v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : '—'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small>
                                     </td>
                                     <td className="py-3.5 px-3 text-right">
                                       <button
@@ -1790,7 +1790,7 @@ const FeeCollection = () => {
                                   </div>
                                   <div className="flex justify-between items-center pt-2 border-t border-zinc-100 text-[10px] font-bold">
                                     <span className="text-zinc-400 uppercase tracking-wider">Pending Amount:</span>
-                                    <span className="text-zinc-900 font-extrabold">{v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : 'â€”'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small></span>
+                                    <span className="text-zinc-900 font-extrabold">{v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : '—'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small></span>
                                   </div>
                                   <button
                                     type="button"
@@ -1819,12 +1819,12 @@ const FeeCollection = () => {
                     <div>
                       <h4 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">Legacy Rupee Analytics & Trend Charts</h4>
                       <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider mt-0.5">
-                        Database-backed legacy rupee scope only ({academicYear || 'No session'}{selectedClassName ? ' Â· Class ' + selectedClassName : ' Â· All classes'}); kept separate from V2 paise totals.
+                        Database-backed legacy rupee scope only ({academicYear || 'No session'}{selectedClassName ? ' · Class ' + selectedClassName : ' · All classes'}); kept separate from V2 paise totals.
                       </p>
                     </div>
                     {legacyDashboard && (
                       <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[9px] font-bold text-zinc-500 uppercase tracking-wider">
-                        {legacyDashboard.paidTransactionCount} Paid Â· {legacyDashboard.pendingTransactionCount} Pending excluded Â· {legacyDashboard.failedTransactionCount} Failed excluded
+                        {legacyDashboard.paidTransactionCount} Paid · {legacyDashboard.pendingTransactionCount} Pending excluded · {legacyDashboard.failedTransactionCount} Failed excluded
                       </span>
                     )}
                   </div>
@@ -1915,7 +1915,7 @@ const FeeCollection = () => {
                                     </div>
                                     <div className="flex justify-between text-[9px] font-semibold text-zinc-400">
                                       <span>Expected:</span>
-                                      <span className="text-zinc-800 font-bold">{m.expected > 0 ? formatToINR(m.expected) : 'â€”'}</span>
+                                      <span className="text-zinc-800 font-bold">{m.expected > 0 ? formatToINR(m.expected) : '—'}</span>
                                     </div>
                                   </div>
                                   <div className="space-y-1">
@@ -1948,10 +1948,10 @@ const FeeCollection = () => {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start animate-in fade-in duration-300">
                   {studentLedgerClassification?.ledgerVersion === 'V2_PAISE' && (
                     <section data-testid="fee-collection-student-profile-column" className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm space-y-4">
-                      <div className="flex items-center gap-3"><div className="h-12 w-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black">{getStudentInitials(student.name)}</div><div className="min-w-0"><h3 className="text-sm font-black">{student.name}</h3><p className="text-[11px] text-slate-500">{student.class} Â· Roll {student.roll || 'â€”'} Â· {student.admissionNumber || 'â€”'}</p></div><span className="ml-auto rounded-full bg-indigo-50 px-2 py-1 text-[9px] font-black text-indigo-700">V2 PAISE</span></div>
-                      <div className="grid grid-cols-2 gap-2 text-xs"><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Father / Guardian</span><b className="mt-1 block">{student.fatherName || 'â€”'}</b></div><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Mobile</span><b className="mt-1 block">{student.phone || 'â€”'}</b></div><div className="col-span-2 rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Address</span><b className="mt-1 block">{student.address || 'â€”'}</b></div></div>
-                      <div className="grid grid-cols-2 gap-2">{[['Billed', v2StudentLedgerData?.ledger?.totalFeePaise], ['Paid', v2StudentLedgerData?.ledger?.totalPaidPaise], ['Waived', v2StudentLedgerData?.ledger?.totalWaivedPaise], ['Outstanding', v2StudentLedgerData?.ledger?.outstandingPaise]].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 p-3"><span className="text-[10px] text-slate-500">{label}</span><b className="mt-1 block text-sm">{Number.isSafeInteger(value) ? '₹' + new Intl.NumberFormat('en-IN').format(Math.floor(value / 100)) + '.' + String(value % 100).padStart(2, '0') : 'â€”'}</b></div>)}</div>
-                      <p className="text-[10px] text-slate-500">Academic session: {academicYear || 'â€”'} Â· Ledger identity verified by backend.</p>
+                      <div className="flex items-center gap-3"><div className="h-12 w-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black">{getStudentInitials(student.name)}</div><div className="min-w-0"><h3 className="text-sm font-black">{student.name}</h3><p className="text-[11px] text-slate-500">{student.class} · Roll {student.roll || '—'} · {student.admissionNumber || '—'}</p></div><span className="ml-auto rounded-full bg-indigo-50 px-2 py-1 text-[9px] font-black text-indigo-700">V2 PAISE</span></div>
+                      <div className="grid grid-cols-2 gap-2 text-xs"><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Father / Guardian</span><b className="mt-1 block">{student.fatherName || '—'}</b></div><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Mobile</span><b className="mt-1 block">{student.phone || '—'}</b></div><div className="col-span-2 rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Address</span><b className="mt-1 block">{student.address || '—'}</b></div></div>
+                      <div className="grid grid-cols-2 gap-2">{[['Billed', v2StudentLedgerData?.ledger?.totalFeePaise], ['Paid', v2StudentLedgerData?.ledger?.totalPaidPaise], ['Waived', v2StudentLedgerData?.ledger?.totalWaivedPaise], ['Outstanding', v2StudentLedgerData?.ledger?.outstandingPaise]].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 p-3"><span className="text-[10px] text-slate-500">{label}</span><b className="mt-1 block text-sm">{Number.isSafeInteger(value) ? '₹' + new Intl.NumberFormat('en-IN').format(Math.floor(value / 100)) + '.' + String(value % 100).padStart(2, '0') : '—'}</b></div>)}</div>
+                      <p className="text-[10px] text-slate-500">Academic session: {academicYear || '—'} · Ledger identity verified by backend.</p>
                     </section>
                   )}
                   {studentLedgerClassification?.ledgerVersion === 'UNREGISTERED' && (
@@ -1961,16 +1961,16 @@ const FeeCollection = () => {
                           <div className="h-12 w-12 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-black">{getStudentInitials(student.name)}</div>
                           <div>
                             <h3 className="text-sm font-black text-slate-900">{student.name}</h3>
-                            <p className="text-[11px] text-slate-500">Class {student.class} Â· Roll {student.roll || 'â€”'} Â· {student.admissionNumber || 'â€”'}</p>
+                            <p className="text-[11px] text-slate-500">Class {student.class} · Roll {student.roll || '—'} · {student.admissionNumber || '—'}</p>
                           </div>
                         </div>
                         <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-600">No Ledger Registered</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-slate-100 pt-4">
-                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Father's Name</span><b className="text-slate-800">{student.fatherName || 'â€”'}</b></div>
-                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Mobile Number</span><b className="text-slate-800">{student.phone || 'â€”'}</b></div>
-                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Academic Session</span><b className="text-slate-800">{academicYear || 'â€”'}</b></div>
-                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Address</span><b className="text-slate-800 truncate block">{student.address || 'â€”'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Father's Name</span><b className="text-slate-800">{student.fatherName || '—'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Mobile Number</span><b className="text-slate-800">{student.phone || '—'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Academic Session</span><b className="text-slate-800">{academicYear || '—'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Address</span><b className="text-slate-800 truncate block">{student.address || '—'}</b></div>
                       </div>
                       <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
                         <b>No financial ledger has been registered for this student in session {academicYear || 'selected'}.</b> Neither a legacy rupee FeeLedger nor a V2 paise identity exists yet. No payment actions are shown, and no ledger is created automatically.
@@ -2636,7 +2636,7 @@ const FeeCollection = () => {
                             ) : (
                               legacyActivityRows.map((row) => (
                                 <tr key={row.id} className="hover:bg-zinc-50/50">
-                                  <td className="p-2.5 whitespace-nowrap">{row.date ? new Date(row.date).toLocaleDateString('en-IN') : 'â€”'}</td>
+                                  <td className="p-2.5 whitespace-nowrap">{row.date ? new Date(row.date).toLocaleDateString('en-IN') : '—'}</td>
                                   <td className="p-2.5">{row.period}</td>
                                   <td className="p-2.5 font-bold">{row.type}</td>
                                   <td className="p-2.5 font-medium text-zinc-600">{row.reference}</td>
