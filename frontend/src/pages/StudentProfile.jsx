@@ -13,17 +13,27 @@ import {
   AlertCircle,
   Printer,
   FileText,
+  ShieldCheck,
+  MessageCircle,
+  Save,
 } from "lucide-react";
 import api from "../services/api";
 import Button from "../components/ui/Button";
 import Skeleton from "../components/ui/Skeleton";
 import { cn } from "../utils/cn";
+import { useAuth } from "../context/AuthContext";
 
 const StudentProfile = () => {
   const { studentId } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
+  const [savingWhatsapp, setSavingWhatsapp] = useState(false);
+  const [whatsappFeedback, setWhatsappFeedback] = useState("");
+  const { user } = useAuth();
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
   const printRef = useRef();
 
   const fetchProfile = React.useCallback(
@@ -50,6 +60,29 @@ const StudentProfile = () => {
     return () => clearInterval(interval);
   }, [fetchProfile]);
 
+  useEffect(() => {
+    if (data?.contactDetails) {
+      setWhatsappNumber(data.contactDetails.whatsappNumber || "");
+      setWhatsappConsent(data.contactDetails.whatsappConsent === true);
+    }
+  }, [data?._id]);
+
+  const handleSaveWhatsappContact = async () => {
+    setSavingWhatsapp(true);
+    setWhatsappFeedback("");
+    try {
+      await api.patch(`/students/${data._id}/whatsapp-contact`, {
+        whatsappNumber,
+        consent: whatsappConsent,
+      });
+      setWhatsappFeedback(whatsappConsent ? "Parent WhatsApp consent saved." : "WhatsApp consent revoked.");
+      await fetchProfile(true);
+    } catch (error) {
+      setWhatsappFeedback(error.response?.data?.message || "Unable to update WhatsApp settings.");
+    } finally {
+      setSavingWhatsapp(false);
+    }
+  };
   const handlePrint = () => {
     window.print();
   };
@@ -79,7 +112,7 @@ const StudentProfile = () => {
     );
   }
 
-  const { personalDetails, academicDetails, contactDetails, feeSummary } = data;
+  const { personalDetails, academicDetails, contactDetails, feeSummary, feeWaiverDetails = [] } = data;
 
   return (
     <div className="min-h-screen bg-gray-50 animate-in fade-in duration-700 pb-12 print:bg-white print:p-0">
@@ -234,6 +267,61 @@ const StudentProfile = () => {
           </div>
         </div>
 
+        {feeWaiverDetails.length > 0 && (
+          <section className="rounded-xl border border-orange-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
+            <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-orange-600"><ShieldCheck size={21} /></span>
+              <div><h3 className="text-sm font-extrabold text-gray-900">Fee Waiver Details</h3><p className="text-xs text-gray-500">Official full-fee waiver records by academic session</p></div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {feeWaiverDetails.map((waiver) => (
+                <div key={waiver._id} className="rounded-lg border border-gray-100 bg-gray-50/70 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-gray-800">Waiver Type: 100% Full Fee Waiver</span><span className={cn("rounded-full px-2.5 py-1 text-[10px] font-extrabold", waiver.waiverStatus === "Active" ? "bg-emerald-50 text-emerald-700" : waiver.waiverStatus === "Expired" ? "bg-amber-50 text-amber-700" : "bg-gray-200 text-gray-600")}>{waiver.waiverStatus}</span></div>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div><span className="block text-[10px] uppercase text-gray-400">Original Fee</span><strong>INR {Number(waiver.originalFeeAmount || 0).toLocaleString("en-IN")}</strong></div>
+                    <div><span className="block text-[10px] uppercase text-gray-400">Waived Amount</span><strong className="text-emerald-700">INR {Number(waiver.waivedAmount || 0).toLocaleString("en-IN")}</strong></div>
+                    <div><span className="block text-[10px] uppercase text-gray-400">Payable Amount</span><strong>INR {Number(waiver.payableAmount || 0).toLocaleString("en-IN")}</strong></div>
+                    <div><span className="block text-[10px] uppercase text-gray-400">Academic Session</span><strong>{waiver.academicYear}</strong></div>
+                    <div><span className="block text-[10px] uppercase text-gray-400">Effective From</span><strong>{new Date(waiver.effectiveFrom).toLocaleDateString("en-IN")}</strong></div>
+                    <div><span className="block text-[10px] uppercase text-gray-400">Effective Until</span><strong>{waiver.effectiveUntil ? new Date(waiver.effectiveUntil).toLocaleDateString("en-IN") : "No expiry"}</strong></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {isAdmin && (
+          <section className="rounded-xl border border-emerald-100 bg-white p-4 sm:p-6 shadow-sm space-y-4 print:hidden">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><MessageCircle size={20} /></span>
+              <div>
+                <h3 className="text-sm font-extrabold text-gray-900">Parent WhatsApp Fee Notifications</h3>
+                <p className="text-xs text-gray-500">Only send fee receipts after the parent has explicitly agreed.</p>
+              </div>
+              <span className={`ml-auto rounded-full px-3 py-1 text-[10px] font-bold ${whatsappConsent ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
+                {whatsappConsent ? "CONSENT ACTIVE" : "NOT ENABLED"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-end">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-gray-600">Parent WhatsApp Number</span>
+                <input type="tel" value={whatsappNumber} onChange={(event) => setWhatsappNumber(event.target.value)} placeholder="e.g. 9876543210 or +919876543210" className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={16} />
+              </label>
+              <label className="flex items-center gap-2 min-h-11 rounded-lg bg-gray-50 px-3 text-xs font-semibold text-gray-700">
+                <input type="checkbox" checked={whatsappConsent} onChange={(event) => setWhatsappConsent(event.target.checked)} className="h-4 w-4 accent-emerald-600" />
+                Parent has agreed to receive fee updates
+              </label>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-[11px] text-gray-500">Record consent only after receiving the parent’s permission. Unchecking immediately stops future automatic messages.</p>
+              <button type="button" onClick={handleSaveWhatsappContact} disabled={savingWhatsapp || (whatsappConsent && !whatsappNumber.trim())} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+                <Save size={15} /> {savingWhatsapp ? "Saving..." : "Save WhatsApp Settings"}
+              </button>
+            </div>
+            {whatsappFeedback && <p role="status" className="text-xs font-semibold text-gray-600">{whatsappFeedback}</p>}
+          </section>
+        )}
         {/* 4. Details & Ledger Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Personal Details */}

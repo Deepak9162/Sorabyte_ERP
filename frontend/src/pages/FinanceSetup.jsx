@@ -73,7 +73,7 @@ export default function FinanceSetup() {
     </div>
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
     {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}
-    <div className="flex gap-2 overflow-x-auto pb-1">{tabs.map(([key, label]) => <button key={key} onClick={() => { setTab(key); setError(''); }} className={'inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold ' + (tab === key ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600')}>{label}</button>)}</div>
+    <div className="flex gap-2 overflow-x-auto pb-1">{tabs.map(([key, label, Icon]) => <button key={key} onClick={() => { setTab(key); setError(''); }} className={'inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold ' + (tab === key ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600')}>{React.createElement(Icon, { size: 15 })}{label}</button>)}</div>
     {loading && <div className="text-sm text-slate-500">Loading finance configuration…</div>}
 
     {tab === 'sessions' && <div className="grid gap-4 lg:grid-cols-[360px_1fr]">

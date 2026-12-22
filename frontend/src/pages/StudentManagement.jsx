@@ -192,15 +192,20 @@ const StudentManagement = () => {
     }
   };
 
+  const getStudentName = (student) =>
+    [student?.firstName, student?.lastName].filter(Boolean).join(" ") || student?.fullName || "Unnamed Student";
+  const getStudentInitial = (student) => getStudentName(student).trim().charAt(0).toUpperCase() || "S";
+  const getStudentPhone = (student) => student?.parentPhone || student?.emergencyContact || student?.phone || "—";
+
   const filteredStudents = students.filter((s) => {
-    const nameMatch = `${s.firstName} ${s.lastName}`
-      .toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    const rollMatch = s.rollNumber
-      .toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    const classMatch = filterClass === "all" || s.class === filterClass;
-    return (nameMatch || rollMatch) && classMatch;
+    const query = searchQuery.trim().toLowerCase();
+    const nameMatch = getStudentName(s).toLowerCase().includes(query);
+    const rollMatch = String(s.rollNumber || "").toLowerCase().includes(query);
+    const admissionMatch = String(s.admissionNumber || "").toLowerCase().includes(query);
+    const studentClassId = String(typeof s.class === "object" ? s.class?._id : s.class || "");
+    const selectedClassId = String(filterClass || "");
+    const classMatch = filterClass === "all" || studentClassId === selectedClassId;
+    return (nameMatch || rollMatch || admissionMatch) && classMatch;
   });
 
   const handleSelectAll = () => {
@@ -306,14 +311,14 @@ const StudentManagement = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-4">
                         <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center font-black shadow-inner">
-                          {student.firstName.charAt(0)}
+                          {getStudentInitial(student)}
                         </div>
                         <div>
                           <h4 className="font-black text-gray-900 leading-tight">
-                            {student.firstName} {student.lastName}
+                            {getStudentName(student)}
                           </h4>
                           <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">
-                            Roll: {student.rollNumber} •{" "}
+                            Roll: {student.rollNumber} â€¢{" "}
                             {getClassName(student.class)}
                           </p>
                         </div>
@@ -358,7 +363,7 @@ const StudentManagement = () => {
                         <span
                           className={cn(
                             "px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none",
-                            student.status === "active"
+                            String(student.status || "Active").toLowerCase() === "active"
                               ? "bg-emerald-100 text-emerald-700"
                               : "bg-rose-100 text-rose-700",
                           )}
@@ -371,7 +376,7 @@ const StudentManagement = () => {
                           Phone
                         </p>
                         <p className="text-[10px] font-bold text-gray-700">
-                          {student.parentPhone}
+                          {getStudentPhone(student)}
                         </p>
                       </div>
                     </div>
@@ -435,11 +440,11 @@ const StudentManagement = () => {
                         <td className="px-6 py-6">
                           <div className="flex items-center gap-4">
                             <div className="w-12 h-12 bg-indigo-50 text-indigo-700 rounded-2xl flex items-center justify-center font-black shadow-inner shadow-indigo-100/50">
-                              {student.firstName.charAt(0)}
+                              {getStudentInitial(student)}
                             </div>
                             <div>
                               <p className="font-black text-gray-900 group-hover:text-indigo-600 transition-colors uppercase tracking-tight">
-                                {student.firstName} {student.lastName}
+                                {getStudentName(student)}
                               </p>
                               <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest mt-0.5">
                                 Roll Number: {student.rollNumber}
@@ -456,7 +461,7 @@ const StudentManagement = () => {
                           <span
                             className={cn(
                               "px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-2",
-                              student.status === "active"
+                              String(student.status || "Active").toLowerCase() === "active"
                                 ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
                                 : "bg-rose-50 text-rose-600 border border-rose-100",
                             )}
@@ -464,7 +469,7 @@ const StudentManagement = () => {
                             <span
                               className={cn(
                                 "w-1.5 h-1.5 rounded-full",
-                                student.status === "active"
+                                String(student.status || "Active").toLowerCase() === "active"
                                   ? "bg-emerald-500"
                                   : "bg-rose-500",
                               )}
@@ -477,7 +482,7 @@ const StudentManagement = () => {
                             {student.email}
                           </p>
                           <p className="text-[10px] text-gray-400 font-bold uppercase tracking-tight mt-0.5">
-                            {student.parentPhone}
+                            {getStudentPhone(student)}
                           </p>
                         </td>
                         <td className="px-10 py-6 text-right">

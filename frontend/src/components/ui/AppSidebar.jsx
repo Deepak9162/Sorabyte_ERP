@@ -100,7 +100,7 @@ export const SidebarFooter = ({ children }) => {
  */
 export const AppSidebar = ({
   logo,
-  brandTitle = "Sorabyte",
+  brandTitle = "Little Flower School",
   brandSubtitle = "ERP Management System",
   children,
   footer,

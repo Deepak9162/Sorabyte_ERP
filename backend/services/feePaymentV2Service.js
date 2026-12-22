@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const Student = require('../models/Student');
+const FeeHead = require('../models/FeeHead');
 const AcademicSession = require('../models/AcademicSession');
 const FeeLedgerV2 = require('../models/FeeLedgerV2');
 const FinancialLedgerIdentity = require('../models/FinancialLedgerIdentity');
@@ -8,6 +9,8 @@ const { resolveLedgerIdentity } = require('./financialLedgerIdentityService');
 const FeeTransaction = require('../models/FeeTransaction');
 const PaymentAllocation = require('../models/PaymentAllocation');
 const PaymentReversal = require('../models/PaymentReversal');
+const FeeWaiver = require('../models/FeeWaiver');
+const FeeSettlement = require('../models/FeeSettlement');
 const FeeAuditLog = require('../models/FeeAuditLog');
 const Counter = require('../models/Counter');
 const { classifyFeeLedger } = require('./financialLedgerVersion');
@@ -159,6 +162,7 @@ const getPaymentStatus = async () => {
   if (missingIndexes.length) blockers.push('Required unique indexes are missing: ' + missingIndexes.join(', '));
   return {
     featureFlagEnabled: enabledByFlag,
+    financialWritesEnabled: process.env.FEE_V2_FINANCIAL_WRITES_ENABLED === 'true',
     transactionCapable: transactionsAvailable,
     missingIndexes,
     canAcceptPayments: blockers.length === 0,
@@ -197,6 +201,40 @@ const assertVerifiedV2LedgerHistory = async (ledger, studentId, academicYear, se
   let query = FeeTransaction.findOne({ student: studentId, academicYear: yearFilter, $or: [{ financialSchemaVersion: { $ne: 2 } }, { amountUnit: { $ne: 'PAISE' } }] }).select('_id');
   if (session) query = query.session(session);
   if (await query.lean()) fail('Legacy rupee transaction history is attached to this V2 identity. V2 operations are blocked.', 409, 'MIXED_LEDGER_FORMAT');
+};
+
+const classifyStudentLedgerState = ({ hasV2Identity, hasLegacyLedger, legacyState, legacyReason } = {}) => {
+  if (hasV2Identity && hasLegacyLedger) return { ledgerVersion: 'MIXED_OR_INVALID', reason: 'BOTH_LEDGER_VERSIONS_PRESENT' };
+  if (hasV2Identity) return { ledgerVersion: 'V2_PAISE', reason: 'VERIFIED_V2_ONLY' };
+  if (hasLegacyLedger) return {
+    ledgerVersion: legacyState === 'LEGACY_RUPEES' ? 'LEGACY_RUPEES' : 'MIXED_OR_INVALID',
+    reason: legacyReason || (legacyState === 'LEGACY_RUPEES' ? 'LEGACY_ONLY' : 'LEGACY_LEDGER_INVALID'),
+  };
+  return { ledgerVersion: 'UNREGISTERED', reason: 'NO_LEDGER_FOR_STUDENT_SESSION' };
+};
+const getStudentLedgerClassification = async (studentId, academicSessionId, user = {}) => {
+  const instituteKey = String(user?.instituteKey || 'default');
+  const student = await Student.findById(objectId(studentId, 'studentId')).select('_id instituteKey status').lean();
+  if (!student || student.status !== 'Active') fail('Active student not found', 404, 'STUDENT_NOT_FOUND');
+  if (student.instituteKey && String(student.instituteKey) !== instituteKey) fail('Student is outside the authorized institute', 403, 'INSTITUTE_MISMATCH');
+  const academicSession = await AcademicSession.findOne({ _id: objectId(academicSessionId, 'academicSessionId'), instituteKey }).select('_id sessionName instituteKey').lean();
+  if (!academicSession) fail('Academic session not found for this institute', 404, 'SESSION_NOT_FOUND');
+  const [v2, legacy] = await Promise.all([
+    resolveLedgerIdentity({ instituteKey, studentId: student._id, academicSessionId: academicSession._id, ledgerVersion: 'V2_PAISE' }),
+    resolveLedgerIdentity({ instituteKey, studentId: student._id, academicSessionId: academicSession._id, ledgerVersion: 'LEGACY_RUPEES' }),
+  ]);
+  const presence = classifyStudentLedgerState({
+    hasV2Identity: Boolean(v2.identity),
+    hasLegacyLedger: Boolean(legacy.ledger),
+    legacyState: legacy.state,
+    legacyReason: legacy.reason,
+  });
+  if (presence.ledgerVersion !== 'V2_PAISE') return { ...presence, academicSession };
+  const classification = classifyFeeLedger(v2.ledger);
+  if (classification.version !== 'V2_PAISE' || v2.identity.ledgerModel !== 'FeeLedgerV2' || String(v2.ledger.ledgerIdentity) !== String(v2.identity._id)) {
+    return { ledgerVersion: 'MIXED_OR_INVALID', reason: classification.reason || 'V2_IDENTITY_MISMATCH', academicSession };
+  }
+  return { ledgerVersion: 'V2_PAISE', reason: 'VERIFIED_V2_ONLY', academicSession };
 };
 
 const getStudentSessionLedger = async (studentId, academicSessionId, dbSession = null) => {
@@ -241,7 +279,7 @@ const previewPayment = async (body) => {
   const allocations = allocatePayment(selected, amountPaise);
   return {
     student: { _id: student._id, fullName: student.fullName, admissionNumber: student.admissionNumber, rollNumber: student.rollNumber, className: student.class?.name || student.className },
-    academicSession: { _id: academicSession._id, sessionName: academicSession.sessionName, feeCollectionEnabled: Boolean(academicSession.feeCollectionEnabled) },
+    academicSession: { _id: academicSession._id, sessionName: academicSession.sessionName, startDate: academicSession.startDate, endDate: academicSession.endDate, feeCollectionEnabled: Boolean(academicSession.feeCollectionEnabled) },
     selectedItems: allocations.map(({ item, allocatedAmountPaise }) => ({
       itemKey: item.itemKey, feeHead: item.feeHead, billingMonth: item.billingMonth,
       originalAmountPaise: item.amountPaise, previouslyPaidPaise: item.paidAmountPaise || 0,
@@ -336,7 +374,19 @@ const recordPayment = async (body, user) => {
           academicSession: { id: academicSession._id, name: academicSession.sessionName },
           amountPaise, paymentMethod, paymentDate: isOnline ? null : paymentDate,
           collector: { id: user?._id || null, name: user?.name || user?.fullName || user?.email || '' },
-          allocationItems: allocations.map(({ item, allocatedAmountPaise }) => ({ itemKey: item.itemKey, feeHead: item.feeHead, billingMonth: item.billingMonth, amountPaise: allocatedAmountPaise, description: item.snapshot?.feeHeadName || '' })),
+          allocationItems: allocations.map(({ item, allocatedAmountPaise }) => ({
+            itemKey: item.itemKey,
+            feeHead: item.feeHead,
+            billingMonth: item.billingMonth,
+            amountPaise: allocatedAmountPaise,
+            originalAmountPaise: item.amountPaise,
+            discountPaise: item.discountPaise || 0,
+            waivedAmountPaise: item.waivedAmountPaise || 0,
+            previouslyPaidPaise: item.paidAmountPaise || 0,
+            outstandingBeforePaymentPaise: item.outstandingAmountPaise,
+            description: item.snapshot?.feeHeadName || item.snapshot?.name || '',
+            isBackDue: ['DUE', 'PARTIAL'].includes(item.billingStatus),
+          })),
           transactionReference: String(body.transactionReference || ''), bankReference: String(body.bankReference || ''),
           notes: String(body.notes || '').slice(0, 1000),
         },
@@ -407,9 +457,147 @@ const getStudentLedger = async (studentId, academicSessionId) => {
   const { student, academicSession, ledger, identity } = await getStudentSessionLedger(studentId, academicSessionId);
   return {
     student: { _id: student._id, fullName: student.fullName, admissionNumber: student.admissionNumber, rollNumber: student.rollNumber, className: student.class?.name || student.className },
-    academicSession: { _id: academicSession._id, sessionName: academicSession.sessionName, feeCollectionEnabled: Boolean(academicSession.feeCollectionEnabled) },
+    academicSession: { _id: academicSession._id, sessionName: academicSession.sessionName, startDate: academicSession.startDate, endDate: academicSession.endDate, feeCollectionEnabled: Boolean(academicSession.feeCollectionEnabled) },
     ledger: { _id: ledger._id, ledgerIdentityId: identity._id, ledgerVersion: 'V2_PAISE', totalFeePaise: ledger.totalFeePaise || 0, totalPaidPaise: ledger.totalPaidPaise || 0, totalDiscountPaise: ledger.totalDiscountPaise || 0, totalWaivedPaise: ledger.totalWaivedPaise || 0, outstandingPaise: ledger.outstandingPaise || 0, feeItems: ledger.feeItems || [] },
   };
+};
+
+
+const customFeeDetails = async (body, user, dbSession = null, requireCollectionEnabled = false) => {
+  if (!body || !body.studentId || !body.academicSessionId || !body.feeHeadId) fail('Student, academic session and fee head are required');
+  const amountPaise = paise(body.amountPaise, 'amountPaise');
+  const description = String(body.description || '').trim();
+  if (description.length < 3 || description.length > 240) fail('Custom fee description must contain 3 to 240 characters');
+  const billingPeriod = String(body.billingPeriod || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(billingPeriod)) fail('Billing period must use YYYY-MM format');
+  const idempotencyKey = String(body.idempotencyKey || '').trim();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) fail('Custom fee idempotency key must contain 16 to 128 safe characters');
+  const dueDate = new Date(body.dueDate);
+  if (!body.dueDate || Number.isNaN(dueDate.getTime())) fail('A valid custom fee due date is required');
+  const { student, academicSession, ledger, identity } = await getStudentSessionLedger(body.studentId, body.academicSessionId, dbSession);
+  if (requireCollectionEnabled && !academicSession.feeCollectionEnabled) fail('Fee collection is not enabled for this academic session', 409, 'SESSION_COLLECTION_DISABLED');
+  if (dueDate < new Date(academicSession.startDate) || dueDate > new Date(academicSession.endDate)) fail('Custom fee due date must fall within the selected academic session');
+  const [year, month] = billingPeriod.split('-').map(Number);
+  if (month < 1 || month > 12 || year < new Date(academicSession.startDate).getUTCFullYear() - 1 || year > new Date(academicSession.endDate).getUTCFullYear() + 1) fail('Custom fee billing period is outside the selected academic session');
+  if (dueDate.getUTCFullYear() !== year || dueDate.getUTCMonth() + 1 !== month) fail('Custom fee due date must fall within the selected billing period');
+  if (String(identity.instituteKey) !== String(user?.instituteKey || 'default')) fail('Financial record is outside the authorized institute', 403, 'INSTITUTE_MISMATCH');
+  let feeHeadQuery = FeeHead.findOne({ _id: objectId(body.feeHeadId, 'feeHeadId'), instituteKey: identity.instituteKey, isActive: true, category: { $in: ['OTHER', 'CUSTOM'] } });
+  if (dbSession) feeHeadQuery = feeHeadQuery.session(dbSession);
+  const feeHead = await feeHeadQuery.lean();
+  if (!feeHead) fail('An active CUSTOM or OTHER fee head in the same institute is required', 404, 'CUSTOM_FEE_HEAD_NOT_FOUND');
+  const details = { studentId: String(student._id), academicSessionId: String(academicSession._id), feeHeadId: String(feeHead._id), amountPaise, description, billingPeriod, dueDate: dueDate.toISOString() };
+  const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(details)).digest('hex');
+  const keyHash = crypto.createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 40);
+  const itemKey = 'CUSTOM:' + keyHash;
+  const existing = ledger.feeItems.find((item) => item.itemKey === itemKey);
+  if (existing && existing.snapshot?.customFeeFingerprint !== requestFingerprint) fail('Custom fee idempotency key was reused with different details', 409, 'IDEMPOTENCY_CONFLICT');
+  let priorAuditQuery = FeeAuditLog.findOne({ ledgerIdentity: identity._id, action: 'V2_CUSTOM_FEE_CREATED', 'metadata.idempotencyKey': idempotencyKey }).select('_id');
+  if (dbSession) priorAuditQuery = priorAuditQuery.session(dbSession);
+  const priorAudit = await priorAuditQuery.lean();
+  if (priorAudit && !existing) fail('This custom fee idempotency key was already consumed by a cancelled fee', 409, 'IDEMPOTENCY_KEY_CONSUMED');
+  return { student, academicSession, ledger, identity, feeHead, amountPaise, description, billingPeriod, dueDate, idempotencyKey, requestFingerprint, itemKey, existing };
+};
+
+const previewCustomFee = async (body, user) => {
+  const details = await customFeeDetails(body, user);
+  return {
+    ledgerVersion: 'V2_PAISE', student: { _id: details.student._id, fullName: details.student.fullName, admissionNumber: details.student.admissionNumber },
+    academicSession: { _id: details.academicSession._id, sessionName: details.academicSession.sessionName },
+    feeHead: { _id: details.feeHead._id, name: details.feeHead.name, code: details.feeHead.code },
+    amountPaise: details.amountPaise, description: details.description, billingPeriod: details.billingPeriod,
+    dueDate: details.dueDate, itemKey: details.itemKey, alreadyCreated: Boolean(details.existing),
+  };
+};
+
+const createCustomFee = async (body, user) => {
+  if (process.env.FEE_V2_FINANCIAL_WRITES_ENABLED !== 'true') fail('V2 financial writes are disabled; custom fee was not created', 503, 'V2_FINANCIAL_WRITES_DISABLED');
+  if (!(await transactionCapable())) fail('Custom fee creation requires MongoDB transactions; no sequential-write fallback is allowed', 503, 'TRANSACTIONS_REQUIRED');
+  const dbSession = await mongoose.startSession();
+  try {
+    let result;
+    await dbSession.withTransaction(async () => {
+      const details = await customFeeDetails(body, user, dbSession, true);
+      if (details.existing) {
+        result = { item: details.existing, alreadyCreated: true };
+        return;
+      }
+      const item = {
+        itemKey: details.itemKey, feeHead: details.feeHead._id, studentFeeAssignment: null, transportFeeAssignment: null,
+        billingMonth: details.billingPeriod, amountPaise: details.amountPaise, discountPaise: 0, waivedAmountPaise: 0,
+        paidAmountPaise: 0, outstandingAmountPaise: details.amountPaise, dueDate: details.dueDate,
+        billingStatus: details.dueDate > new Date() ? 'UPCOMING' : 'DUE',
+        snapshot: {
+          feeHeadName: details.feeHead.name, feeHeadCode: details.feeHead.code, frequency: 'ONE_TIME',
+          periodLabel: details.billingPeriod, coverageMonths: [details.billingPeriod], customFee: true,
+          customFeeDescription: details.description, customFeeIdempotencyKey: details.idempotencyKey,
+          customFeeFingerprint: details.requestFingerprint, createdBy: String(user?._id || ''),
+        },
+      };
+      details.ledger.feeItems.push(item);
+      details.ledger.totalFeePaise = sumSafe(details.ledger.feeItems.map((row) => row.amountPaise));
+      details.ledger.totalPaidPaise = sumSafe(details.ledger.feeItems.map((row) => row.paidAmountPaise || 0));
+      details.ledger.totalDiscountPaise = sumSafe(details.ledger.feeItems.map((row) => row.discountPaise || 0));
+      details.ledger.totalWaivedPaise = sumSafe(details.ledger.feeItems.map((row) => row.waivedAmountPaise || 0));
+      details.ledger.outstandingPaise = sumSafe(details.ledger.feeItems.map((row) => row.outstandingAmountPaise));
+      details.ledger.updatedBy = user?._id || null;
+      await details.ledger.save({ session: dbSession });
+      await FeeAuditLog.create([{
+        instituteKey: details.identity.instituteKey, action: 'V2_CUSTOM_FEE_CREATED', user: user?._id || null,
+        student: details.student._id, academicSession: details.academicSession._id, feeLedger: null,
+        ledgerIdentity: details.identity._id, ledgerVersion: 'V2_PAISE',
+        previousValues: { outstandingPaise: details.ledger.outstandingPaise - details.amountPaise },
+        updatedValues: { outstandingPaise: details.ledger.outstandingPaise, itemKey: details.itemKey, amountPaise: details.amountPaise },
+        reason: details.description, metadata: { feeHead: details.feeHead._id, billingPeriod: details.billingPeriod, dueDate: details.dueDate, idempotencyKey: details.idempotencyKey },
+      }], { session: dbSession });
+      result = { item: details.ledger.feeItems.find((row) => row.itemKey === details.itemKey), alreadyCreated: false };
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary' });
+    return result;
+  } catch (error) {
+    if (error?.code === 11000) fail('Concurrent custom fee request conflicted; refresh the ledger and retry with the same idempotency key', 409, 'CUSTOM_FEE_DUPLICATE');
+    throw error;
+  } finally {
+    await dbSession.endSession();
+  }
+};
+
+const cancelCustomFee = async (studentId, academicSessionId, itemKey, body, user) => {
+  if (process.env.FEE_V2_FINANCIAL_WRITES_ENABLED !== 'true') fail('V2 financial writes are disabled; custom fee was not cancelled', 503, 'V2_FINANCIAL_WRITES_DISABLED');
+  if (!(await transactionCapable())) fail('Custom fee cancellation requires MongoDB transactions', 503, 'TRANSACTIONS_REQUIRED');
+  const reason = String(body?.reason || '').trim();
+  if (reason.length < 8) fail('Custom fee cancellation reason must contain at least 8 characters');
+  const dbSession = await mongoose.startSession();
+  try {
+    let result;
+    await dbSession.withTransaction(async () => {
+      const { student, academicSession, ledger, identity } = await getStudentSessionLedger(studentId, academicSessionId, dbSession);
+      if (String(identity.instituteKey) !== String(user?.instituteKey || 'default')) fail('Financial record is outside the authorized institute', 403, 'INSTITUTE_MISMATCH');
+      const item = ledger.feeItems.find((row) => row.itemKey === String(itemKey));
+      if (!item || item.snapshot?.customFee !== true) fail('Custom V2 fee item not found', 404, 'CUSTOM_FEE_NOT_FOUND');
+      if (item.paidAmountPaise || item.waivedAmountPaise || item.discountPaise) fail('A paid or concession-adjusted custom fee cannot be cancelled; use the approved financial correction workflow', 409, 'CUSTOM_FEE_ALREADY_ADJUSTED');
+      const allocation = await PaymentAllocation.findOne({ ledgerIdentity: identity._id, feeItemKey: item.itemKey }).session(dbSession).lean();
+      if (allocation) fail('A custom fee with payment allocation history cannot be cancelled', 409, 'CUSTOM_FEE_HAS_ALLOCATIONS');
+      const previousOutstanding = ledger.outstandingPaise;
+      ledger.feeItems = ledger.feeItems.filter((row) => row.itemKey !== item.itemKey);
+      ledger.totalFeePaise = sumSafe(ledger.feeItems.map((row) => row.amountPaise));
+      ledger.totalPaidPaise = sumSafe(ledger.feeItems.map((row) => row.paidAmountPaise || 0));
+      ledger.totalDiscountPaise = sumSafe(ledger.feeItems.map((row) => row.discountPaise || 0));
+      ledger.totalWaivedPaise = sumSafe(ledger.feeItems.map((row) => row.waivedAmountPaise || 0));
+      ledger.outstandingPaise = sumSafe(ledger.feeItems.map((row) => row.outstandingAmountPaise));
+      ledger.updatedBy = user?._id || null;
+      await ledger.save({ session: dbSession });
+      await FeeAuditLog.create([{
+        instituteKey: identity.instituteKey, action: 'V2_CUSTOM_FEE_CANCELLED', user: user?._id || null,
+        student: student._id, academicSession: academicSession._id, ledgerIdentity: identity._id, ledgerVersion: 'V2_PAISE',
+        previousValues: { outstandingPaise: previousOutstanding, itemKey: item.itemKey },
+        updatedValues: { outstandingPaise: ledger.outstandingPaise }, reason,
+        metadata: { feeHead: item.feeHead, billingPeriod: item.billingMonth, amountPaise: item.amountPaise, idempotencyKey: item.snapshot?.customFeeIdempotencyKey || null },
+      }], { session: dbSession });
+      result = { itemKey: item.itemKey, cancelled: true, outstandingPaise: ledger.outstandingPaise };
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary' });
+    return result;
+  } finally {
+    await dbSession.endSession();
+  }
 };
 
 const listStudentHistory = async (studentId, academicSessionId) => {
@@ -427,8 +615,95 @@ const listStudentHistory = async (studentId, academicSessionId) => {
   return transactions.map((transaction) => ({ ...transaction, allocations: byTransaction.get(String(transaction._id)) || [] }));
 };
 
+const listStudentActivity = async (studentId, academicSessionId, query = {}, user = {}) => {
+  const { student, academicSession, identity } = await getStudentSessionLedger(studentId, academicSessionId);
+  if (String(identity.instituteKey) !== String(user?.instituteKey || 'default')) fail('Financial activity is outside the authorized institute', 403, 'INSTITUTE_MISMATCH');
+  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 50));
+  const offset = Math.max(0, Number.parseInt(query.offset, 10) || 0);
+  const [transactions, reversals, waivers, settlements, audits] = await Promise.all([
+    FeeTransaction.find({ ledgerIdentity: identity._id, student: student._id, academicSession: academicSession._id, financialSchemaVersion: 2, amountUnit: 'PAISE' }).populate('collector', 'name fullName').sort({ paymentDate: -1, createdAt: -1 }).limit(500).lean(),
+    PaymentReversal.find({ ledgerIdentity: identity._id, student: student._id, academicSession: academicSession._id, ledgerVersion: 'V2_PAISE' }).populate('originalTransaction', 'receiptNumber transactionId').populate('requestedBy', 'name fullName').populate('approvedBy', 'name fullName').sort({ createdAt: -1 }).limit(500).lean(),
+    FeeWaiver.find({ ledgerIdentity: identity._id, studentId: student._id, academicSession: academicSession._id, ledgerVersion: 'V2_PAISE', amountUnit: 'PAISE' }).populate('feeHead', 'name code').populate('requestedBy', 'name fullName').populate('approvedBy', 'name fullName').sort({ createdAt: -1 }).limit(500).lean(),
+    FeeSettlement.find({ ledgerIdentity: identity._id, student: student._id, academicSession: academicSession._id, ledgerVersion: 'V2_PAISE' }).populate('feeHead', 'name code').populate('requestedBy', 'name fullName').populate('approvedBy', 'name fullName').sort({ createdAt: -1 }).limit(500).lean(),
+    FeeAuditLog.find({ ledgerIdentity: identity._id, student: student._id, academicSession: academicSession._id, ledgerVersion: 'V2_PAISE' }).populate('user', 'name fullName').sort({ occurredAt: -1, createdAt: -1 }).limit(500).lean(),
+  ]);
+  const transactionIds = transactions.map((row) => row._id);
+  const allocations = transactionIds.length
+    ? await PaymentAllocation.find({ ledgerIdentity: identity._id, paymentTransaction: { $in: transactionIds }, ledgerVersion: 'V2_PAISE' }).populate('feeHead', 'name code').sort({ allocatedAt: 1 }).lean()
+    : [];
+  const allocationsByTransaction = new Map();
+  for (const allocation of allocations) {
+    const key = String(allocation.paymentTransaction);
+    if (!allocationsByTransaction.has(key)) allocationsByTransaction.set(key, []);
+    allocationsByTransaction.get(key).push(allocation);
+  }
+  const events = [];
+  for (const row of transactions) {
+    const rows = allocationsByTransaction.get(String(row._id)) || [];
+    events.push({
+      id: 'payment:' + row._id, eventType: 'PAYMENT', eventStatus: row.status,
+      student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+      academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+      feePeriods: [...new Set(rows.map((allocation) => allocation.billingMonth))],
+      feeHeads: [...new Set(rows.map((allocation) => allocation.feeHead?.name || 'Fee'))],
+      amountPaise: row.amountPaise, occurredAt: row.paymentDate || row.createdAt,
+      actor: row.collector?.fullName || row.collector?.name || null,
+      reference: row.receiptNumber || row.transactionId || String(row._id), reason: row.remarks || '',
+      paymentMethod: row.paymentMethod || row.paymentMode || null,
+    });
+  }
+  for (const row of reversals) events.push({
+    id: 'reversal:' + row._id, eventType: 'PAYMENT_REVERSAL', eventStatus: row.status,
+    student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+    academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+    feePeriods: [], feeHeads: [], amountPaise: row.amountPaise, occurredAt: row.processedAt || row.approvedAt || row.createdAt,
+    actor: row.approvedBy?.fullName || row.approvedBy?.name || row.requestedBy?.fullName || row.requestedBy?.name || null,
+    reference: row.originalTransaction?.receiptNumber || row.originalTransaction?.transactionId || String(row.originalTransaction?._id || row._id),
+    reason: row.decisionReason || row.reason || '',
+  });
+  for (const row of waivers) events.push({
+    id: 'waiver:' + row._id, eventType: 'WAIVER_CONCESSION', eventStatus: row.approvalStatus,
+    student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+    academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+    feePeriods: row.feeItemKeys || [], feeHeads: row.feeHead?.name ? [row.feeHead.name] : [],
+    amountPaise: row.waivedAmountPaise || row.approvedAmountPaise || row.requestedAmountPaise || 0,
+    occurredAt: row.approvedAt || row.requestedAt || row.createdAt,
+    actor: row.approvedBy?.fullName || row.approvedBy?.name || row.requestedBy?.fullName || row.requestedBy?.name || null,
+    reference: String(row._id), reason: row.reason || row.rejectionReason || '',
+  });
+  for (const row of settlements) events.push({
+    id: 'settlement:' + row._id, eventType: 'SETTLEMENT_WRITE_OFF', eventStatus: row.status,
+    student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+    academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+    feePeriods: row.feeItemKeys || (row.billingMonth ? [row.billingMonth] : []), feeHeads: row.feeHead?.name ? [row.feeHead.name] : [],
+    amountPaise: row.approvedAmountPaise || row.amountPaise, occurredAt: row.appliedAt || row.approvedAt || row.requestedAt || row.createdAt,
+    actor: row.approvedBy?.fullName || row.approvedBy?.name || row.requestedBy?.fullName || row.requestedBy?.name || null,
+    reference: row.settlementReference || String(row._id), reason: row.reason || row.rejectionReason || '',
+  });
+  const representedAuditActions = new Set(['V2_PAYMENT_COLLECTED', 'V2_PAYMENT_REVERSED', 'V2_RELIEF_APPLIED']);
+  for (const row of audits) {
+    if (representedAuditActions.has(row.action)) continue;
+    events.push({
+      id: 'audit:' + row._id, eventType: 'AUDIT_ADJUSTMENT', eventStatus: 'RECORDED',
+      student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+      academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+      feePeriods: row.metadata?.billingPeriod ? [row.metadata.billingPeriod] : (row.metadata?.feeItemKey ? [row.metadata.feeItemKey] : []),
+      feeHeads: row.metadata?.feeHeadName ? [row.metadata.feeHeadName] : [],
+      amountPaise: row.updatedValues?.amountPaise || row.updatedValues?.waivedAmountPaise || row.metadata?.amountPaise || 0,
+      occurredAt: row.occurredAt || row.createdAt, actor: row.user?.fullName || row.user?.name || null,
+      reference: String(row._id), reason: row.reason || row.action,
+    });
+  }
+  events.sort((a, b) => new Date(b.occurredAt || 0).getTime() - new Date(a.occurredAt || 0).getTime() || String(b.id).localeCompare(String(a.id)));
+  return {
+    student: { _id: student._id, name: student.fullName, admissionNumber: student.admissionNumber },
+    academicSession: { _id: academicSession._id, name: academicSession.sessionName },
+    items: events.slice(offset, offset + limit), total: events.length, limit, offset, hasMore: offset + limit < events.length,
+  };
+};
+
 const findByReceipt = async (receiptNumber, user = null) => {
-  const transaction = await FeeTransaction.findOne({ receiptNumber: String(receiptNumber || '').trim(), financialSchemaVersion: 2, amountUnit: 'PAISE' }).populate('student', 'fullName admissionNumber rollNumber').populate('collector', 'name fullName email');
+  const transaction = await FeeTransaction.findOne({ receiptNumber: String(receiptNumber || '').trim(), type: 'V2_FEE_COLLECTION', status: 'Paid', financialSchemaVersion: 2, amountUnit: 'PAISE' }).populate('student', 'fullName admissionNumber rollNumber').populate('collector', 'name fullName email');
   if (!transaction) fail('V2 receipt not found', 404, 'RECEIPT_NOT_FOUND');
   const identity = await FinancialLedgerIdentity.findById(transaction.ledgerIdentity).select('instituteKey ledgerVersion ledgerModel').lean();
   if (!identity || identity.ledgerVersion !== 'V2_PAISE' || identity.ledgerModel !== 'FeeLedgerV2') fail('Receipt ledger identity is invalid', 409, 'INVALID_V2_LEDGER_REFERENCE');
@@ -442,6 +717,7 @@ const findPaymentByReference = async (reference, user = null) => {
   if (!value || value.length > 100) fail('Invalid payment reference', 400, 'INVALID_REFERENCE');
   const transaction = await FeeTransaction.findOne({
     $or: [{ receiptNumber: value }, { transactionId: value }],
+    type: 'V2_FEE_COLLECTION', status: 'Paid',
     financialSchemaVersion: 2, amountUnit: 'PAISE', ledgerIdentity: { $ne: null },
   }).populate('student', 'fullName admissionNumber rollNumber className section').lean();
   if (!transaction) fail('V2 payment not found', 404, 'PAYMENT_NOT_FOUND');
@@ -456,7 +732,7 @@ const previewReversal = async (body, user) => {
   const originalTransactionId = objectId(body.originalTransactionId, 'originalTransactionId');
   const amountPaise = paise(body.amountPaise, 'amountPaise');
   const original = await FeeTransaction.findOne({
-    _id: originalTransactionId, financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid',
+    _id: originalTransactionId, type: 'V2_FEE_COLLECTION', financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid',
   }).lean();
   if (!original) fail('Original successful V2 payment not found', 404, 'ORIGINAL_PAYMENT_NOT_FOUND');
   const identity = await FinancialLedgerIdentity.findById(original.ledgerIdentity).lean();
@@ -535,7 +811,7 @@ const requestReversal = async (body, user) => {
         reversal = existing;
         return;
       }
-      const original = await FeeTransaction.findOne({ _id: originalTransactionId, financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid' }).session(session);
+      const original = await FeeTransaction.findOne({ _id: originalTransactionId, type: 'V2_FEE_COLLECTION', financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid' }).session(session);
       if (!original) fail('Original successful V2 payment not found', 404, 'ORIGINAL_PAYMENT_NOT_FOUND');
       const originalIdentity = await FinancialLedgerIdentity.findById(original.ledgerIdentity).session(session);
       if (!originalIdentity || originalIdentity.ledgerVersion !== 'V2_PAISE' || originalIdentity.ledgerModel !== 'FeeLedgerV2') fail('Original payment identity is invalid', 409, 'INVALID_V2_LEDGER_REFERENCE');
@@ -625,7 +901,7 @@ const approveReversal = async (reversalId, user) => {
       assertUserInstitute(reversalIdentity, user);
       if (reversal.status === 'PROCESSED') { result = reversal; return; }
       if (reversal.status !== 'REQUESTED') fail('Only a requested reversal can be approved');
-      const original = await FeeTransaction.findOne({ _id: reversal.originalTransaction, financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid' }).session(session);
+      const original = await FeeTransaction.findOne({ _id: reversal.originalTransaction, type: 'V2_FEE_COLLECTION', financialSchemaVersion: 2, amountUnit: 'PAISE', status: 'Paid' }).session(session);
       if (!original) fail('Original successful V2 payment not found', 404, 'ORIGINAL_PAYMENT_NOT_FOUND');
       await PaymentReversal.assertWithinOriginalPayment(original._id, reversal.amountPaise, session);
       const originalAllocations = await PaymentAllocation.find({ paymentTransaction: original._id, status: 'ALLOCATED' }).sort({ allocatedAt: -1, _id: -1 }).session(session);
@@ -709,7 +985,8 @@ const approveReversal = async (reversalId, user) => {
 };
 
 module.exports = {
-  PAYMENT_METHODS, allocatePayment, getPaymentStatus, getStudentLedger, previewPayment, recordPayment,
-  listStudentHistory, findByReceipt, findPaymentByReference, previewReversal, requestReversal, listReversals, rejectReversal, approveReversal,
+  PAYMENT_METHODS, allocatePayment, classifyStudentLedgerState, getPaymentStatus, getStudentLedger, getStudentLedgerClassification, previewPayment, recordPayment,
+  listStudentHistory, listStudentActivity, findByReceipt, findPaymentByReference, previewCustomFee, createCustomFee, cancelCustomFee,
+  previewReversal, requestReversal, listReversals, rejectReversal, approveReversal,
   transactionCapable, checkRequiredIndexes,
 };

@@ -170,7 +170,7 @@ feeLedgerSchema.pre('save', async function () {
       if (month.status === "EXEMPTED") {
         month.amount = 0;
         month.paidAmount = 0;
-      } else if (month.paidAmount >= month.amount) {
+      } else if (month.paidAmount > 0 && month.paidAmount >= month.amount) {
         month.status = "PAID";
       } else if (month.paidAmount > 0) {
         month.status = "PARTIAL";
@@ -181,7 +181,7 @@ feeLedgerSchema.pre('save', async function () {
       if (month.transportStatus === "EXEMPTED") {
         month.transportAmount = 0;
         month.transportPaidAmount = 0;
-      } else if (month.transportPaidAmount >= month.transportAmount) {
+      } else if (month.transportPaidAmount > 0 && month.transportPaidAmount >= month.transportAmount) {
         month.transportStatus = "PAID";
       } else if (month.transportPaidAmount > 0) {
         month.transportStatus = "PARTIAL";

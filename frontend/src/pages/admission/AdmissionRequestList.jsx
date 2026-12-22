@@ -505,12 +505,10 @@ const AdmissionRequestList = () => {
                       {user.role === "admin" && (
                         <td className="px-6 py-4">
                           <p className="text-sm font-semibold text-gray-700">
-                            {req.teacher
-                              ? `${req.teacher.firstName} ${req.teacher.lastName}`
-                              : "System Admin"}
+                            {req.submittedBy?.name || req.createdBy?.name || "System"}
                           </p>
                           <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">
-                            Teacher
+                            {req.submittedBy?.role || req.createdBy?.role || "User"}
                           </p>
                         </td>
                       )}
@@ -663,9 +661,7 @@ const AdmissionRequestList = () => {
                           Submitted By
                         </span>
                         <span className="font-bold text-gray-800 truncate block">
-                          {req.teacher
-                            ? `${req.teacher.firstName} ${req.teacher.lastName.charAt(0)}.`
-                            : "System Admin"}
+                          {req.submittedBy?.name || req.createdBy?.name || "System"}
                         </span>
                       </div>
                     )}

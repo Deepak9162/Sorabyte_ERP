@@ -5,12 +5,14 @@ const FeeTransaction = require('../models/FeeTransaction');
 const PaymentAllocation = require('../models/PaymentAllocation');
 const InstituteSettings = require('../models/InstituteSettings');
 const FinancialLedgerIdentity = require('../models/FinancialLedgerIdentity');
+const { assertPaise, paiseToRupees } = require('../utils/money');
 
-const rupees = (paise) => {
-  if (!Number.isSafeInteger(paise) || paise < 0) throw Object.assign(new Error('Receipt contains an invalid paise amount'), { statusCode: 409 });
-  const whole = Math.floor(paise / 100);
-  const fraction = String(paise % 100).padStart(2, '0');
-  return 'Rs. ' + whole.toLocaleString('en-IN') + '.' + fraction;
+const rupees = (value) => {
+  try { assertPaise(value, 'receipt amount'); } catch {
+    throw Object.assign(new Error('Receipt contains an invalid paise amount'), { statusCode: 409 });
+  }
+  const [whole, fraction] = paiseToRupees(value).split('.');
+  return 'Rs. ' + BigInt(whole).toLocaleString('en-IN') + '.' + fraction;
 };
 
 const buildReceiptPdf = async (receiptNumber, user) => {
@@ -19,7 +21,7 @@ const buildReceiptPdf = async (receiptNumber, user) => {
     throw Object.assign(new Error('Invalid receipt number'), { statusCode: 400 });
   }
   const transaction = await FeeTransaction.findOne({
-    receiptNumber: number, financialSchemaVersion: 2, amountUnit: 'PAISE',
+    receiptNumber: number, type: 'V2_FEE_COLLECTION', financialSchemaVersion: 2, amountUnit: 'PAISE',
     status: 'Paid', ledgerIdentity: { $ne: null },
   }).lean();
   if (!transaction) throw Object.assign(new Error('Successful V2 receipt not found'), { statusCode: 404 });
@@ -107,27 +109,52 @@ const buildReceiptPdf = async (receiptNumber, user) => {
   line('Payment Reference:', transaction.transactionId || '—');
   line('Payment Method:', transaction.paymentMode || snapshot.paymentMethod);
   line('Payment Status:', transaction.status);
-  doc.moveDown().font('Helvetica-Bold').text('Fee allocation');
+  doc.moveDown().font('Helvetica-Bold').text('Fee particulars');
   const startY = doc.y + 8;
-  const cols = [42, 260, 370, 480];
-  doc.fontSize(9).text('Fee Head / Description', cols[0], startY);
-  doc.text('Period', cols[1], startY);
-  doc.text('Amount', cols[2], startY, { width: 100, align: 'right' });
+  const cols = { particular: 42, period: 205, amount: 320, discount: 405, paid: 500 };
+  doc.fontSize(7.5).font('Helvetica-Bold');
+  doc.text('PARTICULAR', cols.particular, startY);
+  doc.text('MONTH', cols.period, startY);
+  doc.text('AMOUNT', cols.amount, startY, { width: 75, align: 'right' });
+  doc.text('DISCOUNT / WAIVER', cols.discount - 12, startY, { width: 80, align: 'right' });
+  doc.text('PAID', cols.paid, startY, { width: 53, align: 'right' });
   doc.moveTo(42, startY + 16).lineTo(553, startY + 16).stroke();
   let y = startY + 23;
+  let discountTotalPaise = 0;
+  let waiverTotalPaise = 0;
+  let remainingSelectedPaise = 0;
   for (const allocation of allocations) {
-    if (y > 730) { doc.addPage(); y = 48; }
-    doc.fontSize(9);
+    if (y > 720) { doc.addPage(); y = 48; }
+    doc.fontSize(8).font('Helvetica');
     const itemSnapshot = snapshotByKey.get(String(allocation.feeItemKey));
-    unicodeText(itemSnapshot?.description || allocation.feeHead?.name || allocation.feeHead?.code || 'Fee', { x: cols[0], y, width: 205 });
-    doc.text(allocation.billingMonth || '—', cols[1], y, { width: 100 });
-    doc.text(rupees(allocation.allocatedAmountPaise), cols[2], y, { width: 100, align: 'right' });
+    const description = String(itemSnapshot?.description || allocation.feeHead?.name || allocation.feeHead?.code || 'Fee');
+    const label = description + (itemSnapshot?.isBackDue ? ' (Back Due)' : '');
+    const discount = Number(itemSnapshot?.discountPaise || 0);
+    const waiver = Number(itemSnapshot?.waivedAmountPaise || 0);
+    discountTotalPaise += discount;
+    waiverTotalPaise += waiver;
+    remainingSelectedPaise += Math.max(0, Number(itemSnapshot?.outstandingBeforePaymentPaise ?? allocation.payableAmountPaise ?? allocation.allocatedAmountPaise) - allocation.allocatedAmountPaise);
+    unicodeText(label, { x: cols.particular, y, width: 155 });
+    doc.text(allocation.billingMonth || itemSnapshot?.billingMonth || '—', cols.period, y, { width: 105 });
+    doc.text(rupees(itemSnapshot?.originalAmountPaise ?? allocation.originalAmountPaise ?? allocation.allocatedAmountPaise), cols.amount, y, { width: 75, align: 'right' });
+    doc.text(rupees(discount + waiver), cols.discount - 12, y, { width: 80, align: 'right' });
+    doc.font('Helvetica-Bold').text(rupees(allocation.allocatedAmountPaise), cols.paid, y, { width: 53, align: 'right' });
     y += 22;
   }
   doc.moveTo(42, y).lineTo(553, y).stroke();
-  doc.font('Helvetica-Bold').fontSize(11).text('TOTAL PAID', cols[0], y + 10);
-  doc.text(rupees(total), cols[2], y + 10, { width: 100, align: 'right' });
-  doc.moveDown(4).font('Helvetica').fontSize(8).text('This receipt records the successful V2 payment and its fee allocations.', { align: 'center' });
+  const summary = [
+    ['Discount Total', discountTotalPaise],
+    ['Waiver Total', waiverTotalPaise],
+    ['PAID AMOUNT', total],
+    ['Remaining on selected items', remainingSelectedPaise],
+  ];
+  y += 10;
+  for (const [label, value] of summary) {
+    doc.font('Helvetica-Bold').fontSize(label === 'PAID AMOUNT' ? 10 : 8.5).text(label, 340, y, { width: 125 });
+    doc.text(rupees(value), 465, y, { width: 88, align: 'right' });
+    y += label === 'PAID AMOUNT' ? 20 : 16;
+  }
+  doc.y = y + 8;  doc.moveDown(4).font('Helvetica').fontSize(8).text('This receipt records the successful V2 payment and its fee allocations.', { align: 'center' });
   doc.end();
   return { buffer: await bufferPromise, receiptNumber: number };
 };

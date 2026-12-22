@@ -90,6 +90,20 @@ const studentSchema = new mongoose.Schema(
       trim: true,
       default: 'A',
     },
+    // Immutable enrollment periods preserve class, section, and roll details over time.
+    enrollmentHistory: {
+      type: [{
+        _id: false,
+        class: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', default: null },
+        className: { type: String, trim: true, default: '' },
+        section: { type: String, trim: true, default: '' },
+        rollNumber: { type: String, trim: true, default: '' },
+        session: { type: String, trim: true, default: '' },
+        fromDate: { type: Date, required: true },
+        toDate: { type: Date, default: null }
+      }],
+      default: []
+    },
     aadhar: {
       type: String,
       trim: true,
@@ -139,6 +153,23 @@ const studentSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Emergency contact number is required'],
       trim: true,
+    },
+    // WhatsApp fee notifications are opt-in only. Existing students default to no consent.
+    whatsappNumber: { type: String, trim: true, default: '' },
+    whatsappConsent: { type: Boolean, default: false, index: true },
+    whatsappConsentAt: { type: Date, default: null },
+    whatsappConsentSource: { type: String, trim: true, default: '' },
+    whatsappConsentUpdatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    whatsappConsentHistory: {
+      type: [{
+        _id: false,
+        whatsappNumber: { type: String, trim: true, default: '' },
+        consent: { type: Boolean, required: true },
+        source: { type: String, trim: true, default: '' },
+        updatedAt: { type: Date, default: Date.now },
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      }],
+      default: [],
     },
     transportMode: {
       type: String,
@@ -236,7 +267,7 @@ studentSchema.pre('save', async function () {
       studentId: this.studentId,
       fullName: this.fullName,
       class: this.className,
-      schoolName: 'Sorabyte'
+      schoolName: 'Little Flower English School'
     });
 
     // Write QR to file using qrcode npm package
@@ -262,6 +293,7 @@ studentSchema.pre('save', async function () {
 studentSchema.index({ className: 1, session: 1, rollNumber: 1 }, { unique: true });
 studentSchema.index({ className: 1, section: 1, status: 1 }); // Frequently queried
 studentSchema.index({ class: 1, status: 1 }); // Frequently queried for active students in class
+studentSchema.index({ 'enrollmentHistory.class': 1, 'enrollmentHistory.fromDate': 1, 'enrollmentHistory.toDate': 1 });
 studentSchema.index({ admissionNumber: 1 }); // Frequently queried for uniqueness/search
 
 module.exports = mongoose.model('Student', studentSchema);

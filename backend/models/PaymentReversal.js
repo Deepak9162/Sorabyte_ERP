@@ -47,14 +47,14 @@ paymentReversalSchema.index({ ledgerIdentity: 1, status: 1, createdAt: -1 }, { p
 
 paymentReversalSchema.statics.assertWithinOriginalPayment = async function (originalTransactionId, proposedAmountPaise, session) {
   if (!Number.isSafeInteger(proposedAmountPaise) || proposedAmountPaise <= 0) {
-    throw new Error('Proposed reversal must be a positive safe integer paise');
+    throw Object.assign(new Error('Proposed reversal must be a positive safe integer paise'), { statusCode: 400, code: 'INVALID_REVERSAL_AMOUNT' });
   }
   const FeeTransaction = mongoose.model('FeeTransaction');
   const query = FeeTransaction.findById(originalTransactionId);
   if (session) query.session(session);
   const original = await query.lean();
   if (!original || !Number.isSafeInteger(original.amountPaise)) {
-    throw new Error('Original transaction has no authoritative paise amount');
+    throw Object.assign(new Error('Original transaction has no authoritative paise amount'), { statusCode: 409, code: 'INVALID_ORIGINAL_PAYMENT' });
   }
   const match = { originalTransaction: original._id, status: { $in: ['APPROVED', 'PROCESSED'] } };
   let aggregate = this.aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: '$amountPaise' } } }]);
@@ -63,7 +63,7 @@ paymentReversalSchema.statics.assertWithinOriginalPayment = async function (orig
   const alreadyReversed = result?.total || 0;
   const total = alreadyReversed + proposedAmountPaise;
   if (!Number.isSafeInteger(total) || total > original.amountPaise) {
-    throw new Error('Cumulative reversal amount cannot exceed the original payment amount');
+    throw Object.assign(new Error('Cumulative reversal amount cannot exceed the original payment amount'), { statusCode: 409, code: 'REVERSAL_LIMIT_EXCEEDED' });
   }
   return true;
 };

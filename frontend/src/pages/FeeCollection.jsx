@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import api from "../services/api";
 import {
   Search,
@@ -26,10 +26,10 @@ import {
   Users,
   Filter,
   Check,
-  FileText,
   Plus,
   Trash2,
-  Tag
+  Tag,
+  MessageCircle
 } from "lucide-react";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -38,70 +38,133 @@ import AppCombobox from "../components/ui/AppCombobox";
 import { useToast } from "../context/ToastContext";
 import { cn } from "../utils/cn";
 import { formatToINR } from "../utils/format";
+import { getLegacyBackDueRows } from "../utils/legacyBackDue";
 import ReceiptPreview from "../components/ui/ReceiptPreview";
+import { useAuth } from "../context/AuthContext";
 import V2FeePaymentWorkspace from "../components/V2FeePaymentWorkspace";
 import V2FeeReliefWorkspace from "../components/V2FeeReliefWorkspace";
+import "../styles/FeeCollectionDashboard.css";
 
 const academicMonthOrder = [
   'April', 'May', 'June', 'July', 'August', 'September',
   'October', 'November', 'December', 'January', 'February', 'March'
 ];
 
+const pickDefaultSession = (rows) => {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const active = rows.find((item) => item.isActive === true && item.status === "ACTIVE");
+  if (active) return active;
+  const nowMs = Date.now();
+  const current = rows.find((item) => {
+    if (item.status === "ARCHIVED") return false;
+    const start = item.startDate ? new Date(item.startDate).getTime() : NaN;
+    const end = item.endDate ? new Date(item.endDate).getTime() : NaN;
+    return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && nowMs <= end;
+  });
+  if (current) return current;
+  const nonFuture = rows
+    .filter((item) => item.status !== "ARCHIVED" && item.startDate && new Date(item.startDate).getTime() <= nowMs)
+    .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
+  if (nonFuture.length) return nonFuture[0];
+  return rows.find((item) => item.status !== "ARCHIVED") || rows[0];
+};
+
+const REPORTING_STATUS_META = {
+  NO_EXPECTED: { label: "No expected", className: "bg-zinc-100 text-zinc-500" },
+  NO_EXPECTED_WITH_COLLECTION: { label: "Unscheduled", className: "bg-indigo-50 text-indigo-600" },
+  NO_COLLECTION: { label: "No collection", className: "bg-rose-50 text-rose-600" },
+  PARTIAL: { label: "Partial", className: "bg-amber-50 text-amber-700" },
+  FULLY_COLLECTED: { label: "Fully collected", className: "bg-emerald-50 text-emerald-700" },
+  FUTURE: { label: "Future", className: "bg-sky-50 text-sky-600" },
+};
+
 const getFirstUnpaidMonth = (monthlyBreakdown) => {
   if (!monthlyBreakdown || !Array.isArray(monthlyBreakdown)) return null;
   const sorted = [...monthlyBreakdown].sort((a, b) => {
     return academicMonthOrder.indexOf(a.month) - academicMonthOrder.indexOf(b.month);
   });
-  return sorted.find((m) => m.status !== "PAID" && m.status !== "EXEMPTED");
+  return sorted.find((m) => m.status === "DUE" || m.status === "PARTIAL");
 };
 
 const FeeCollection = () => {
   const { addToast } = useToast();
   const location = useLocation();
-  const navigate = useNavigate();
+  const { user } = useAuth();
 
   // Core State variables
   const [classes, setClasses] = useState([]);
   const [selectedClass, setSelectedClass] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [student, setStudent] = useState(null);
-  const [showV2PaymentWorkspace, setShowV2PaymentWorkspace] = useState(false);
-  const [showV2ReliefWorkspace, setShowV2ReliefWorkspace] = useState(false);
+  // Preserve the last fully loaded student across receipt-modal state transitions.
+  const activeStudentRef = useRef(null);
   const [loading, setLoading] = useState(false);
+
+
+
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("CASH");
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const receiptRef = useRef(null);
+  const paymentSubmissionRef = useRef(false);
   const [transaction, setTransaction] = useState(null);
+  const [whatsappStatus, setWhatsappStatus] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [currentStep, setCurrentStep] = useState("selector"); // selector, active
   const [selectedMonths, setSelectedMonths] = useState([]);
   const [includeTransport, setIncludeTransport] = useState(false);
+  const [includeBackDue, setIncludeBackDue] = useState(false);
   const [isEditingTransportFee, setIsEditingTransportFee] = useState(false);
   const [tempTransportFee, setTempTransportFee] = useState("");
   const [isUpdatingFee, setIsUpdatingFee] = useState(false);
-  const [academicYear] = useState("2026-2027");
+
   const [classSummary, setClassSummary] = useState(null);
   const [isSummaryLoading, setIsSummaryLoading] = useState(false);
-  const [schoolStats, setSchoolStats] = useState(null);
+  const [dashboardSessions, setDashboardSessions] = useState([]);
+  const [dashboardSessionsError, setDashboardSessionsError] = useState("");
+  const [dashboardSessionsLoading, setDashboardSessionsLoading] = useState(true);
+  const [dashboardSessionId, setDashboardSessionId] = useState("");
+  const [dashboardScope, setDashboardScope] = useState("V2_PAISE"); // "V2_PAISE" | "LEGACY_RUPEES"
+  const [dashboardMetrics, setDashboardMetrics] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState("");
+  const [dashboardErrorStatus, setDashboardErrorStatus] = useState(null);
+  const [legacyDashboard, setLegacyDashboard] = useState(null);
+  const [legacyDashboardLoading, setLegacyDashboardLoading] = useState(false);
+  const [legacyDashboardError, setLegacyDashboardError] = useState("");
+  const [legacyDashboardErrorStatus, setLegacyDashboardErrorStatus] = useState(null);
+  const v2DashboardSeqRef = useRef(0);
+  const legacyDashboardSeqRef = useRef(0);
+  const [studentLedgerSessionId, setStudentLedgerSessionId] = useState("");
+  const legacySessionLoadRef = useRef(0);
+  const academicYear = dashboardSessions.find((session) => String(session._id) === String(dashboardSessionId))?.sessionName || "";
+  const [studentLedgerClassification, setStudentLedgerClassification] = useState(null);
+  const [v2StudentLedgerData, setV2StudentLedgerData] = useState(null);
+  const handleLedgerClassificationChange = React.useCallback((value) => {
+    setStudentLedgerClassification(value);
+    if (value?.ledgerVersion !== 'V2_PAISE') setShowV2FeeReliefPanel(false);
+  }, []);
+  const handleV2LedgerDataChange = React.useCallback((value) => setV2StudentLedgerData(value), []);
+
 
   // Redesign UX State variables
-  const [classSearchQuery, setClassSearchQuery] = useState("");
-  const [isClassDropdownOpen, setIsClassDropdownOpen] = useState(false);
+
+
   const [recentStudents, setRecentStudents] = useState([]);
-  const [classFilter, setClassFilter] = useState("ALL"); // ALL, PRIMARY, MIDDLE
+
 
   // Due Date & Timeline Filter State variables
   const [monthlyFeeDueDate, setMonthlyFeeDueDate] = useState(10);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [selectedDueDate, setSelectedDueDate] = useState(10);
   const [timelineFilter, setTimelineFilter] = useState("ALL");
+  const [legacyActivityTab, setLegacyActivityTab] = useState("ALL");
 
   // Roster, stats & mobile filter states
   const [pendingStudents, setPendingStudents] = useState([]);
   const [classStudents, setClassStudents] = useState([]);
+  const [studentMatches, setStudentMatches] = useState([]);
   const [isClassStudentsLoading, setIsClassStudentsLoading] = useState(false);
-  const [monthlySummary, setMonthlySummary] = useState([]);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   // Custom Fee State variables
@@ -112,7 +175,40 @@ const FeeCollection = () => {
   const [isSavingCustomFee, setIsSavingCustomFee] = useState(false);
   const [selectedCustomFees, setSelectedCustomFees] = useState([]);
   const [deletingCustomFeeId, setDeletingCustomFeeId] = useState(null);
+  const [showFeeWaiverPanel, setShowFeeWaiverPanel] = useState(false);
+  const [showV2FeeReliefPanel, setShowV2FeeReliefPanel] = useState(false);
+  const [waiverAcademicYear, setWaiverAcademicYear] = useState(academicYear);
+  const [waiverSearch, setWaiverSearch] = useState("");
+  const [feeWaiverRows, setFeeWaiverRows] = useState([]);
+  const [feeWaiverSummary, setFeeWaiverSummary] = useState({ originalFeeAmount: 0, waivedAmount: 0, payableAmount: 0 });
+  const [feeWaiverLoading, setFeeWaiverLoading] = useState(false);
+  const [feeWaiverError, setFeeWaiverError] = useState("");
+  const [waiverCandidates, setWaiverCandidates] = useState([]);
+  const [waiverStudentId, setWaiverStudentId] = useState("");
+  const [waiverEffectiveFrom, setWaiverEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [waiverEffectiveUntil, setWaiverEffectiveUntil] = useState("");
+  const [waiverRemarks, setWaiverRemarks] = useState("");
+  const [savingFeeWaiver, setSavingFeeWaiver] = useState(false);
 
+  useEffect(() => {
+    if (!isSuccessModalOpen || !transaction?._id) return undefined;
+    let cancelled = false;
+    const refreshWhatsAppStatus = async () => {
+      try {
+        const response = await api.get(`/fees/whatsapp-status/${transaction._id}`);
+        if (!cancelled && response.data?.success) setWhatsappStatus(response.data.data);
+      } catch (error) {
+        // Notification status is supplementary and must not interrupt receipt/payment UX.
+        console.warn("Unable to refresh WhatsApp notification status:", error.message);
+      }
+    };
+    refreshWhatsAppStatus();
+    const timer = setInterval(refreshWhatsAppStatus, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isSuccessModalOpen, transaction?._id]);
   // Load recent students from LocalStorage on mount
   useEffect(() => {
     const saved = localStorage.getItem("recent_students");
@@ -164,8 +260,14 @@ const FeeCollection = () => {
             
             setSelectedClass(classId);
             setSearchQuery(s.rollNumber);
-            
-            const feeRes = await api.get(`/fees/${classId}/${s.rollNumber}?academicYear=2026-2027`);
+
+            const sessionResponse = await api.get('/finance-setup/sessions');
+            const sessionRows = Array.isArray(sessionResponse.data?.data) ? sessionResponse.data.data : [];
+            const chosenSession = sessionRows.find((row) => String(row._id) === String(dashboardSessionId)) || pickDefaultSession(sessionRows);
+            if (!chosenSession?._id || !chosenSession.sessionName) throw new Error('No academic session is configured for fee collection.');
+            setDashboardSessions(sessionRows);
+            setDashboardSessionId(String(chosenSession._id));
+            const feeRes = await api.get(`/fees/${classId}/${s.rollNumber}?academicYear=${encodeURIComponent(chosenSession.sessionName)}`);
             if (feeRes.data.success) {
               const {
                 student: sData,
@@ -196,7 +298,11 @@ const FeeCollection = () => {
                 transportFee: sData.transportFee || 0
               };
 
-              setStudent(activeStudent);
+              setStudentLedgerClassification(null);
+              setStudentLedgerSessionId("");
+              setV2StudentLedgerData(null);
+              activeStudentRef.current = activeStudent;
+        setStudent(activeStudent);
               setTransactions(txs || []);
               setIncludeTransport(false);
               
@@ -222,7 +328,7 @@ const FeeCollection = () => {
       
       loadPreFilledStudent();
     }
-  }, [location.state, addToast]);
+  }, [location.state, addToast, dashboardSessionId]);
 
   // Fetch classes on mount
   useEffect(() => {
@@ -243,24 +349,16 @@ const FeeCollection = () => {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [statsRes, dueDateRes, pendingRes, summaryRes] = await Promise.all([
-          api.get("/admin/stats"),
+        const [dueDateRes, pendingRes] = await Promise.all([
           api.get("/settings/fee-due-date"),
           api.get("/fees/pending-students"),
-          api.get("/fees/monthly-summary")
         ]);
-        if (statsRes.data.success) {
-          setSchoolStats(statsRes.data.data);
-        }
         if (dueDateRes.data.success) {
           setMonthlyFeeDueDate(dueDateRes.data.data);
           setSelectedDueDate(dueDateRes.data.data);
         }
         if (pendingRes.data.success) {
           setPendingStudents(pendingRes.data.data || []);
-        }
-        if (summaryRes.data.success) {
-          setMonthlySummary(summaryRes.data.data.monthlyData || []);
         }
       } catch (error) {
         console.error("Error fetching initial dashboard statistics or settings:", error);
@@ -277,22 +375,12 @@ const FeeCollection = () => {
         addToast("Monthly due date day updated successfully", "success");
         setIsSettingsModalOpen(false);
         // Refresh school stats, pending list, monthly summary and active student ledger (if loaded)
-        const [statsRes, pendingRes, summaryRes] = await Promise.all([
-          api.get("/admin/stats"),
-          api.get("/fees/pending-students"),
-          api.get("/fees/monthly-summary")
-        ]);
-        if (statsRes.data.success) {
-          setSchoolStats(statsRes.data.data);
-        }
+        const pendingRes = await api.get("/fees/pending-students");
         if (pendingRes.data.success) {
           setPendingStudents(pendingRes.data.data || []);
         }
-        if (summaryRes.data.success) {
-          setMonthlySummary(summaryRes.data.data.monthlyData || []);
-        }
         if (selectedClass) {
-          const summaryClassRes = await api.get(`/admin/classes/${selectedClass}/summary`);
+          const summaryClassRes = await api.get(`/admin/classes/${selectedClass}/summary`, { params: academicYear ? { academicYear } : {} });
           if (summaryClassRes.data.success) {
             setClassSummary(summaryClassRes.data.data);
           }
@@ -320,7 +408,7 @@ const FeeCollection = () => {
       try {
         const selectedClassName = classes.find(c => c._id === selectedClass)?.name || "";
         const [summaryRes, studentsRes] = await Promise.all([
-          api.get(`/admin/classes/${selectedClass}/summary`),
+          api.get(`/admin/classes/${selectedClass}/summary`, { params: academicYear ? { academicYear } : {} }),
           api.get(`/students?class=${encodeURIComponent(selectedClassName)}&limit=1000`)
         ]);
         if (summaryRes.data.success) {
@@ -337,11 +425,25 @@ const FeeCollection = () => {
       }
     };
     fetchClassData();
-    setStudent(null);
+    setStudentLedgerClassification(null);
+              setStudentLedgerSessionId("");
+      setV2StudentLedgerData(null);
+      activeStudentRef.current = null;
+      setStudent(null);
+    setStudentMatches([]);
     setCurrentStep("selector");
   }, [selectedClass, classes]);
 
   // Reactively calculate total payment amount based on selected months, transport toggle, and custom fees
+  useEffect(() => { setIncludeBackDue(false); }, [student?.id]);
+
+  const availableLegacyBackDueRows = useMemo(
+    () => getLegacyBackDueRows(student?.ledger?.monthlyBreakdown || [], selectedMonths, student?.transportMode === 'School Bus'),
+    [student, selectedMonths]
+  );
+  const availableLegacyBackDueTotal = useMemo(() => availableLegacyBackDueRows.reduce((sum, row) => sum + row.amount, 0), [availableLegacyBackDueRows]);
+  const legacyBackDueRows = useMemo(() => includeBackDue ? availableLegacyBackDueRows : [], [includeBackDue, availableLegacyBackDueRows]);
+
   useEffect(() => {
     if (!student) return;
     const breakdown = student.ledger?.monthlyBreakdown || [];
@@ -357,19 +459,21 @@ const FeeCollection = () => {
     const transportPending = includeTransport && student.transportMode === 'School Bus'
       ? selectedMonths.reduce((sum, mName) => {
           const mInfo = breakdown.find(mb => mb.month === mName);
-          const baseFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500;
+          const baseFee = Number.isFinite(Number(student.transportFee)) ? Number(student.transportFee) : 0;
           return sum + (mInfo ? (mInfo.transportPending !== undefined ? mInfo.transportPending : baseFee) : baseFee);
         }, 0)
       : 0;
 
     // Sum selected custom fees pending amounts
+    const backDuePending = includeBackDue ? availableLegacyBackDueTotal : 0;
+
     const customFeesPending = selectedCustomFees.reduce((sum, cfId) => {
       const cfInfo = customFees.find(cf => cf._id === cfId);
       return sum + (cfInfo ? (cfInfo.pending !== undefined ? cfInfo.pending : Math.max(0, cfInfo.amount - (cfInfo.paidAmount || 0))) : 0);
     }, 0);
 
-    setAmount((tuitionPending + transportPending + customFeesPending).toString());
-  }, [selectedMonths, includeTransport, selectedCustomFees, student]);
+    setAmount((tuitionPending + transportPending + backDuePending + customFeesPending).toString());
+  }, [selectedMonths, includeTransport, includeBackDue, availableLegacyBackDueTotal, selectedCustomFees, student]);
 
   // Custom Fee Handlers
   const handleAddCustomFee = async (e) => {
@@ -439,44 +543,33 @@ const FeeCollection = () => {
     }
   };
 
-  // Dynamic Overall Collection calculation (when selectedClass is empty)
-  const overallCollectionStats = useMemo(() => {
-    if (!classes || classes.length === 0) return { expected: 0, collected: 0, pending: 0 };
-    const expected = classes.reduce((sum, c) => sum + (c.tuitionFee || 1500) * (c.students?.length || 0) * 12, 0);
-    const collected = schoolStats?.totalFeesCollected || 0;
-    const pending = Math.max(0, expected - collected);
-    return { expected, collected, pending };
-  }, [classes, schoolStats]);
-
-  // Filter classes by search query
-  const filteredClassesList = useMemo(() => {
-    return classes.filter(cls => {
-      const className = cls.name || "";
-      return className.toLowerCase().includes(classSearchQuery.toLowerCase());
-    });
-  }, [classes, classSearchQuery]);
+  // Legacy dashboard totals are fetched exclusively from /api/fees/legacy-dashboard
+  // (never estimated client-side from fixed monthly amounts).
 
   // Actions
-  const handleSearch = async () => {
+  const handleSearch = async ({ suppressErrorToast = false, suppressSuccessToast = false, searchTermOverride } = {}) => {
+    if (!dashboardSessionId || !academicYear) {
+      addToast("Please select an academic session first", "error");
+      return;
+    }
     if (!selectedClass) {
       addToast("Please select a class first", "error");
       return;
     }
-    if (!searchQuery) return;
+    const requestedSearch = String(searchTermOverride ?? searchQuery).trim();
+    if (!requestedSearch) return;
+    setStudentMatches([]);
     setLoading(true);
     try {
-      // Resolve roll number: if searchQuery is not a pure number, try matching by student name
-      let resolvedRoll = searchQuery.trim();
-      if (!/^\d+$/.test(resolvedRoll) && classStudents.length > 0) {
-        const q = resolvedRoll.toLowerCase();
-        const match = classStudents.find(s =>
-          s.fullName && s.fullName.toLowerCase().includes(q)
-        );
-        if (match) {
-          resolvedRoll = match.rollNumber;
-        }
+      // Always refresh the complete fee record. Roster-only data has no ledger or
+      // transaction history and must never replace the active student after payment.
+      const res = await api.get(
+        `/fees/${encodeURIComponent(selectedClass)}/${encodeURIComponent(requestedSearch)}`,
+        { params: { academicYear } }
+      );
+      if (!res.data?.success || !res.data?.data?.student) {
+        throw new Error(res.data?.message || `Unable to load fee details for "${requestedSearch}"`);
       }
-      const res = await api.get(`/fees/${selectedClass}/${resolvedRoll}?academicYear=2026-2027`);
       if (res.data.success) {
         const {
           student: sData,
@@ -507,6 +600,10 @@ const FeeCollection = () => {
           transportFee: sData.transportFee || 0
         };
 
+        setStudentLedgerClassification(null);
+              setStudentLedgerSessionId("");
+              setV2StudentLedgerData(null);
+              activeStudentRef.current = activeStudent;
         setStudent(activeStudent);
         setTransactions(txs || []);
         setIncludeTransport(false);
@@ -522,12 +619,18 @@ const FeeCollection = () => {
         const classObj = classes.find(c => c._id === selectedClass);
         saveRecentStudent(activeStudent, selectedClass, classObj?.name);
         
-        addToast("Student record loaded successfully", "success");
+        if (!suppressSuccessToast) addToast("Student record loaded successfully", "success");
         setCurrentStep("active");
       }
     } catch (error) {
       console.error("Fetch Student Error:", error);
-      addToast(`Student "${searchQuery}" not found in this class`, "error");
+      if (suppressErrorToast) throw error;
+      const candidates = error.response?.data?.errors?.candidates;
+      if (error.response?.status === 409 && Array.isArray(candidates) && candidates.length > 1) {
+        setStudentMatches(candidates);
+      } else {
+        addToast(error.response?.data?.message || `Unable to find student "${requestedSearch}" in the selected class`, "error");
+      }
     } finally {
       setLoading(false);
     }
@@ -539,7 +642,11 @@ const FeeCollection = () => {
       setSelectedClass(recentStud.classId);
       setSearchQuery(recentStud.roll);
       
-      const res = await api.get(`/fees/${recentStud.classId}/${recentStud.roll}?academicYear=2026-2027`);
+      const rosterResponse = await api.get(`/admin/classes/${encodeURIComponent(recentStud.classId)}/students`);
+      const roster = Array.isArray(rosterResponse.data?.data) ? rosterResponse.data.data : [];
+      const record = roster.find((item) => String(item._id) === String(recentStud.studentId) || String(item.rollNumber) === String(recentStud.roll));
+      if (!record) throw new Error('Student is no longer present in the selected class roster');
+      const res = { data: { success: true, data: { student: { ...record, id: record._id, class: record.className || record.grade || recentStud.className }, feeSummary: { totalFee: null, paidFee: null, dueFee: null, upcomingFee: null }, ledger: null, transactions: [] } } };
       if (res.data.success) {
         const {
           student: sData,
@@ -570,6 +677,10 @@ const FeeCollection = () => {
           transportFee: sData.transportFee || 0
         };
 
+        setStudentLedgerClassification(null);
+              setStudentLedgerSessionId("");
+              setV2StudentLedgerData(null);
+              activeStudentRef.current = activeStudent;
         setStudent(activeStudent);
         setTransactions(txs || []);
         setIncludeTransport(false);
@@ -594,7 +705,7 @@ const FeeCollection = () => {
 
   const handleMonthClick = (clickedMonth) => {
     const monthData = (student?.ledger?.monthlyBreakdown || []).find(m => m.month === clickedMonth);
-    if (monthData && (monthData.status === "PAID" || monthData.status === "EXEMPTED")) {
+    if (!monthData || !["DUE", "PARTIAL", "UPCOMING"].includes(monthData.status)) {
       return;
     }
     if (selectedMonths.includes(clickedMonth)) {
@@ -633,6 +744,7 @@ const FeeCollection = () => {
 
   const handlePayment = async (e) => {
     if (e) e.preventDefault();
+    if (paymentSubmissionRef.current || loading) return;
     if (!amount || amount <= 0) return;
 
     if (selectedMonths.length === 0 && selectedCustomFees.length === 0) {
@@ -640,55 +752,120 @@ const FeeCollection = () => {
       return;
     }
 
+    paymentSubmissionRef.current = true;
     setLoading(true);
+    const paymentAttemptId = "TXN-" + (typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase()
+      : Math.random().toString(36).substring(2, 12).toUpperCase() + Date.now().toString(36).toUpperCase());
+
     try {
       const remarksText = [
-        selectedMonths.length > 0 ? `Months: ${selectedMonths.join(', ')}` : null,
-        includeTransport ? 'Transport' : null,
-        selectedCustomFees.length > 0 ? `${selectedCustomFees.length} Custom Fee(s)` : null
-      ].filter(Boolean).join(' | ');
+        selectedMonths.length > 0 ? "Months: " + selectedMonths.join(", ") : null,
+        includeTransport ? "Transport" : null,
+        includeBackDue ? "Prior month back dues included" : null,
+        selectedCustomFees.length > 0 ? selectedCustomFees.length + " Custom Fee(s)" : null
+      ].filter(Boolean).join(" | ");
 
-      const res = await api.post("/fees/pay", {
-        studentId: student.id,
-        amount: parseFloat(amount),
-        type: "Tuition",
-        paymentMode: paymentMode,
-        month: selectedMonths.length > 0 ? selectedMonths : ["Custom Fee"],
-        includeTransport: includeTransport,
-        selectedCustomFeeIds: selectedCustomFees,
-        academicYear: academicYear,
-        transactionId: "TXN-" + Math.random().toString(36).substring(2, 9).toUpperCase(),
-        remarks: `Fee settlement (${remarksText}) via Finance Portal`,
-      });
-
-      if (res.data.success) {
-        const { transaction: tx } = res.data.data;
-        setTransaction(tx);
-        setIsSuccessModalOpen(true);
-        setSelectedCustomFees([]);
-        addToast("Transaction processed successfully", "success");
-        handleSearch();
-
-        // Trigger dynamic dashboard refresh
-        window.dispatchEvent(new CustomEvent("fee-payment-completed", { detail: tx }));
-        try {
-          localStorage.setItem("last_fee_payment_timestamp", Date.now().toString());
-        } catch (e) {
-          console.error("Failed to write payment timestamp to localStorage", e);
+      let res;
+      try {
+        res = await api.post("/fees/pay", {
+          studentId: student.id,
+          amount: parseFloat(amount),
+          type: "Tuition",
+          paymentMode,
+          month: selectedMonths.length > 0 ? selectedMonths : ["Custom Fee"],
+          includeTransport,
+          includeBackDue,
+          selectedCustomFeeIds: selectedCustomFees,
+          academicYear,
+          transactionId: paymentAttemptId,
+          remarks: "Fee settlement (" + remarksText + ") via Finance Portal",
+        });
+      } catch (requestError) {
+        // A lost response may follow a successful commit. Verify this attempt; never resubmit.
+        const status = requestError.response && requestError.response.status;
+        const ambiguousNetworkFailure = !requestError.response || status >= 500 || requestError.code === "ECONNABORTED";
+        if (ambiguousNetworkFailure) {
+          try {
+            const verification = await api.get("/fees/" + encodeURIComponent(selectedClass) + "/" + encodeURIComponent(student.rollNumber) + "?academicYear=" + encodeURIComponent(academicYear));
+            const recorded = verification.data && verification.data.data && verification.data.data.transactions && verification.data.data.transactions.find((item) => item.transactionId === paymentAttemptId);
+            if (recorded) res = { data: { success: true, data: { transaction: recorded, whatsappNotification: null, postPaymentWarnings: ["response_recovered_after_network_error"] } } };
+          } catch (verificationError) {
+            console.error("Unable to verify payment after an ambiguous network error:", verificationError);
+          }
         }
+        if (!res) throw requestError;
+      }
+
+      if (!res.data || !res.data.success || !res.data.data || !res.data.data.transaction) {
+        throw new Error((res.data && res.data.message) || "Payment could not be confirmed by the server");
+      }
+
+      const tx = res.data.data.transaction;
+      const postPaymentWarnings = res.data.data.postPaymentWarnings || [];
+      // Preserve the active student workspace throughout receipt display and refresh.
+      if (student) activeStudentRef.current = student;
+      setCurrentStep("active");
+      setTransaction(tx);
+      setWhatsappStatus(res.data.data.whatsappNotification || null);
+      setIsSuccessModalOpen(true);
+      setSelectedCustomFees([]);
+      addToast("Payment recorded successfully", "success");
+
+      window.dispatchEvent(new CustomEvent("fee-payment-completed", { detail: tx }));
+      try {
+        localStorage.setItem("last_fee_payment_timestamp", Date.now().toString());
+      } catch (storageError) {
+        console.warn("Payment saved; dashboard refresh timestamp could not be stored:", storageError);
+      }
+      if (postPaymentWarnings.length > 0) {
+        addToast("Payment saved. Receipt or notification needs separate attention.", "warning");
+      }
+
+      try {
+        // Refresh by the active student's stable roll number, never by the editable
+        // search box (which may contain a partial query or another student's text).
+        await handleSearch({
+          suppressErrorToast: true,
+          suppressSuccessToast: true,
+          searchTermOverride: student.rollNumber || student.roll,
+        });
+      } catch (refreshError) {
+        console.error("Payment saved, but student fee summary refresh failed:", refreshError);
+        addToast("Payment successful, but the fee summary could not be refreshed. Please refresh the student details.", "warning");
       }
     } catch (error) {
       console.error("Payment Error:", error);
-      addToast(error.response?.data?.message || "Failed to process payment", "error");
+      addToast((error.response && error.response.data && error.response.data.message) || error.message || "Failed to process payment", "error");
     } finally {
+      paymentSubmissionRef.current = false;
       setLoading(false);
     }
   };
-
   const handleDownloadReceipt = (tx) => {
     if (!tx) return;
+    setWhatsappStatus(null);
     setTransaction(tx);
     setIsSuccessModalOpen(true);
+  };
+
+  const handleReverseLegacyReceipt = async (tx) => {
+    if (!tx?._id || tx.financialSchemaVersion === 2 || tx.status !== 'Paid') return;
+    if (!Array.isArray(tx.legacyAllocationSnapshot) || tx.legacyAllocationSnapshot.length === 0) {
+      addToast('This older receipt has no verified item-level allocation. Automatic correction is blocked.', 'warning');
+      return;
+    }
+    if (!window.confirm(`Reverse receipt ${tx.receiptNumber || tx._id}? The exact fee balances will be restored and the receipt will remain in history as Reversed.`)) return;
+    const reason = window.prompt('Enter the correction reason (minimum 8 characters):');
+    if (reason == null) return;
+    if (reason.trim().length < 8) { addToast('Please enter a reason of at least 8 characters.', 'error'); return; }
+    try {
+      await api.post(`/fees/legacy-transactions/${tx._id}/reverse`, { reason: reason.trim() });
+      addToast('Receipt reversed and fee balances restored.', 'success');
+      await handleSearch({ suppressErrorToast: true });
+    } catch (error) {
+      addToast(error.response?.data?.message || 'Receipt reversal failed. No changes were made.', 'error');
+    }
   };
 
   const handleExportCSV = () => {
@@ -718,10 +895,6 @@ const FeeCollection = () => {
     addToast("Exported transaction list to CSV", "success");
   };
 
-  const handlePrintTable = () => {
-    window.print();
-  };
-
   const getStudentInitials = (name) => {
     if (!name) return "ST";
     return name
@@ -734,8 +907,10 @@ const FeeCollection = () => {
 
   // Payment progress bar ratio calculation
   const paymentProgressRatio = useMemo(() => {
-    if (!student || !student.totalFee) return 0;
-    return Math.min(100, Math.round((student.paidFee / student.totalFee) * 100));
+    const totalFee = Number(student?.totalFee);
+    const paidFee = Number(student?.paidFee);
+    if (!Number.isFinite(totalFee) || totalFee <= 0 || !Number.isFinite(paidFee)) return 0;
+    return Math.max(0, Math.min(100, Math.round((paidFee / totalFee) * 100)));
   }, [student]);
 
   const filteredTimelineMonths = useMemo(() => {
@@ -747,57 +922,399 @@ const FeeCollection = () => {
     if (timelineFilter === "UPCOMING") return breakdown.filter(m => m.status === "UPCOMING");
     if (timelineFilter === "PAID") return breakdown.filter(m => m.status === "PAID");
     if (timelineFilter === "WAIVED") return breakdown.filter(m => m.status === "EXEMPTED");
+    if (timelineFilter === "PARTIAL") return breakdown.filter(m => m.status === "PARTIAL");
     return breakdown;
   }, [student, timelineFilter]);
+
+  const legacyAllocationPreview = useMemo(() => {
+    if (!student?.ledger) return { rows: [], expectedTotal: 0, receivedTotal: 0, remainingTotal: 0 };
+    const breakdown = student.ledger.monthlyBreakdown || [];
+    const customFees = student.ledger.customFees || [];
+    const rows = [];
+    const budget = Math.max(0, Number(amount) || 0);
+    let remainingBudget = budget;
+
+    // Keep preview allocation order identical to the server: selected custom fees first,
+    // then chronological monthly arrears/current month, transport before tuition per month.
+    selectedCustomFees.forEach((cfId) => {
+      const cf = customFees.find((item) => item._id === cfId);
+      if (!cf) return;
+      const cfOrig = Math.max(0, Number(cf.amount || 0));
+      const cfPaid = Math.max(0, Number(cf.paidAmount || 0));
+      const cfDue = cf.pending !== undefined ? Math.max(0, Number(cf.pending)) : Math.max(0, cfOrig - cfPaid);
+      const alloc = Math.min(cfDue, remainingBudget);
+      remainingBudget = Math.max(0, remainingBudget - alloc);
+      rows.push({ key: 'custom-' + cf._id, period: 'Custom', head: cf.name || 'Custom Fee', original: cfOrig, previouslyPaid: cfPaid, allocation: alloc, remaining: Math.max(0, cfDue - alloc), finalStatus: cfDue - alloc <= 0 ? 'PAID' : alloc > 0 ? 'PARTIAL' : 'DUE' });
+    });
+
+    const backDueMonthSet = new Set(includeBackDue ? legacyBackDueRows.map((row) => row.month) : []);
+    const backDueTuitionSet = new Set(legacyBackDueRows.filter((row) => row.kind === 'TUITION').map((row) => row.month));
+    const backDueTransportSet = new Set(legacyBackDueRows.filter((row) => row.kind === 'TRANSPORT').map((row) => row.month));
+    const effectiveMonths = [...new Set([...selectedMonths, ...backDueMonthSet])].sort(
+      (a, b) => academicMonthOrder.indexOf(a) - academicMonthOrder.indexOf(b)
+    );
+    effectiveMonths.forEach((monthName) => {
+      const mInfo = breakdown.find((mb) => mb.month === monthName);
+      if (!mInfo) return;
+      const isBackDue = backDueMonthSet.has(monthName);
+      if (((includeTransport && selectedMonths.includes(monthName)) || backDueTransportSet.has(monthName)) && student.transportMode === 'School Bus' && mInfo.transportStatus !== 'EXEMPTED') {
+        const tOrig = Math.max(0, Number(mInfo.transportAmount || 0));
+        const tPaid = Math.max(0, Number(mInfo.transportPaidAmount || 0));
+        const tDue = Math.max(0, Number(mInfo.transportPending ?? (tOrig - tPaid)));
+        if (tDue > 0) {
+          const alloc = Math.min(tDue, remainingBudget);
+          remainingBudget = Math.max(0, remainingBudget - alloc);
+          rows.push({ key: 'transport-' + monthName, period: monthName, head: 'Transport', original: tOrig, previouslyPaid: tPaid, allocation: alloc, remaining: Math.max(0, tDue - alloc), finalStatus: tDue - alloc <= 0 ? 'PAID' : alloc > 0 ? 'PARTIAL' : 'DUE', isBackDue });
+        }
+      }
+      const collectTuitionForMonth = selectedMonths.includes(monthName) || backDueTuitionSet.has(monthName);
+      const tuitionDue = mInfo.status === 'EXEMPTED' || !collectTuitionForMonth ? 0 : Math.max(0, Number(mInfo.pending ?? (Number(mInfo.amount || 0) - Number(mInfo.paidAmount || 0))));
+      const tuitionPaid = Math.max(0, Number(mInfo.paidAmount || 0));
+      const tuitionOrig = mInfo.status === 'EXEMPTED' ? 0 : Math.max(0, Number(mInfo.amount || 0));
+      if (tuitionDue > 0 || (selectedMonths.includes(monthName) && tuitionOrig > 0)) {
+        const alloc = Math.min(tuitionDue, remainingBudget);
+        remainingBudget = Math.max(0, remainingBudget - alloc);
+        const rem = Math.max(0, tuitionDue - alloc);
+        rows.push({ key: 'tuition-' + monthName, period: monthName, head: 'Tuition', original: tuitionOrig, previouslyPaid: tuitionPaid, allocation: alloc, remaining: rem, finalStatus: rem === 0 ? (mInfo.status === 'EXEMPTED' ? 'WAIVED' : 'PAID') : alloc > 0 ? 'PARTIAL' : 'DUE', isBackDue });
+      }
+    });
+    const expectedTotal = rows.reduce((sum, r) => sum + Math.max(0, r.original - r.previouslyPaid), 0);
+    const allocatedTotal = rows.reduce((sum, r) => sum + r.allocation, 0);
+    const remainingTotal = Math.max(0, expectedTotal - allocatedTotal);
+    return { rows, expectedTotal, receivedTotal: budget, allocatedTotal, remainingTotal };
+  }, [student, selectedMonths, includeTransport, includeBackDue, legacyBackDueRows, selectedCustomFees, amount]);
+
+  const legacyActivityRows = useMemo(() => {
+    const paymentEvents = (transactions || []).map((tx) => ({
+      id: 'tx-' + (tx._id || tx.receiptNumber || Math.random()),
+      date: tx.paymentDate || tx.createdAt || null,
+      period: Array.isArray(tx.month) ? tx.month.join(', ') : (tx.month || 'â€”'),
+      type: 'PAYMENT',
+      reference: tx.receiptNumber || tx.transactionId || 'â€”',
+      status: tx.status || 'Paid',
+      actor: tx.paymentMode || 'CASH',
+      reason: tx.remarks || 'Fee settlement',
+      amount: Number(tx.amount || 0),
+    }));
+    const waivedMonths = (student?.ledger?.monthlyBreakdown || [])
+      .filter((m) => m.status === 'EXEMPTED')
+      .map((m) => ({
+        id: 'waived-' + m.month,
+        date: null,
+        period: m.month,
+        type: 'WAIVED',
+        reference: 'Exempted month',
+        status: 'WAIVED',
+        actor: 'Ledger',
+        reason: 'Monthly fee exempted / waived',
+        amount: Number(m.amount || 0),
+      }));
+    const all = [...paymentEvents, ...waivedMonths].sort((a, b) => {
+      const ta = a.date ? new Date(a.date).getTime() : 0;
+      const tb = b.date ? new Date(b.date).getTime() : 0;
+      return tb - ta;
+    });
+    if (legacyActivityTab === 'PAYMENTS') return all.filter((r) => r.type === 'PAYMENT');
+    if (legacyActivityTab === 'WAIVED') return all.filter((r) => r.type === 'WAIVED');
+    return all;
+  }, [transactions, student, legacyActivityTab]);
 
   const selectedClassName = useMemo(() => {
     return classes.find(c => c._id === selectedClass)?.name || "";
   }, [selectedClass, classes]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadDashboardSessions = async () => {
+      setDashboardSessionsLoading(true);
+      setDashboardSessionsError("");
+      try {
+        const response = await api.get("/finance-setup/sessions");
+        if (cancelled) return;
+        const rows = Array.isArray(response.data?.data) ? response.data.data : [];
+        setDashboardSessions(rows);
+        if (!rows.length) setDashboardSessionsError("No academic sessions are configured for this institute.");
+        const active = pickDefaultSession(rows);
+        if (active?._id) setDashboardSessionId((current) => current || String(active._id));
+      } catch (error) {
+        if (!cancelled) setDashboardSessionsError(error.response?.data?.message || "Unable to load academic sessions");
+      } finally {
+        if (!cancelled) setDashboardSessionsLoading(false);
+      }
+    };
+    loadDashboardSessions();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (academicYear && waiverAcademicYear !== academicYear) setWaiverAcademicYear(academicYear);
+  }, [academicYear, waiverAcademicYear]);
+
+  useEffect(() => {
+    if (!dashboardSessionId) {
+      setDashboardMetrics(null);
+      setDashboardError('');
+      setDashboardErrorStatus(null);
+      return undefined;
+    }
+    const requestId = ++v2DashboardSeqRef.current;
+    let cancelled = false;
+    const loadDashboardMetrics = async () => {
+      setDashboardLoading(true);
+      setDashboardMetrics(null);
+      setDashboardError('');
+      setDashboardErrorStatus(null);
+      try {
+        const response = await api.get('/fees/v2/reports/dashboard', {
+          params: { academicSessionId: dashboardSessionId, ...(selectedClassName ? { className: selectedClassName } : {}) },
+        });
+        const payload = response.data?.data;
+        if (!payload || payload.ledgerScope !== 'V2_PAISE' || String(payload.academicSessionId) !== String(dashboardSessionId)) {
+          throw new Error('Dashboard response did not match the selected V2 session scope');
+        }
+        if (!cancelled && requestId === v2DashboardSeqRef.current) setDashboardMetrics(payload);
+      } catch (error) {
+        if (!cancelled && requestId === v2DashboardSeqRef.current) {
+          setDashboardMetrics(null);
+          setDashboardErrorStatus(error.response?.status || null);
+          setDashboardError(error.response?.data?.message || error.message || 'V2 dashboard metrics could not be loaded');
+        }
+      } finally {
+        if (!cancelled && requestId === v2DashboardSeqRef.current) setDashboardLoading(false);
+      }
+    };
+    loadDashboardMetrics();
+    return () => { cancelled = true; };
+  }, [dashboardSessionId, selectedClassName, dashboardScope]);
+
+  // Fetch database-driven Legacy Rupee analytics whenever session, class, or scope changes.
+  useEffect(() => {
+    if (!academicYear) {
+      setLegacyDashboard(null);
+      setLegacyDashboardError('');
+      setLegacyDashboardErrorStatus(null);
+      return undefined;
+    }
+    const requestId = ++legacyDashboardSeqRef.current;
+    let cancelled = false;
+    const loadLegacyDashboard = async () => {
+      setLegacyDashboardLoading(true);
+      setLegacyDashboard(null);
+      setLegacyDashboardError('');
+      setLegacyDashboardErrorStatus(null);
+      try {
+        const response = await api.get('/fees/legacy-dashboard', {
+          params: {
+            academicYear,
+            ...(selectedClass ? { classId: selectedClass } : {}),
+          },
+        });
+        const payload = response.data?.data;
+        if (!payload || payload.ledgerScope !== 'LEGACY_RUPEES' || String(payload.academicYear) !== String(academicYear)) {
+          throw new Error('Legacy dashboard response did not match the selected academic session');
+        }
+        if (!cancelled && requestId === legacyDashboardSeqRef.current) setLegacyDashboard(payload);
+      } catch (error) {
+        if (!cancelled && requestId === legacyDashboardSeqRef.current) {
+          setLegacyDashboard(null);
+          setLegacyDashboardErrorStatus(error.response?.status || null);
+          setLegacyDashboardError(error.response?.data?.message || error.message || 'Legacy analytics could not be loaded');
+        }
+      } finally {
+        if (!cancelled && requestId === legacyDashboardSeqRef.current) setLegacyDashboardLoading(false);
+      }
+    };
+    loadLegacyDashboard();
+    return () => { cancelled = true; };
+  }, [academicYear, selectedClass, dashboardScope]);
+
+  // Prefer the finance scope that actually contains records for the selected
+  // session/class. Keep V2 and legacy figures strictly separate: never merge them.
+  useEffect(() => {
+    if (dashboardScope !== 'V2_PAISE' || dashboardLoading || legacyDashboardLoading) return;
+    if (dashboardMetrics?.studentCount === 0 && Number(legacyDashboard?.studentCount) > 0) {
+      setDashboardScope('LEGACY_RUPEES');
+    }
+  }, [dashboardScope, dashboardLoading, legacyDashboardLoading, dashboardMetrics?.studentCount, legacyDashboard?.studentCount]);
+  // A legacy ledger is re-fetched for every selected session. The previous
+  // session's rupee summary is hidden until this request confirms the new scope.
+  const legacyStudentId = student?.id;
+  const legacyStudentRollNumber = student?.rollNumber || student?.roll;
+  const legacyStudentClassName = student?.class;
+  useEffect(() => {
+    if (currentStep !== "active" || !legacyStudentId || studentLedgerClassification?.ledgerVersion !== "LEGACY_RUPEES" || !dashboardSessionId || !academicYear) {
+      if (!legacyStudentId || currentStep !== "active") setStudentLedgerSessionId("");
+      return undefined;
+    }
+    const requestId = ++legacySessionLoadRef.current;
+    let cancelled = false;
+    setStudentLedgerSessionId("");
+    const classId = selectedClass || classes.find((item) => String(item.name) === String(legacyStudentClassName))?._id;
+    if (!classId || !legacyStudentRollNumber) return undefined;
+    const refreshLegacySession = async () => {
+      try {
+        const response = await api.get(`/fees/${encodeURIComponent(classId)}/${encodeURIComponent(legacyStudentRollNumber)}`, {
+          params: { academicYear },
+        });
+        if (cancelled || requestId !== legacySessionLoadRef.current) return;
+        const payload = response.data?.data;
+        if (!payload?.student || !payload?.ledger) throw new Error("Legacy ledger response is incomplete for the selected session");
+        const summary = payload.feeSummary || {};
+        setStudent((current) => current && String(current.id) === String(legacyStudentId) ? {
+          ...current,
+          totalFee: summary.totalFee,
+          paidFee: summary.paidFee,
+          dueFee: summary.dueFee,
+          upcomingFee: summary.upcomingFee || 0,
+          ledger: payload.ledger,
+          transportMode: payload.student.transportMode || "Private",
+          transportFee: payload.student.transportFee ?? 0,
+        } : current);
+        setTransactions(payload.transactions || []);
+        setStudentLedgerSessionId(dashboardSessionId);
+      } catch (error) {
+        if (!cancelled && requestId === legacySessionLoadRef.current) {
+          setStudentLedgerSessionId("");
+          addToast(error.response?.data?.message || error.message || "Unable to load this student's legacy ledger for the selected session", "error");
+        }
+      }
+    };
+    refreshLegacySession();
+    return () => { cancelled = true; };
+  }, [currentStep, legacyStudentId, legacyStudentRollNumber, legacyStudentClassName, studentLedgerClassification?.ledgerVersion, dashboardSessionId, academicYear, selectedClass, classes, addToast]);
+
   const classPendingStudents = useMemo(() => {
     if (!selectedClass || !selectedClassName) return [];
     return pendingStudents.filter(s => s.className === selectedClassName);
   }, [pendingStudents, selectedClass, selectedClassName]);
+  const v2RosterByStudentId = useMemo(() => new Map((dashboardMetrics?.students || []).map((row) => [String(row.studentId), row])), [dashboardMetrics]);
 
-  const kpiStats = useMemo(() => {
-    const totalStudents = selectedClass 
-      ? (classSummary?.studentCount || 0) 
-      : (schoolStats?.totalStudents || 0);
+  const isLegacyScope = dashboardScope === 'LEGACY_RUPEES';
+  const kpiStats = isLegacyScope
+    ? (legacyDashboard ? {
+        totalStudents: legacyDashboard.studentCount,
+        dueStudents: legacyDashboard.withDueCount,
+        paidStudents: legacyDashboard.withoutDueCount,
+        collection: Number(legacyDashboard.totalCollected),
+        missingLedgers: legacyDashboard.missingLedgerCount || 0,
+      } : null)
+    : (dashboardMetrics ? {
+        totalStudents: dashboardMetrics.studentCount,
+        dueStudents: dashboardMetrics.withBackDueCount,
+        paidStudents: dashboardMetrics.noBackDueCount,
+        collection: Number(dashboardMetrics.netCollection),
+        missingLedgers: 0,
+      } : null);
 
-    const dueStudentsCount = selectedClass
-      ? classPendingStudents.length
-      : pendingStudents.length;
+  const loadFeeWaivers = async () => {
+    setFeeWaiverLoading(true);
+    setFeeWaiverError("");
+    try {
+      const res = await api.get("/fees/waivers", { params: { academicYear: waiverAcademicYear, search: waiverSearch } });
+      if (res.data.success) {
+        setFeeWaiverRows(res.data.data.students || []);
+        setFeeWaiverSummary(res.data.data.summary || { originalFeeAmount: 0, waivedAmount: 0, payableAmount: 0 });
+      }
+    } catch (error) {
+      const message = error.response?.data?.message || "Unable to load fee-waiver students";
+      setFeeWaiverError(message);
+      addToast(message, "error");
+    } finally { setFeeWaiverLoading(false); }
+  };
 
-    const paidStudentsCount = Math.max(0, totalStudents - dueStudentsCount);
+  const openFeeWaiverPanel = async () => {
+    const nextOpen = !showFeeWaiverPanel;
+    setShowFeeWaiverPanel(nextOpen);
+    if (!nextOpen) return;
+    loadFeeWaivers();
+    if (String(user?.role || "").toLowerCase() === "admin" && waiverCandidates.length === 0) {
+      try {
+        const res = await api.get("/students", { params: { limit: 1000, isActive: "true" } });
+        if (res.data.success) setWaiverCandidates(res.data.data.students || []);
+      } catch { addToast("Unable to load students for fee-waiver entry", "error"); }
+    }
+  };
 
-    const monthlyCollection = selectedClass
-      ? (classSummary?.totalCollectedThisMonth !== undefined ? classSummary.totalCollectedThisMonth : (classSummary?.totalCollected || 0))
-      : (schoolStats?.collectedThisMonth || 0);
+  const deactivateFullFeeWaiver = async (waiverId) => {
+    try {
+      await api.patch(`/fees/waivers/${waiverId}/deactivate`);
+      addToast("Fee waiver marked inactive", "success");
+      await loadFeeWaivers();
+    } catch (error) { addToast(error.response?.data?.message || "Unable to deactivate waiver", "error"); }
+  };
 
-    return {
-      totalStudents,
-      dueStudents: dueStudentsCount,
-      paidStudents: paidStudentsCount,
-      collection: monthlyCollection
-    };
-  }, [selectedClass, classSummary, schoolStats, pendingStudents, classPendingStudents]);
-
+  const saveFullFeeWaiver = async (event) => {
+    event.preventDefault();
+    if (!waiverStudentId || !waiverEffectiveFrom) { addToast("Select a student and effective-from date", "warning"); return; }
+    setSavingFeeWaiver(true);
+    try {
+      await api.post("/fees/waivers", {
+        studentId: waiverStudentId,
+        academicYear: waiverAcademicYear,
+        effectiveFrom: waiverEffectiveFrom,
+        effectiveUntil: waiverEffectiveUntil || null,
+        remarks: waiverRemarks,
+      });
+      addToast("100% full fee waiver recorded successfully", "success");
+      setWaiverStudentId(""); setWaiverEffectiveUntil(""); setWaiverRemarks("");
+      await loadFeeWaivers();
+    } catch (error) {
+      addToast(error.response?.data?.message || "Unable to save fee waiver", "error");
+    } finally { setSavingFeeWaiver(false); }
+  };
   return (
-    <div className="min-h-screen bg-[#FAFAFA] font-sans antialiased text-zinc-900 pb-16 pt-0 scroll-smooth" style={{ scrollBehavior: "smooth" }}>
+    <div className="fee-collection-dashboard min-h-screen bg-[#FAFAFA] font-sans antialiased text-zinc-900 pb-16 pt-0 scroll-smooth" style={{ scrollBehavior: "smooth" }}>
       
-      <div className="max-w-[1600px] mx-auto px-6 py-0 space-y-5">
+      <div className="fee-dashboard-content max-w-[1600px] mx-auto px-6 py-0 space-y-5">
         
+        <section className="fee-dashboard-heading flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-blue-200">Finance & Fees / Fee Collection</div>
+            <h1 className="mt-1 text-2xl font-black tracking-tight text-white">Fee Collection</h1>
+            <p className="mt-1 text-xs text-blue-100/80">Review the student's monthly balance and record the amount actually received.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-[10px] font-bold text-blue-100">Academic session
+              <select aria-label="Dashboard academic session" value={dashboardSessionId} onChange={(event) => setDashboardSessionId(event.target.value)} className="ml-2 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <option value="" className="text-slate-900">Select session</option>
+                {dashboardSessions.map((session) => <option key={session._id} value={session._id} className="text-slate-900">{session.sessionName}</option>)}
+              </select>
+            </label>
+            <div role="tablist" aria-label="Finance dashboard scope" className="inline-flex rounded-full border border-white/20 bg-white/10 p-0.5">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dashboardScope === 'V2_PAISE'}
+                onClick={() => setDashboardScope('V2_PAISE')}
+                className={cn('rounded-full px-3 py-1.5 text-[10px] font-bold transition-colors cursor-pointer', dashboardScope === 'V2_PAISE' ? 'bg-white text-[#17213e] shadow-sm' : 'text-blue-100 hover:text-white')}
+              >
+                V2 Finance
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dashboardScope === 'LEGACY_RUPEES'}
+                onClick={() => setDashboardScope('LEGACY_RUPEES')}
+                className={cn('rounded-full px-3 py-1.5 text-[10px] font-bold transition-colors cursor-pointer', dashboardScope === 'LEGACY_RUPEES' ? 'bg-white text-[#17213e] shadow-sm' : 'text-blue-100 hover:text-white')}
+              >
+                Legacy Finance
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* Compact Settings & Status row */}
-        <div className="flex justify-between items-center border-b border-zinc-200/60 pb-3">
+        <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-200/60 pb-3">
           <span className="text-[10px] font-black text-zinc-450 uppercase tracking-wider">Analytics Overview</span>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => navigate("/reports/fees")}
-              className="flex items-center gap-1.5 px-3 py-1 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 rounded-xl text-[11px] font-black text-indigo-700 transition-all shadow-sm cursor-pointer"
+            {String(user?.role || "").toLowerCase() === "admin" && (
+              <button
+              onClick={openFeeWaiverPanel}
+              className={cn("flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-black border transition-colors", showFeeWaiverPanel ? "border-orange-300 bg-orange-50 text-orange-700" : "border-orange-200 bg-white text-orange-700 hover:bg-orange-50")}
             >
-              <FileText size={13} className="text-indigo-600" />
-              <span>Fee Reports & Statements</span>
-            </button>
+              <ShieldCheck size={13} />
+              100% Fee Waiver Students
+            </button>)}
             <button
               onClick={() => setIsSettingsModalOpen(true)}
               className="flex items-center gap-1.5 px-3 py-1 border border-zinc-250 bg-white hover:bg-zinc-50 hover:border-zinc-300 rounded-xl text-[11px] font-bold text-zinc-600 transition-all shadow-sm cursor-pointer"
@@ -808,17 +1325,46 @@ const FeeCollection = () => {
           </div>
         </div>
 
-        {/* 2. TOP SUMMARY SECTION: 4 ANALYTICS CARDS */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+                {showFeeWaiverPanel && (
+          <section className="rounded-2xl border border-orange-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div><h3 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck size={17} className="text-orange-600" /> 100% Fee Waiver Students</h3><p className="text-xs text-slate-500 mt-1">Active full waivers only - Academic session {waiverAcademicYear}</p></div>
+              <div className="flex flex-wrap items-center gap-2"><select value={waiverAcademicYear} onChange={(e) => { setWaiverAcademicYear(e.target.value); setWaiverEffectiveFrom(`${e.target.value.split("-")[0]}-04-01`); setWaiverEffectiveUntil(""); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs">{[...new Set([...dashboardSessions.map((s) => s.sessionName), waiverAcademicYear].filter(Boolean))].map((year) => <option key={year} value={year}>{year}</option>)}</select><input value={waiverSearch} onChange={(e) => setWaiverSearch(e.target.value)} placeholder="Search students..." className="w-36 sm:w-48 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button onClick={loadFeeWaivers} className="text-xs font-bold text-orange-700 hover:underline">Search / Refresh</button></div>
+            </div>
+            {String(user?.role || "").toLowerCase() === "admin" && (
+              <form onSubmit={saveFullFeeWaiver} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 rounded-xl bg-orange-50/60 border border-orange-100 p-3">
+                <select value={waiverStudentId} onChange={(e) => setWaiverStudentId(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs min-w-0" required>
+                  <option value="">Select student to grant waiver</option>
+                  {waiverCandidates.filter((item) => item.session === waiverAcademicYear).map((item) => <option key={item._id} value={item._id}>{item.fullName} - {item.admissionNumber} - {item.className}-{item.section}</option>)}
+                </select>
+                <input type="date" value={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveFrom(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" required />
+                <input type="date" value={waiverEffectiveUntil} min={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveUntil(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" aria-label="Effective until (optional)" />
+                <input value={waiverRemarks} onChange={(e) => setWaiverRemarks(e.target.value)} placeholder="Remarks (optional)" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" />
+                <button disabled={savingFeeWaiver} className="rounded-lg bg-[#062E54] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{savingFeeWaiver ? "SavingÃ¯Â¿Â½" : "Grant 100% Waiver"}</button>
+              </form>
+            )}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              <div className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Total students</span><p className="text-lg font-black">{feeWaiverRows.length}</p></div>
+              <div className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Original fee</span><p className="text-sm font-black">{formatToINR(feeWaiverSummary.originalFeeAmount || 0)}</p></div>
+              <div className="rounded-lg bg-orange-50 p-3"><span className="text-[10px] text-orange-700">Fee concession</span><p className="text-sm font-black text-orange-700">{formatToINR(feeWaiverSummary.waivedAmount || 0)}</p></div>
+              <div className="rounded-lg bg-emerald-50 p-3"><span className="text-[10px] text-emerald-700">Total payable</span><p className="text-sm font-black text-emerald-700">{formatToINR(feeWaiverSummary.payableAmount || 0)}</p></div>
+            </div>
+            {feeWaiverLoading ? <p className="py-5 text-center text-xs text-slate-500">Loading fee-waiver records...</p> : feeWaiverError ? <p role="alert" className="py-5 text-center text-xs text-rose-600">{feeWaiverError}</p> : feeWaiverRows.length === 0 ? <p className="py-5 text-center text-xs text-slate-500">No students found with an active 100% fee waiver.</p> : (
+              <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="p-3">Student</th><th className="p-3">Admission No.</th><th className="p-3">Class</th><th className="p-3">Father</th><th className="p-3">Contact</th><th className="p-3 text-right">Original fee</th><th className="p-3 text-right">Concession</th><th className="p-3 text-right">Waived</th><th className="p-3 text-right">Payable</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{feeWaiverRows.map((row) => <tr key={row.waiverId}><td className="p-3 font-bold text-slate-800">{row.studentName}</td><td className="p-3">{row.admissionNumber}</td><td className="p-3">{row.className}-{row.section}</td><td className="p-3">{row.fatherName}</td><td className="p-3">{row.contactNumber}</td><td className="p-3 text-right">{formatToINR(row.originalFeeAmount)}</td><td className="p-3 text-right">100%</td><td className="p-3 text-right text-orange-700">{formatToINR(row.waivedAmount)}</td><td className="p-3 text-right text-emerald-700">{formatToINR(row.payableAmount)}</td><td className="p-3"><span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">{row.status}</span></td><td className="p-3"><button onClick={() => deactivateFullFeeWaiver(row.waiverId)} className="font-bold text-rose-600 hover:underline">Deactivate</button></td></tr>)}</tbody></table></div>
+            )}
+          </section>
+        )}
+{/* 2. TOP SUMMARY SECTION: 4 ANALYTICS CARDS */}
+        <section className="fee-dashboard-kpis grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           {/* Card 1: Total Students */}
           <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 flex items-center justify-between shadow-sm hover:shadow-md hover:translate-y-[-2px] transition-all duration-300 group">
             <div className="space-y-1 sm:space-y-2">
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">👨‍🎓 Total Students</span>
+              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Students</span>
               <h3 className="text-xl sm:text-2xl font-black text-orange-500">
-                {kpiStats.totalStudents} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.totalStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
               <p className="text-[9px] text-zinc-400 font-semibold uppercase">
-                {selectedClass ? "In this class" : "Overall enrolled"}
+                {isLegacyScope ? (kpiStats?.missingLedgers ? `Active students (${kpiStats.missingLedgers} missing ledger)` : 'Legacy rupee scope') : 'Registered V2 ledgers'}
               </p>
             </div>
             <div className="hidden sm:flex w-12 h-12 bg-orange-50 border border-orange-100 rounded-xl items-center justify-center text-orange-500 group-hover:scale-110 transition-transform">
@@ -829,11 +1375,11 @@ const FeeCollection = () => {
           {/* Card 2: Current Month Due */}
           <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 flex items-center justify-between shadow-sm hover:shadow-md hover:translate-y-[-2px] transition-all duration-300 group">
             <div className="space-y-1 sm:space-y-2">
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">💰 Current Month Due</span>
+              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">With Back Due</span>
               <h3 className="text-xl sm:text-2xl font-black text-red-505">
-                {kpiStats.dueStudents} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.dueStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
-              <p className="text-[9px] text-zinc-400 font-semibold uppercase">Pending payment</p>
+              <p className="text-[9px] text-zinc-400 font-semibold uppercase">Students with outstanding balance</p>
             </div>
             <div className="hidden sm:flex w-12 h-12 bg-red-50 border border-red-100 rounded-xl items-center justify-center text-red-550 group-hover:scale-110 transition-transform">
               <AlertCircle size={20} />
@@ -843,11 +1389,11 @@ const FeeCollection = () => {
           {/* Card 3: Current Month Paid */}
           <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 flex items-center justify-between shadow-sm hover:shadow-md hover:translate-y-[-2px] transition-all duration-300 group">
             <div className="space-y-1 sm:space-y-2">
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">✅ Current Month Paid</span>
+              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">No Back Due</span>
               <h3 className="text-xl sm:text-2xl font-black text-emerald-650">
-                {kpiStats.paidStudents} <span className="text-xs text-zinc-450 font-bold">Students</span>
+                {kpiStats ? kpiStats.paidStudents : "â€”"} <span className="text-xs text-zinc-450 font-bold">Students</span>
               </h3>
-              <p className="text-[9px] text-zinc-400 font-semibold uppercase">Fees settled</p>
+              <p className="text-[9px] text-zinc-400 font-semibold uppercase">No current outstanding balance</p>
             </div>
             <div className="hidden sm:flex w-12 h-12 bg-emerald-50 border border-emerald-100 rounded-xl items-center justify-center text-emerald-650 group-hover:scale-110 transition-transform">
               <CheckCircle size={20} />
@@ -857,17 +1403,55 @@ const FeeCollection = () => {
           {/* Card 4: Current Month Collection */}
           <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 flex items-center justify-between shadow-sm hover:shadow-md hover:translate-y-[-2px] transition-all duration-300 group">
             <div className="space-y-1 sm:space-y-2">
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">₹ Monthly Collection</span>
+              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Fees Collected</span>
               <h3 className="text-xl sm:text-2xl font-black text-blue-600">
-                {formatToINR(kpiStats.collection)}
+                {kpiStats ? formatToINR(kpiStats.collection) : "â€”"}
               </h3>
-              <p className="text-[9px] text-zinc-400 font-semibold uppercase">Total collected</p>
+              <p className="text-[9px] text-zinc-400 font-semibold uppercase">{isLegacyScope ? 'Successful legacy Paid transactions (INR)' : 'Net V2 collection after processed reversals'}</p>
             </div>
             <div className="hidden sm:flex w-12 h-12 bg-blue-50 border border-blue-100 rounded-xl items-center justify-center text-blue-600 group-hover:scale-110 transition-transform">
               <Coins size={20} />
             </div>
           </div>
         </section>
+        {(() => {
+          const activeLoading = isLegacyScope ? legacyDashboardLoading : dashboardLoading;
+          const activeError = isLegacyScope ? legacyDashboardError : dashboardError;
+          const activeErrorStatus = isLegacyScope ? legacyDashboardErrorStatus : dashboardErrorStatus;
+          const isEmptyV2 = !isLegacyScope && dashboardMetrics && dashboardMetrics.studentCount === 0;
+          const isEmptyLegacy = isLegacyScope && legacyDashboard && legacyDashboard.studentCount === 0;
+          if (!dashboardSessionsLoading && !dashboardSessionsError && !activeLoading && !activeError && !isEmptyV2 && !isEmptyLegacy) return null;
+          return (
+            <div className={cn('rounded-xl border px-4 py-2.5 text-[11px] font-medium flex flex-wrap items-center justify-between gap-2', (dashboardSessionsError || activeError) ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-blue-100 bg-blue-50 text-blue-800')} role={(dashboardSessionsError || activeError) ? 'alert' : 'status'}>
+              <span>
+                {dashboardSessionsLoading
+                  ? 'Loading academic sessions...'
+                  : dashboardSessionsError
+                    ? dashboardSessionsError
+                    : activeLoading
+                      ? (isLegacyScope ? 'Loading Legacy rupee dashboard...' : 'Loading V2 session dashboard...')
+                      : activeErrorStatus === 401
+                        ? 'Authentication required: ' + activeError
+                        : activeErrorStatus === 403
+                          ? 'Access denied: ' + activeError
+                          : activeError
+                            ? activeError
+                            : isEmptyV2
+                              ? 'No registered V2 student ledgers exist for this session/class. Existing legacy rupee records are shown separately.'
+                              : 'No active legacy student records exist for this session/class scope.'}
+              </span>
+              {isEmptyV2 && (
+                <button
+                  type="button"
+                  onClick={() => setDashboardScope('LEGACY_RUPEES')}
+                  className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+                >
+                  View Legacy Finance
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
         {/* 3. MAIN WORKSPACE CONTAINER */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -893,15 +1477,15 @@ const FeeCollection = () => {
             "lg:col-span-3 space-y-6 transition-all duration-300",
             isMobileFilterOpen ? "block" : "hidden lg:block"
           )}>
-            {/* ── LOOKUP CONTROLLER CARD ─────────────────────────────── */}
+            {/* Ã¢â€â‚¬Ã¢â€â‚¬ LOOKUP CONTROLLER CARD Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
             <div className="bg-white rounded-[20px] border border-zinc-200/70 shadow-sm p-5 space-y-5">
 
-              {/* ── Header ─────────────────────────────────────────────── */}
+              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Header Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
               <div className="flex items-center gap-3 pb-4 border-b border-zinc-100/80">
                 <div className="w-9 h-9 bg-orange-50 rounded-[10px] flex items-center justify-center text-orange-500 shadow-inner shrink-0">
                   <Filter size={16} />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h4 className="text-[15px] font-semibold text-zinc-800 leading-tight tracking-tight">
                     Lookup Controller
                   </h4>
@@ -909,9 +1493,19 @@ const FeeCollection = () => {
                     Select Academic Segment
                   </p>
                 </div>
+                {selectedClass && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep("selector")}
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[10px] font-bold text-zinc-700 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-600 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Users size={11} />
+                    <span>Class Roster</span>
+                  </button>
+                )}
               </div>
 
-              {/* ── Academic Class Dropdown — AppCombobox ─────────────── */}
+              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Academic Class Dropdown â€” AppCombobox Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
               <AppCombobox
                 label="Academic Class"
                 placeholder="Select Class Group"
@@ -926,31 +1520,66 @@ const FeeCollection = () => {
                 }))}
               />
 
-              {/* ── Search Student Input ─────────────────────────────────── */}
+              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Search Student Input Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
               <div className="space-y-1.5">
                 <label className="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest ml-0.5">
                   Search Student
                 </label>
-                <div className="relative group">
-                  <Search
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 group-focus-within:text-orange-500 transition-colors duration-200"
+                <div className="space-y-3">
+                  {studentMatches.length > 1 && (
+                    <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2" role="group" aria-label="Matching students">
+                      <div className="flex items-center gap-2 text-[11px] font-bold text-amber-800">
+                        <AlertCircle size={14} /> Multiple students found. Select the correct student:
+                      </div>
+                      {studentMatches.map((candidate) => (
+                        <button
+                          key={candidate._id}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery(candidate.admissionNumber || candidate.studentId || candidate._id);
+                            setStudentMatches([]);
+                            handleSearch({ searchTermOverride: candidate._id });
+                          }}
+                          disabled={loading}
+                          className="w-full rounded-lg border border-amber-100 bg-white px-3 py-2 text-left hover:border-orange-300 hover:bg-orange-50 disabled:opacity-60 transition-colors"
+                        >
+                          <span className="block text-xs font-bold text-zinc-800">{candidate.fullName}</span>
+                          <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-zinc-500">
+                            <span>Roll: {candidate.rollNumber || "â€”"}</span>
+                            <span>Admission: {candidate.admissionNumber || "â€”"}</span>
+                            <span>Student ID: {candidate.studentId || "â€”"}</span>
+                            <span>Father: {candidate.fatherName || "â€”"}</span>
+                            <span>Class: {candidate.className || "â€”"}</span>
+                            <span>Section: {candidate.section || "â€”"}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="relative group">
+                    <Search
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 group-focus-within:text-orange-500 transition-colors duration-200"
                     size={15}
                   />
                   <input
                     type="text"
-                    placeholder="Roll No / Name"
+                    placeholder="Name / Roll / Admission No / Student ID"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setStudentMatches([]);
+                    }}
                     onKeyPress={(e) => e.key === "Enter" && handleSearch()}
                     className="w-full pl-10 pr-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-[12px] text-[13px] font-medium text-zinc-700 placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-orange-400 focus:ring-3 focus:ring-orange-50 hover:border-zinc-300 hover:bg-white transition-all duration-200"
                   />
                 </div>
+                  </div>
                 <p className="text-[10px] text-zinc-400 font-medium ml-0.5 tracking-tight">
                   Press Enter to search instantly
                 </p>
               </div>
 
-              {/* ── Process Billing Button ───────────────────────────────── */}
+              {/* Ã¢â€â‚¬Ã¢â€â‚¬ Process Billing Button Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
               <div className="pt-1">
                 <Button
                   onClick={handleSearch}
@@ -976,7 +1605,7 @@ const FeeCollection = () => {
                 <div className="space-y-2">
                   {recentStudents.map((rs) => (
                     <div
-                      key={rs.studentId || rs._id}
+                      key={rs.id || rs.studentId || rs._id}
                       onClick={() => handleRecentStudentClick(rs)}
                       className="flex items-center justify-between p-2.5 bg-zinc-50 border border-zinc-100 hover:border-orange-200 hover:bg-orange-50/20 rounded-xl cursor-pointer transition-all duration-200 group overflow-hidden w-full gap-2"
                     >
@@ -1006,6 +1635,12 @@ const FeeCollection = () => {
           {/* DYNAMIC REGION: CENTER & RIGHT PANELS */}
           <div className="lg:col-span-9">
             
+            <div className="mb-4 flex justify-end">
+              <button type="button" disabled={currentStep !== 'active' || studentLedgerClassification?.ledgerVersion !== 'V2_PAISE'} onClick={() => setShowV2FeeReliefPanel((value) => !value)} title={studentLedgerClassification?.ledgerVersion !== 'V2_PAISE' ? 'V2 relief requires a verified V2 paise ledger' : ''} className={cn("inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:opacity-40", showV2FeeReliefPanel ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}>
+                <ShieldCheck size={14} /> {showV2FeeReliefPanel ? "Hide Waiver & Settlement" : "Waiver & Settlement Management"}
+              </button>
+            </div>
+            {showV2FeeReliefPanel && studentLedgerClassification?.ledgerVersion === 'V2_PAISE' && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-3 sm:p-6" role="presentation"><section role="dialog" aria-modal="true" aria-label="Waiver and settlement management" className="max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-slate-50 p-3 shadow-2xl sm:p-5"><div className="mb-3 flex justify-end"><button type="button" onClick={() => setShowV2FeeReliefPanel(false)} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700">Close</button></div><V2FeeReliefWorkspace student={student} selectedSessionId={dashboardSessionId} /></section></div>}
             {currentStep === "selector" ? (
               <div className="space-y-8">
                 
@@ -1047,7 +1682,7 @@ const FeeCollection = () => {
                     <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6 sm:p-8 space-y-6">
                       <div className="flex justify-between items-center border-b border-zinc-100 pb-4">
                         <div>
-                          <span className="text-[10px] font-black text-orange-500 uppercase tracking-widest">Class Summary</span>
+                          <span className="text-[10px] font-black text-orange-500 uppercase tracking-widest">Legacy Rupee Class Summary</span>
                           <h3 className="text-lg font-extrabold text-zinc-900 tracking-tight mt-0.5">
                             Class {classSummary.className} Overview
                           </h3>
@@ -1132,7 +1767,9 @@ const FeeCollection = () => {
                             </thead>
                             <tbody className="divide-y divide-zinc-50 text-xs text-zinc-700">
                               {classStudents.map((stud) => {
-                                const isPending = classPendingStudents.find(p => p.rollNumber === stud.rollNumber);
+                                const v2RosterStudent = v2RosterByStudentId.get(String(stud._id));
+                                const legacyPendingStudent = classPendingStudents.find(p => p.rollNumber === stud.rollNumber);
+                                const isPending = v2RosterStudent ? v2RosterStudent.status === 'DUE' : Boolean(legacyPendingStudent);
                                 return (
                                   <tr key={stud._id} className="hover:bg-zinc-50/50 transition-all font-semibold">
                                     <td className="py-3.5 px-3 text-zinc-400">{stud.rollNumber}</td>
@@ -1149,56 +1786,14 @@ const FeeCollection = () => {
                                       )}
                                     </td>
                                     <td className="py-3.5 px-3 text-zinc-900 font-bold">
-                                      {isPending ? formatToINR(isPending.pendingAmount) : "₹0"}
+                                      {v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : 'â€”'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small>
                                     </td>
                                     <td className="py-3.5 px-3 text-right">
                                       <button
                                         type="button"
-                                        onClick={async () => {
+                                        onClick={() => {
                                           setSearchQuery(stud.rollNumber);
-                                          setLoading(true);
-                                          try {
-                                            const res = await api.get(`/fees/${selectedClass}/${stud.rollNumber}?academicYear=2026-2027`);
-                                            if (res.data.success) {
-                                              const { student: sData, feeSummary, ledger, transactions: txs } = res.data.data;
-                                              const activeStudent = {
-                                                id: sData.id,
-                                                name: sData.fullName,
-                                                roll: sData.rollNumber,
-                                                rollNumber: sData.rollNumber,
-                                                admissionNumber: sData.admissionNumber,
-                                                studentId: sData.studentId,
-                                                fatherName: sData.fatherName,
-                                                phone: sData.phone,
-                                                section: sData.section,
-                                                aadhar: sData.aadhar || '',
-                                                address: sData.address || '',
-                                                totalFee: feeSummary.totalFee,
-                                                paidFee: feeSummary.paidFee,
-                                                dueFee: feeSummary.dueFee,
-                                                upcomingFee: feeSummary.upcomingFee || 0,
-                                                class: sData.class?.name || sData.class,
-                                                ledger: ledger,
-                                                transportMode: sData.transportMode || 'Private',
-                                                transportFee: sData.transportFee || 0
-                                              };
-                                              setStudent(activeStudent);
-                                              setTransactions(txs || []);
-                                              setIncludeTransport(false);
-                                              const firstUnpaid = getFirstUnpaidMonth(ledger?.monthlyBreakdown);
-                                              if (firstUnpaid) {
-                                                setSelectedMonths([firstUnpaid.month]);
-                                              } else {
-                                                setSelectedMonths([]);
-                                              }
-                                              setCurrentStep("active");
-                                            }
-                                          } catch (error) {
-                                            console.error(error);
-                                            addToast("Failed to load student details", "error");
-                                          } finally {
-                                            setLoading(false);
-                                          }
+                                          handleSearch({ searchTermOverride: stud.rollNumber });
                                         }}
                                         className="px-3 py-1 bg-orange-50 hover:bg-orange-100 border border-orange-100 hover:border-orange-200 text-orange-600 rounded-lg transition-colors font-bold uppercase text-[9px] cursor-pointer"
                                       >
@@ -1214,7 +1809,9 @@ const FeeCollection = () => {
                           {/* Mobile Cards View */}
                           <div className="block sm:hidden space-y-3">
                             {classStudents.map((stud) => {
-                              const isPending = classPendingStudents.find(p => p.rollNumber === stud.rollNumber);
+                              const v2RosterStudent = v2RosterByStudentId.get(String(stud._id));
+                                const legacyPendingStudent = classPendingStudents.find(p => p.rollNumber === stud.rollNumber);
+                                const isPending = v2RosterStudent ? v2RosterStudent.status === 'DUE' : Boolean(legacyPendingStudent);
                               return (
                                 <div key={stud._id} className="p-4 bg-zinc-50 border border-zinc-150 rounded-xl space-y-3">
                                   <div className="flex justify-between items-center">
@@ -1234,56 +1831,14 @@ const FeeCollection = () => {
                                   </div>
                                   <div className="flex justify-between items-center pt-2 border-t border-zinc-100 text-[10px] font-bold">
                                     <span className="text-zinc-400 uppercase tracking-wider">Pending Amount:</span>
-                                    <span className="text-zinc-900 font-extrabold">{isPending ? formatToINR(isPending.pendingAmount) : "₹0"}</span>
+                                    <span className="text-zinc-900 font-extrabold">{v2RosterStudent ? '₹' + v2RosterStudent.outstandingAmount : legacyPendingStudent ? formatToINR(legacyPendingStudent.pendingAmount) : 'â€”'}<small className="block text-[8px] font-semibold text-zinc-400">{v2RosterStudent ? 'V2 paise ledger' : legacyPendingStudent ? 'Legacy rupee ledger' : 'No legacy due record'}</small></span>
                                   </div>
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      setSearchQuery(stud.rollNumber);
-                                      setLoading(true);
-                                      try {
-                                        const res = await api.get(`/fees/${selectedClass}/${stud.rollNumber}?academicYear=2026-2027`);
-                                        if (res.data.success) {
-                                          const { student: sData, feeSummary, ledger, transactions: txs } = res.data.data;
-                                          const activeStudent = {
-                                            id: sData.id,
-                                            name: sData.fullName,
-                                            roll: sData.rollNumber,
-                                            rollNumber: sData.rollNumber,
-                                            admissionNumber: sData.admissionNumber,
-                                            studentId: sData.studentId,
-                                            fatherName: sData.fatherName,
-                                            phone: sData.phone,
-                                            section: sData.section,
-                                            aadhar: sData.aadhar || '',
-                                            address: sData.address || '',
-                                            totalFee: feeSummary.totalFee,
-                                            paidFee: feeSummary.paidFee,
-                                            dueFee: feeSummary.dueFee,
-                                            upcomingFee: feeSummary.upcomingFee || 0,
-                                            class: sData.class?.name || sData.class,
-                                            ledger: ledger,
-                                            transportMode: sData.transportMode || 'Private',
-                                            transportFee: sData.transportFee || 0
-                                          };
-                                          setStudent(activeStudent);
-                                          setTransactions(txs || []);
-                                          setIncludeTransport(false);
-                                          const firstUnpaid = getFirstUnpaidMonth(ledger?.monthlyBreakdown);
-                                          if (firstUnpaid) {
-                                            setSelectedMonths([firstUnpaid.month]);
-                                          } else {
-                                            setSelectedMonths([]);
-                                          }
-                                          setCurrentStep("active");
-                                        }
-                                      } catch (error) {
-                                        console.error(error);
-                                        addToast("Failed to load student details", "error");
-                                      } finally {
-                                        setLoading(false);
-                                      }
-                                    }}
+                                    onClick={() => {
+                                          setSearchQuery(stud.rollNumber);
+                                          handleSearch({ searchTermOverride: stud.rollNumber });
+                                        }}
                                     className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-center text-xs font-bold uppercase transition-colors cursor-pointer"
                                   >
                                     Select & Pay
@@ -1301,72 +1856,128 @@ const FeeCollection = () => {
 
                 {/* Secondary Analytics & Trend Charts (Below the fold) */}
                 <div className="border-t border-zinc-200/60 pt-8 space-y-6">
-                  <div>
-                    <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Secondary Analytics & Trend Charts</h4>
-                    <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider mt-0.5">Yearly projections, pending offsets, and historical collection patterns</p>
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">Legacy Rupee Analytics & Trend Charts</h4>
+                      <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider mt-0.5">
+                        Database-backed legacy rupee scope only ({academicYear || 'No session'}{selectedClassName ? ' Â· Class ' + selectedClassName : ' Â· All classes'}); kept separate from V2 paise totals.
+                      </p>
+                    </div>
+                    {legacyDashboard && (
+                      <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[9px] font-bold text-zinc-500 uppercase tracking-wider">
+                        {legacyDashboard.paidTransactionCount} Paid Â· {legacyDashboard.pendingTransactionCount} Pending excluded Â· {legacyDashboard.failedTransactionCount} Failed excluded
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                    <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
-                      <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest">Expected Yearly Revenue</span>
-                      <h4 className="text-xl font-extrabold text-zinc-800">{formatToINR(overallCollectionStats.expected)}</h4>
-                      <p className="text-[9px] text-zinc-450 font-medium">Computed yearly base</p>
+                  {legacyDashboardLoading ? (
+                    <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                      Loading legacy database analytics...
                     </div>
-
-                    <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
-                      <span className="text-[9px] font-bold text-amber-605 uppercase tracking-widest">Outstanding Balance</span>
-                      <h4 className="text-xl font-extrabold text-amber-605">{formatToINR(overallCollectionStats.pending)}</h4>
-                      <p className="text-[9px] text-zinc-450 font-medium">Overdue fees till today</p>
+                  ) : legacyDashboardError ? (
+                    <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-xs font-semibold text-rose-700">
+                      Unable to load legacy rupee analytics: {legacyDashboardError}
                     </div>
-
-                    <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
-                      <span className="text-[9px] font-bold text-indigo-600 uppercase tracking-widest">Upcoming Collection</span>
-                      <h4 className="text-xl font-extrabold text-indigo-650">{formatToINR(schoolStats?.upcomingFeeAmount || 0)}</h4>
-                      <p className="text-[9px] text-zinc-450 font-medium">Future installment ledger</p>
+                  ) : !legacyDashboard ? (
+                    <div className="rounded-2xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-400 font-semibold">
+                      Select an academic session to load legacy rupee analytics.
                     </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
+                          <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest">Expected Yearly Revenue</span>
+                          <h4 className="text-xl font-extrabold text-zinc-800">
+                            {legacyDashboard.expectedRevenueSupported && legacyDashboard.expectedYearlyRevenue !== null
+                              ? formatToINR(legacyDashboard.expectedYearlyRevenue)
+                              : 'Not available'}
+                          </h4>
+                          <p className="text-[9px] text-zinc-400 font-medium">
+                            {legacyDashboard.expectedRevenueSupported
+                              ? `From ${legacyDashboard.ledgersFoundCount} legacy ledger(s)`
+                              : 'No legacy FeeLedger records for this session'}
+                          </p>
+                        </div>
 
-                  {/* Monthly Collection Trend representation */}
-                  {monthlySummary && monthlySummary.length > 0 && (
-                    <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm p-6 space-y-6">
-                      <div className="flex justify-between items-center border-b border-zinc-100 pb-3">
-                        <span className="text-xs font-bold text-zinc-700 uppercase tracking-wider">Historical Monthly Collection Trends</span>
-                        <span className="text-[9px] font-black text-zinc-450 uppercase tracking-wider">Academic Year 2026-2027</span>
+                        <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
+                          <span className="text-[9px] font-bold text-blue-600 uppercase tracking-widest">Total Billed</span>
+                          <h4 className="text-xl font-extrabold text-blue-700">{formatToINR(legacyDashboard.totalBilled)}</h4>
+                          <p className="text-[9px] text-zinc-400 font-medium">Tuition + transport + custom fees</p>
+                        </div>
+
+                        <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
+                          <span className="text-[9px] font-bold text-amber-600 uppercase tracking-widest">Outstanding Balance</span>
+                          <h4 className="text-xl font-extrabold text-amber-600">{formatToINR(legacyDashboard.outstandingAmount)}</h4>
+                          <p className="text-[9px] text-zinc-400 font-medium">Due till today (IST due day {legacyDashboard.dueDateDay})</p>
+                        </div>
+
+                        <div className="p-5 bg-white border border-zinc-200 rounded-2xl shadow-sm space-y-2">
+                          <span className="text-[9px] font-bold text-indigo-600 uppercase tracking-widest">Upcoming Collection</span>
+                          <h4 className="text-xl font-extrabold text-indigo-600">{formatToINR(legacyDashboard.upcomingCollection)}</h4>
+                          <p className="text-[9px] text-zinc-400 font-medium">Future scheduled legacy installments</p>
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
-                        {monthlySummary.map((m) => {
-                          const percent = Math.min(100, Math.round((m.collected / (m.expected || 1)) * 100)) || 0;
-                          return (
-                            <div key={m.month} className="p-3 bg-zinc-50 border border-zinc-150 rounded-xl space-y-2.5 hover:border-orange-200 transition-colors">
-                              <span className="text-[10px] font-black text-zinc-650 uppercase tracking-wider block">{m.month}</span>
-                              <div className="space-y-1">
-                                <div className="flex justify-between text-[9px] font-semibold text-zinc-400">
-                                  <span>Collected:</span>
-                                  <span className="text-zinc-800 font-bold">{formatToINR(m.collected)}</span>
+                      {Array.isArray(legacyDashboard.anomalies) && legacyDashboard.anomalies.length > 0 && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-1.5" role="status">
+                          <p className="text-[10px] font-black uppercase tracking-wider text-amber-800">Data Integrity Notes</p>
+                          <ul className="list-disc pl-4 space-y-1 text-[11px] text-amber-900">
+                            {legacyDashboard.anomalies.map((item) => (
+                              <li key={item.code}>{item.message}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {/* Monthly Collection Trend representation */}
+                      {Array.isArray(legacyDashboard.monthlyData) && legacyDashboard.monthlyData.length > 0 && (
+                        <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm p-6 space-y-6">
+                          <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-100 pb-3">
+                            <span className="text-xs font-bold text-zinc-700 uppercase tracking-wider">Historical Monthly Collection Trends (Asia/Kolkata)</span>
+                            <span className="text-[9px] font-black text-zinc-400 uppercase tracking-wider">Academic Year {legacyDashboard.academicYear}</span>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+                            {legacyDashboard.monthlyData.map((m) => {
+                              const statusMeta = REPORTING_STATUS_META[m.reportingStatus] || REPORTING_STATUS_META.NO_EXPECTED;
+                              const barWidth = m.collectionRatio === null ? 0 : Math.min(100, Math.max(0, m.collectionRatio));
+                              return (
+                                <div key={m.month} className="p-3 bg-zinc-50 border border-zinc-150 rounded-xl space-y-2.5 hover:border-orange-200 transition-colors">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[10px] font-black text-zinc-700 uppercase tracking-wider">{m.month}</span>
+                                    <span className={cn('rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase whitespace-nowrap', statusMeta.className)}>
+                                      {statusMeta.label}
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <div className="flex justify-between text-[9px] font-semibold text-zinc-400">
+                                      <span>Collected:</span>
+                                      <span className="text-zinc-800 font-bold">{formatToINR(m.collected)}</span>
+                                    </div>
+                                    <div className="flex justify-between text-[9px] font-semibold text-zinc-400">
+                                      <span>Expected:</span>
+                                      <span className="text-zinc-800 font-bold">{m.expected > 0 ? formatToINR(m.expected) : 'â€”'}</span>
+                                    </div>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <div className="flex justify-between items-center text-[8px] font-bold text-zinc-400">
+                                      <span>Ratio:</span>
+                                      <span className="text-orange-500 font-extrabold">{m.collectionRatio === null ? 'N/A' : m.collectionRatio + '%'}</span>
+                                    </div>
+                                    <div className="h-1.5 w-full bg-zinc-200 rounded-full overflow-hidden p-0">
+                                      <div
+                                        className="h-full bg-orange-500 rounded-full transition-all"
+                                        style={{ width: `${barWidth}%` }}
+                                      ></div>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="flex justify-between text-[9px] font-semibold text-zinc-400">
-                                  <span>Expected:</span>
-                                  <span className="text-zinc-800 font-bold">{formatToINR(m.expected)}</span>
-                                </div>
-                              </div>
-                              <div className="space-y-1">
-                                <div className="flex justify-between items-center text-[8px] font-bold text-zinc-405">
-                                  <span>Ratio:</span>
-                                  <span className="text-orange-500 font-extrabold">{percent}%</span>
-                                </div>
-                                <div className="h-1.5 w-full bg-zinc-200 rounded-full overflow-hidden p-0">
-                                  <div
-                                    className="h-full bg-orange-500 rounded-full transition-all"
-                                    style={{ width: `${percent}%` }}
-                                  ></div>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1376,17 +1987,51 @@ const FeeCollection = () => {
               /* STEP 2: ACTIVE STUDENT BILLING DETAILS PORTAL */
               student && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start animate-in fade-in duration-300">
-                  <div className="lg:col-span-12 space-y-3">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <button type="button" onClick={() => setShowV2PaymentWorkspace((value) => !value)} className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700">{showV2PaymentWorkspace ? "Hide V2 Payment Workspace" : "Open V2 Payment Workspace"}</button>
-                      <button type="button" onClick={() => setShowV2ReliefWorkspace((value) => !value)} className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">{showV2ReliefWorkspace ? "Hide V2 Waiver & Settlement" : "V2 Waiver & Settlement"}</button>
-                    </div>
-                    {showV2PaymentWorkspace && <V2FeePaymentWorkspace student={student} />}
-                    {showV2ReliefWorkspace && <V2FeeReliefWorkspace student={student} />}
-                  </div>
+                  {studentLedgerClassification?.ledgerVersion === 'V2_PAISE' && (
+                    <section data-testid="fee-collection-student-profile-column" className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm space-y-4">
+                      <div className="flex items-center gap-3"><div className="h-12 w-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black">{getStudentInitials(student.name)}</div><div className="min-w-0"><h3 className="text-sm font-black">{student.name}</h3><p className="text-[11px] text-slate-500">{student.class} Â· Roll {student.roll || 'â€”'} Â· {student.admissionNumber || 'â€”'}</p></div><span className="ml-auto rounded-full bg-indigo-50 px-2 py-1 text-[9px] font-black text-indigo-700">V2 PAISE</span></div>
+                      <div className="grid grid-cols-2 gap-2 text-xs"><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Father / Guardian</span><b className="mt-1 block">{student.fatherName || 'â€”'}</b></div><div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Mobile</span><b className="mt-1 block">{student.phone || 'â€”'}</b></div><div className="col-span-2 rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Address</span><b className="mt-1 block">{student.address || 'â€”'}</b></div></div>
+                      <div className="grid grid-cols-2 gap-2">{[['Billed', v2StudentLedgerData?.ledger?.totalFeePaise], ['Paid', v2StudentLedgerData?.ledger?.totalPaidPaise], ['Waived', v2StudentLedgerData?.ledger?.totalWaivedPaise], ['Outstanding', v2StudentLedgerData?.ledger?.outstandingPaise]].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 p-3"><span className="text-[10px] text-slate-500">{label}</span><b className="mt-1 block text-sm">{Number.isSafeInteger(value) ? '₹' + new Intl.NumberFormat('en-IN').format(Math.floor(value / 100)) + '.' + String(value % 100).padStart(2, '0') : 'â€”'}</b></div>)}</div>
+                      <p className="text-[10px] text-slate-500">Academic session: {academicYear || 'â€”'} Â· Ledger identity verified by backend.</p>
+                    </section>
+                  )}
+                  {studentLedgerClassification?.ledgerVersion === 'UNREGISTERED' && (
+                    <section data-testid="fee-collection-unregistered-state" className="lg:col-span-12 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="h-12 w-12 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-black">{getStudentInitials(student.name)}</div>
+                          <div>
+                            <h3 className="text-sm font-black text-slate-900">{student.name}</h3>
+                            <p className="text-[11px] text-slate-500">Class {student.class} Â· Roll {student.roll || 'â€”'} Â· {student.admissionNumber || 'â€”'}</p>
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-600">No Ledger Registered</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-slate-100 pt-4">
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Father's Name</span><b className="text-slate-800">{student.fatherName || 'â€”'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Mobile Number</span><b className="text-slate-800">{student.phone || 'â€”'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Academic Session</span><b className="text-slate-800">{academicYear || 'â€”'}</b></div>
+                        <div className="rounded-xl bg-slate-50 p-3"><span className="text-[10px] text-slate-500 block">Address</span><b className="text-slate-800 truncate block">{student.address || 'â€”'}</b></div>
+                      </div>
+                      <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
+                        <b>No financial ledger has been registered for this student in session {academicYear || 'selected'}.</b> Neither a legacy rupee FeeLedger nor a V2 paise identity exists yet. No payment actions are shown, and no ledger is created automatically.
+                      </div>
+                    </section>
+                  )}
+                  {studentLedgerClassification?.ledgerVersion === 'MIXED_OR_INVALID' && (
+                    <section role="alert" className="lg:col-span-12 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-800">
+                      <b>Administrative Data Integrity Warning:</b> Financial ledger classification is mixed or invalid ({studentLedgerClassification.reason || 'CONFLICTING_IDENTITY'}). Legacy and V2 payment controls are both blocked for this student/session until an authorized reconciliation is completed.
+                    </section>
+                  )}
+                  {studentLedgerClassification?.ledgerVersion === 'CLASSIFICATION_UNAVAILABLE' && (
+                    <section role="alert" data-testid="fee-ledger-classification-unavailable" className="lg:col-span-12 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">
+                      <b>Ledger status could not be verified.</b> The classification API request failed{studentLedgerClassification.httpStatus ? ` (HTTP ${studentLedgerClassification.httpStatus})` : ''}. This is not proof of mixed or corrupt financial data. Payment actions remain safely unavailable until the API connection is restored. Diagnostic: {studentLedgerClassification.reason || 'CLASSIFICATION_REQUEST_FAILED'}.
+                    </section>
+                  )}
+                  <V2FeePaymentWorkspace student={student} selectedClassId={selectedClass} selectedSessionId={dashboardSessionId} selectedSessionName={academicYear} onClassificationChange={handleLedgerClassificationChange} onLedgerDataChange={handleV2LedgerDataChange} onOpenRelief={() => setShowV2FeeReliefPanel(true)} />
                   
                   {/* CENTER PANEL (Student Profile & Billing Summary - 5 cols) */}
-                  <div className="lg:col-span-5 space-y-6">
+                  <div className={studentLedgerClassification?.ledgerVersion === 'LEGACY_RUPEES' && studentLedgerSessionId === dashboardSessionId ? 'lg:col-span-5 space-y-6' : 'hidden'}>
                     
                     {/* Student Profile Info Card */}
                     <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6 relative overflow-hidden">
@@ -1509,12 +2154,12 @@ const FeeCollection = () => {
                             ) : (
                               <div className="flex items-center gap-2">
                                 <span className="text-zinc-900 font-bold">
-                                  {formatToINR(student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500)} <span className="text-[10px] text-zinc-400 font-medium">/ Mo</span>
+                                  {formatToINR(Number.isFinite(Number(student.transportFee)) ? Number(student.transportFee) : 0)} <span className="text-[10px] text-zinc-400 font-medium">/ Mo</span>
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setTempTransportFee((student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500).toString());
+                                    setTempTransportFee((Number.isFinite(Number(student.transportFee)) ? Number(student.transportFee) : 0).toString());
                                     setIsEditingTransportFee(true);
                                   }}
                                   className="text-[10px] text-orange-600 hover:text-orange-700 font-bold uppercase underline transition-colors"
@@ -1636,7 +2281,7 @@ const FeeCollection = () => {
                       <div className="flex flex-col gap-2 border-b border-zinc-100 pb-3">
                         <h5 className="text-xs font-bold text-zinc-800 uppercase tracking-wider">Statement Breakdown</h5>
                         <div className="flex flex-wrap gap-1 mt-1">
-                          {["ALL", "DUE", "UPCOMING", "PAID", "WAIVED"].map((filter) => (
+                          {["ALL", "DUE", "UPCOMING", "PAID", "WAIVED", "PARTIAL"].map((filter) => (
                             <button
                               key={filter}
                               type="button"
@@ -1660,7 +2305,7 @@ const FeeCollection = () => {
                             No months match the selected filter.
                           </div>
                         ) : (
-                          filteredTimelineMonths.map((monthInfo, idx) => (
+                          filteredTimelineMonths.map((monthInfo) => (
                             <div key={monthInfo.month} className="relative space-y-1">
                               {/* Dot indicator */}
                               <div className={cn(
@@ -1709,8 +2354,13 @@ const FeeCollection = () => {
                   </div>
 
                   {/* RIGHT PANEL (Payment Form & History Table - 7 cols) */}
-                  <div className="lg:col-span-7 space-y-6">
+                  <div className={studentLedgerClassification?.ledgerVersion === 'LEGACY_RUPEES' && studentLedgerSessionId === dashboardSessionId ? 'lg:col-span-7 space-y-6' : 'hidden'}>
                     
+                    {studentLedgerClassification?.ledgerVersion === 'LEGACY_RUPEES' && (
+                      <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[11px] text-sky-900">
+                        <b>Legacy rupee ledger.</b> This student's current record is handled only by the existing legacy fee workflow. V2 paise payment APIs are not used as a fallback.
+                      </div>
+                    )}
                     {/* Record Fee Payment Form */}
                     <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-8 space-y-6">
                       <div className="border-b border-zinc-100 pb-4">
@@ -1729,22 +2379,28 @@ const FeeCollection = () => {
                               key={m.month}
                               type="button"
                               onClick={() => handleMonthClick(m.month)}
-                              disabled={m.status === "PAID" || m.status === "EXEMPTED"}
+                              disabled={!["DUE", "PARTIAL", "UPCOMING"].includes(m.status)}
                               className={cn(
-                                "relative py-3 px-2 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border text-center flex items-center justify-center cursor-pointer min-h-[44px]",
+                                "relative py-3 px-2 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border text-center flex items-center justify-center min-h-[44px]",
                                 selectedMonths.includes(m.month)
                                   ? "bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-100 scale-95"
                                   : m.status === "PAID"
                                     ? "bg-emerald-50/50 border-emerald-100/50 text-emerald-600/70 cursor-not-allowed opacity-60"
                                     : m.status === "EXEMPTED"
                                       ? "bg-zinc-100 border-zinc-200 text-zinc-400 cursor-not-allowed opacity-50"
-                                      : "bg-zinc-50/50 border-zinc-200 text-zinc-600 hover:border-orange-300 hover:bg-orange-50/30",
+                                      : m.status === "UPCOMING"
+                                        ? "bg-blue-50 border-blue-100 text-blue-600 hover:border-blue-300 hover:bg-blue-100/60 cursor-pointer"
+                                        : m.status === "PARTIAL"
+                                          ? "bg-amber-100 border-amber-300 text-amber-800 hover:border-amber-400 hover:bg-amber-200/70 cursor-pointer"
+                                          : m.status === "DUE"
+                                            ? "bg-amber-50 border-amber-300 text-amber-800 hover:border-amber-400 hover:bg-amber-100 cursor-pointer"
+                                            : "bg-zinc-50/50 border-zinc-200 text-zinc-600 hover:border-amber-300 hover:bg-amber-50/50",
                               )}
                             >
                               <span>{m.month.substring(0, 3)}</span>
                               {m.status === "PAID" && (
                                 <span className="absolute -top-1 -right-1 bg-emerald-600 text-white w-4 h-4 rounded-full flex items-center justify-center border border-white text-[8px]">
-                                  ✓
+                                  <Check aria-hidden="true" size={11} strokeWidth={3.5} />
                                 </span>
                               )}
                             </button>
@@ -1762,9 +2418,37 @@ const FeeCollection = () => {
                             className="w-4 h-4 text-orange-500 border-zinc-300 rounded focus:ring-orange-500 cursor-pointer accent-orange-500"
                           />
                           <label htmlFor="include-transport-checkbox" className="text-xs font-bold text-zinc-700 cursor-pointer select-none">
-                            Include Transport Fee <span className="text-orange-600 font-black">(₹{student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500} / Month)</span>
+                            Include Transport Fee <span className="text-orange-600 font-black">(₹{Number.isFinite(Number(student.transportFee)) ? Number(student.transportFee) : 0} / Month)</span>
                           </label>
                         </div>
+                      )}
+
+                      {selectedMonths.length > 0 && availableLegacyBackDueRows.length > 0 && (
+                        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                          <input
+                            type="checkbox"
+                            id="include-back-due-checkbox"
+                            checked={includeBackDue}
+                            onChange={(event) => setIncludeBackDue(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 accent-orange-500 cursor-pointer"
+                          />
+                          <label htmlFor="include-back-due-checkbox" className="flex-1 cursor-pointer select-none text-xs font-bold text-zinc-700">
+                            Include back due <span className="font-black text-orange-600">{formatToINR(availableLegacyBackDueTotal)}</span>
+                            <span className="mt-1 block text-[10px] font-medium text-zinc-500">Outstanding tuition and transport from earlier months will be collected first.</span>
+                          </label>
+                        </div>
+                      )}
+
+                      {String(user?.role || '').toLowerCase() === 'admin' && (
+                        <button
+                          type="button"
+                          data-testid="legacy-waive-fee-btn"
+                          onClick={openFeeWaiverPanel}
+                          className="w-full flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-bold text-zinc-700 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 transition-colors cursor-pointer"
+                        >
+                          <Tag size={13} />
+                          <span>Waive Fee / Concession</span>
+                        </button>
                       )}
 
                       {student.ledger?.customFees && student.ledger.customFees.filter(cf => cf.status !== 'PAID').length > 0 && (
@@ -1843,12 +2527,40 @@ const FeeCollection = () => {
 
                       </div>
 
+                      {/* Live Payment Allocation Preview */}
+                      {legacyAllocationPreview.rows.length > 0 && (
+                        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-2.5" aria-label="Payment allocation preview">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-zinc-600">Payment allocation preview</span>
+                            <span className="text-[9px] font-semibold text-zinc-400">Previewed in selected order | Server revalidates</span>
+                          </div>
+                          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                            {legacyAllocationPreview.rows.map((row) => (
+                              <div key={row.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/70 bg-white px-3 py-2 text-[10px]">
+                                <span className="font-bold text-zinc-800">{row.period} — {row.head}{row.isBackDue ? ' — Back due' : ''}</span>
+                                <span className="text-zinc-500">Orig {formatToINR(row.original)} | Prev {formatToINR(row.previouslyPaid)}</span>
+                                <span className="font-black text-emerald-700">Alloc {formatToINR(row.allocation)}</span>
+                                <span className="font-bold text-zinc-700">Rem {formatToINR(row.remaining)}</span>
+                                <span className={cn('rounded-full px-2 py-0.5 text-[8px] font-black uppercase', row.finalStatus === 'PAID' ? 'bg-emerald-50 text-emerald-700' : row.finalStatus === 'PARTIAL' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-600')}>
+                                  {row.finalStatus}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 border-t border-zinc-200 pt-2 text-[10px]">
+                            <div><span className="text-zinc-400 block">Expected</span><b className="text-zinc-800">{formatToINR(legacyAllocationPreview.expectedTotal)}</b></div>
+                            <div><span className="text-zinc-400 block">Received</span><b className="text-zinc-800">{formatToINR(legacyAllocationPreview.receivedTotal)}</b></div>
+                            <div><span className="text-zinc-400 block">Remaining due</span><b className={legacyAllocationPreview.remainingTotal > 0 ? 'text-rose-600' : 'text-emerald-700'}>{formatToINR(legacyAllocationPreview.remainingTotal)}</b></div>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Submit CTA */}
                       <div className="pt-4">
                         <Button
                           onClick={() => handlePayment()}
                           loading={loading}
-                          disabled={!amount || amount <= 0 || selectedMonths.length === 0}
+                          disabled={loading || !amount || amount <= 0 || (selectedMonths.length === 0 && selectedCustomFees.length === 0)}
                           className="w-full py-4 bg-orange-500 hover:bg-orange-600 text-white rounded-2xl text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 shadow-md shadow-orange-100 active:scale-98 transition-transform"
                         >
                           Confirm payment entry & Print receipt
@@ -1910,6 +2622,11 @@ const FeeCollection = () => {
                                     >
                                       <Download size={13} />
                                     </button>
+                                    {tx.financialSchemaVersion !== 2 && tx.status === 'Paid' && (
+                                      <button type="button" onClick={() => handleReverseLegacyReceipt(tx)} disabled={!tx.legacyAllocationSnapshot?.length} className="ml-1 p-2 text-rose-600 bg-rose-50 rounded-lg disabled:opacity-40" title={tx.legacyAllocationSnapshot?.length ? 'Reverse payment' : 'Historical receipt has no verified allocation snapshot'}>
+                                        <Trash2 size={13} />
+                                      </button>
+                                    )}
                                   </td>
                                 </tr>
                               ))
@@ -1920,6 +2637,67 @@ const FeeCollection = () => {
                     </div>
 
                   </div>
+
+                  {/* FULL-WIDTH BOTTOM: Fee Activity & Adjustments (Legacy Scope) */}
+                  {studentLedgerClassification?.ledgerVersion === 'LEGACY_RUPEES' && studentLedgerSessionId === dashboardSessionId && (
+                    <section data-testid="legacy-fee-activity-section" className="lg:col-span-12 bg-white rounded-2xl border border-zinc-200 shadow-sm p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
+                        <div>
+                          <h5 className="text-xs font-black text-zinc-800 uppercase tracking-wider">Fee activity & adjustments</h5>
+                          <p className="text-[10px] text-zinc-400 font-medium">Legacy rupee payments and exempted months from authoritative records</p>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {[['PAYMENTS', 'Payments'], ['WAIVED', 'Waived fees'], ['ALL', 'All activity']].map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setLegacyActivityTab(key)}
+                              className={cn(
+                                'rounded-lg border px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider cursor-pointer transition-colors',
+                                legacyActivityTab === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100'
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[680px] text-left text-xs">
+                          <thead className="bg-zinc-50 text-[10px] uppercase text-zinc-500">
+                            <tr>
+                              <th className="p-2.5">Date</th>
+                              <th className="p-2.5">Period</th>
+                              <th className="p-2.5">Activity</th>
+                              <th className="p-2.5">Reference</th>
+                              <th className="p-2.5">Status</th>
+                              <th className="p-2.5">Mode / Source</th>
+                              <th className="p-2.5">Reason</th>
+                              <th className="p-2.5 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-100">
+                            {legacyActivityRows.length === 0 ? (
+                              <tr><td colSpan="8" className="py-6 text-center text-zinc-400 font-semibold">No activity records match the selected tab.</td></tr>
+                            ) : (
+                              legacyActivityRows.map((row) => (
+                                <tr key={row.id} className="hover:bg-zinc-50/50">
+                                  <td className="p-2.5 whitespace-nowrap">{row.date ? new Date(row.date).toLocaleDateString('en-IN') : 'â€”'}</td>
+                                  <td className="p-2.5">{row.period}</td>
+                                  <td className="p-2.5 font-bold">{row.type}</td>
+                                  <td className="p-2.5 font-medium text-zinc-600">{row.reference}</td>
+                                  <td className="p-2.5">{row.status}</td>
+                                  <td className="p-2.5">{row.actor}</td>
+                                  <td className="p-2.5 max-w-[200px] truncate" title={row.reason}>{row.reason}</td>
+                                  <td className="p-2.5 text-right font-black">{formatToINR(row.amount)}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  )}
 
                 </div>
               )
@@ -1934,7 +2712,14 @@ const FeeCollection = () => {
       {/* Success Modal */}
       <Modal
         isOpen={isSuccessModalOpen}
-        onClose={() => setIsSuccessModalOpen(false)}
+        onClose={() => {
+          setIsSuccessModalOpen(false);
+          const retainedStudent = activeStudentRef.current;
+          if (retainedStudent) {
+            setStudent((current) => current || retainedStudent);
+            setCurrentStep("active");
+          }
+        }}
         maxWidth="3xl"
         className="rounded-3xl border border-zinc-100 shadow-xl overflow-hidden"
         footer={
@@ -1960,7 +2745,14 @@ const FeeCollection = () => {
             <Button
               variant="secondary"
               className="w-full sm:w-auto sm:px-6 py-3 sm:py-3.5 rounded-2xl text-[10px] sm:text-xs font-bold text-zinc-400 border border-zinc-150 hover:bg-zinc-50 uppercase tracking-wider cursor-pointer"
-              onClick={() => setIsSuccessModalOpen(false)}
+              onClick={() => {
+                setIsSuccessModalOpen(false);
+                const retainedStudent = activeStudentRef.current;
+                if (retainedStudent) {
+                  setStudent((current) => current || retainedStudent);
+                  setCurrentStep("active");
+                }
+              }}
             >
               Close
             </Button>
@@ -1968,7 +2760,26 @@ const FeeCollection = () => {
         }
       >
         <div className="p-2 md:p-4 bg-zinc-50 rounded-2xl">
-          {transaction && (
+          {whatsappStatus && (
+            <div className="mt-4 rounded-xl border border-emerald-100 bg-white p-3 flex items-start gap-3">
+              <MessageCircle size={18} className="mt-0.5 text-emerald-600 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-zinc-800">WhatsApp Fee Receipt</p>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  {whatsappStatus.status === "queued" || whatsappStatus.status === "processing"
+                    ? "Notification queued. It will be sent automatically when the WhatsApp service is configured and available."
+                    : whatsappStatus.status === "sent"
+                      ? "Fee receipt message accepted by WhatsApp. Delivery confirmation may follow."
+                      : whatsappStatus.status === "delivered" || whatsappStatus.status === "read"
+                        ? `Message ${whatsappStatus.status}.`
+                        : whatsappStatus.status === "not_queued" || whatsappStatus.reason === "parent_consent_not_recorded"
+                          ? "Not sent: parent WhatsApp number and consent have not been recorded."
+                          : whatsappStatus.lastError || whatsappStatus.reason || `Notification status: ${whatsappStatus.status}`}
+                </p>
+              </div>
+              <span className="ml-auto text-[9px] font-bold uppercase text-zinc-500">{whatsappStatus.status || "pending"}</span>
+            </div>
+          )}          {transaction && (
             <ReceiptPreview
               ref={receiptRef}
               transaction={transaction}

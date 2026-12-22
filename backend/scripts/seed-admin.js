@@ -12,7 +12,7 @@ const seedAdmin = async () => {
     await User.deleteOne({ email: 'admin@lfes.com' });
     
     const admin = await User.create({
-      name: 'Sorabyte Administrator',
+      name: 'Little Flower School Administrator',
       email: 'admin@lfes.com',
       password: 'password123',
       role: 'admin',

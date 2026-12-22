@@ -697,13 +697,15 @@ class MarksheetService {
       };
     });
 
-    studentRows.sort((a, b) => {
-      const pctDiff = (b.summary?.percentage || 0) - (a.summary?.percentage || 0);
-      if (pctDiff !== 0) return pctDiff;
-      return rollNumberComparator(a, b);
+    /* Monthly results are kept in roll-number order; rank is intentionally not used. */
+    studentRows.sort((a, b) => { return rollNumberComparator(a, b);
+
+      //
+
+
     });
     studentRows.forEach((row, idx) => {
-      row.rank = idx + 1;
+      // Rank is intentionally omitted from the monthly result report.
     });
     studentRows.sort(rollNumberComparator);
 
@@ -902,7 +904,7 @@ class MarksheetService {
 
     return {
       institute: {
-        schoolName: 'Sorabyte',
+        schoolName: 'Little Flower English School',
         address: 'School Address, Main Road',
         affiliation: 'CBSE / State Board',
         academicSession: exam.session,
@@ -942,8 +944,8 @@ class MarksheetService {
       },
       signatures: {
         classTeacher: classTeacherName,
-        director: instituteSettings?.directorName || 'Sorabyte Solution',
-        principal: instituteSettings?.principalName || 'Sorabyte Solution',
+        director: instituteSettings?.directorName || 'Chandra Mohan Tiwari',
+        principal: instituteSettings?.principalName || 'Chandra Mohan Tiwari',
         dateGenerated: new Date().toISOString(),
       },
     };
@@ -1268,7 +1270,7 @@ class MarksheetService {
     );
 
     const rows = [
-      ['SORABYTE'],
+      ['LITTLE FLOWER ENGLISH SCHOOL (LFES)'],
       [`EXAMINATION: ${exam.name} (${exam.session})`],
       [`CLASS: ${cls.name} (${section || cls.section || 'A'}) • SUBJECT: ${subject.name}`],
       [`MAXIMUM MARKS: ${maxMarks} • PASS MARKS: ${passMarks}`],
@@ -1294,7 +1296,7 @@ class MarksheetService {
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Marks Template');
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
-    const filename = `Sorabyte_${exam.name.replace(/\s+/g, '_')}_${cls.name.replace(/\s+/g, '_')}_${subject.name.replace(/\s+/g, '_')}_MarksTemplate.xlsx`;
+    const filename = `LFES_${exam.name.replace(/\s+/g, '_')}_${cls.name.replace(/\s+/g, '_')}_${subject.name.replace(/\s+/g, '_')}_MarksTemplate.xlsx`;
 
     return { buffer, filename };
   }
@@ -1818,7 +1820,7 @@ class MarksheetService {
 
     // Render header
     doc.rect(30, 30, 535, 780).strokeColor('#0f172a').lineWidth(2).stroke();
-    doc.fillColor('#0f172a').fontSize(16).font('Helvetica-Bold').text('SORABYTE', 30, 45, { align: 'center' });
+    doc.fillColor('#0f172a').fontSize(16).font('Helvetica-Bold').text('LITTLE FLOWER ENGLISH SCHOOL', 30, 45, { align: 'center' });
     doc.fillColor('#475569').fontSize(9).font('Helvetica').text('Official Academic Record — Historical Version Snapshot', 30, 65, { align: 'center' });
     doc.fillColor('#dc2626').fontSize(10).font('Helvetica-Bold').text(`HISTORICAL VERSION v${versionData.version} (${versionData.isCurrent ? 'CURRENT' : 'SUPERSEDED'})`, 30, 80, { align: 'center' });
 

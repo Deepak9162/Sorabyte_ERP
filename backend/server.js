@@ -122,12 +122,7 @@ app.use(cors({
       origin.startsWith('http://127.0.0.1:')
     );
     
-    const isVercel = origin && (
-      origin.endsWith('.vercel.app') || 
-      origin.includes('vercel.app')
-    );
-    
-    if (!origin || isLocal || isVercel || allowedOrigins.includes(origin)) {
+    if (!origin || isLocal || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS not allowed for origin: ${origin}`));
@@ -147,6 +142,16 @@ const limiter = rateLimit({
   legacyHeaders: false,  // Disable the `X-RateLimit-*` headers
 });
 app.use('/api', limiter);
+
+// Meta WhatsApp webhooks need the raw request body for signature verification.
+// Register before express.json() so the original payload bytes remain available.
+const whatsappWebhookController = require('./controllers/whatsappWebhookController');
+app.get('/api/webhooks/whatsapp', whatsappWebhookController.verifyWebhook);
+app.post(
+  '/api/webhooks/whatsapp',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  whatsappWebhookController.receiveWebhook
+);
 
 // ──────────────────────────────────────────────
 // Body Parsers & Logging & Compression
@@ -216,25 +221,6 @@ if (process.env.NODE_ENV === 'development') {
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ──────────────────────────────────────────────
-// URL Rewrite & API Route Normalization Middleware
-// Handles requests sent with or without '/api' prefix seamlessly
-// ──────────────────────────────────────────────
-app.use((req, res, next) => {
-  if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads') && !req.path.startsWith('/api-docs')) {
-    const apiRoutePrefixes = [
-      '/health', '/auth', '/admin', '/timetable', '/attendance', '/fees',
-      '/students', '/teachers', '/announcements', '/admission-requests',
-      '/notifications', '/settings', '/holidays', '/leaves', '/homework', '/exams', '/dashboard'
-    ];
-    const isApiMatch = apiRoutePrefixes.some(prefix => req.path === prefix || req.path.startsWith(prefix + '/'));
-    if (isApiMatch) {
-      req.url = '/api' + req.url;
-    }
-  }
-  next();
-});
-
-// ──────────────────────────────────────────────
 // API Routes
 // ──────────────────────────────────────────────
 app.use('/api/health', healthRoutes);
@@ -247,8 +233,8 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/fees/v2/relief', feeReliefV2Routes);
 app.use('/api/finance/billing-authority', billingAuthorityRoutes);
 app.use('/api/fees/v2', feePaymentV2Routes);
-app.use('/api/finance-setup', financeSetupRoutes);
 app.use('/api/fees', feeRoutes);
+app.use('/api/finance-setup', financeSetupRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/teachers', teacherRoutes);
 app.use('/api/announcements', announcementRoutes);
@@ -314,6 +300,8 @@ app.use(errorHandler);
 const startServer = async () => {
   try {
     await connectDB();
+    // Ensure the outbox's unique payment key exists before workers begin processing.
+    await require('./models/WhatsAppOutbox').createIndexes();
     startCronJobs(); // Initialize background cron jobs
     app.listen(PORT, () => {
       logger.info(`Server running on port ${PORT}`);

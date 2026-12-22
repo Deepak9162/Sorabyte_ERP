@@ -4,7 +4,10 @@ const PaymentAllocation = require('../models/PaymentAllocation');
 const FeeLedgerV2 = require('../models/FeeLedgerV2');
 const FinancialLedgerIdentity = require('../models/FinancialLedgerIdentity');
 const Student = require('../models/Student');
+const Class = require('../models/Class');
+const AcademicSession = require('../models/AcademicSession');
 const PaymentReversal = require('../models/PaymentReversal');
+const { paiseToRupees } = require('../utils/money');
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const safeAdd = (a, b) => {
@@ -14,11 +17,31 @@ const safeAdd = (a, b) => {
 };
 const toInr = (value) => {
   if (!Number.isSafeInteger(value) || value < 0) fail('Invalid paise amount in report', 409);
-  return (value / 100).toFixed(2);
+  return paiseToRupees(value);
 };
 const toSignedInr = (value) => {
   if (!Number.isSafeInteger(value)) fail('Invalid signed paise amount in report', 409);
-  return (value < 0 ? '-' : '') + (Math.abs(value) / 100).toFixed(2);
+  return (value < 0 ? '-' : '') + paiseToRupees(Math.abs(value));
+};
+const indiaDateFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const indiaDayBoundary = (value, endOfDay = false) => {
+  const raw = String(value).trim();
+  let year; let month; let day;
+  const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    year = Number(dateOnly[1]); month = Number(dateOnly[2]); day = Number(dateOnly[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return new Date(NaN);
+  } else {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return date;
+    const parts = Object.fromEntries(indiaDateFormatter.formatToParts(date).map((part) => [part.type, part.value]));
+    year = Number(parts.year); month = Number(parts.month); day = Number(parts.day);
+  }
+  const indiaMidnightUtc = Date.UTC(year, month - 1, day) - (330 * 60 * 1000);
+  return new Date(indiaMidnightUtc + (endOfDay ? 86400000 - 1 : 0));
 };
 const parseFilters = (query = {}, user = {}) => {
   const filter = { instituteKey: user.instituteKey || 'default' };
@@ -26,12 +49,10 @@ const parseFilters = (query = {}, user = {}) => {
     if (!mongoose.isValidObjectId(query.academicSessionId)) fail('Invalid academicSessionId');
     filter.academicSession = new mongoose.Types.ObjectId(query.academicSessionId);
   }
-  const from = query.from ? new Date(query.from) : null;
-  const to = query.to ? new Date(query.to) : null;
+  const from = query.from ? indiaDayBoundary(query.from) : null;
+  const to = query.to ? indiaDayBoundary(query.to, true) : null;
   if ((query.from && Number.isNaN(from.getTime())) || (query.to && Number.isNaN(to.getTime()))) fail('Invalid report date');
   if (from && to && from > to) fail('Report start date must not be after end date');
-  if (from) from.setHours(0, 0, 0, 0);
-  if (to) to.setHours(23, 59, 59, 999);
   if (query.studentId) {
     if (!mongoose.isValidObjectId(query.studentId)) fail('Invalid studentId');
     filter.student = new mongoose.Types.ObjectId(query.studentId);
@@ -42,6 +63,15 @@ const parseFilters = (query = {}, user = {}) => {
 const dateMatch = (from, to, field = 'paymentDate') => {
   if (!from && !to) return {};
   return { [field]: { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } };
+};
+const indiaMonthFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit',
+});
+const indiaMonthKey = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) fail('Invalid report date', 400);
+  const parts = Object.fromEntries(indiaMonthFormatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return parts.year + '-' + parts.month;
 };
 const resolveIdentityScope = async (filter) => {
   const match = { instituteKey: filter.instituteKey, ledgerVersion: 'V2_PAISE', ledgerModel: 'FeeLedgerV2' };
@@ -100,7 +130,7 @@ const getMonthlyCollection = async (query, user) => {
   }).select('amountPaise processedAt').lean() : [];
   const monthMap = new Map();
   const ensure = (date) => {
-    const key = new Date(date).toISOString().slice(0, 7);
+    const key = indiaMonthKey(date);
     if (!monthMap.has(key)) monthMap.set(key, { month: key, grossPaise: 0, reversalPaise: 0, paymentCount: 0 });
     return monthMap.get(key);
   };
@@ -152,6 +182,91 @@ const getOutstanding = async (query, user) => {
   return { totalOutstanding: toInr(total), totalOutstandingPaise: total, studentCount: rows.length, students: rows, byFeeHead: [...byHead].map(([feeHead, amount]) => ({ feeHead, outstanding: toInr(amount) })), dateRangeApplied: false, dateRangeNote: 'Outstanding is the current V2 ledger balance; historical as-of balances are not stored.' };
 };
 
+const summarizeDashboardRows = (identityRows, ledgerRows) => {
+  const ledgerById = new Map(ledgerRows.map((ledger) => [String(ledger._id), ledger]));
+  const studentIds = new Set();
+  const studentsWithBackDue = new Set();
+  let outstandingPaise = 0;
+  for (const identity of identityRows) {
+    const ledger = ledgerById.get(String(identity.ledgerDocumentId));
+    if (!ledger) fail('A V2 dashboard identity references a missing ledger document', 409);
+    const studentId = String(identity.student);
+    if (studentIds.has(studentId)) fail('Duplicate V2 ledger identity found for a student in the selected dashboard scope', 409);
+    studentIds.add(studentId);
+    if (!Number.isSafeInteger(ledger.outstandingPaise) || ledger.outstandingPaise < 0) {
+      fail('Invalid outstanding paise in V2 dashboard ledger', 409);
+    }
+    outstandingPaise = safeAdd(outstandingPaise, ledger.outstandingPaise);
+    if (ledger.outstandingPaise > 0) studentsWithBackDue.add(studentId);
+  }
+  return {
+    studentCount: studentIds.size,
+    withBackDueCount: studentsWithBackDue.size,
+    noBackDueCount: studentIds.size - studentsWithBackDue.size,
+    outstandingPaise,
+  };
+};
+
+const getDashboard = async (query, user) => {
+  const { filter } = parseFilters(query, user);
+  if (!filter.academicSession) fail('academicSessionId is required for the V2 dashboard', 400);
+  if (filter.academicSession) {
+    const session = await AcademicSession.findOne({ _id: filter.academicSession, instituteKey: filter.instituteKey }).select('_id').lean();
+    if (!session) fail('Selected academic session does not exist in this institute', 404);
+  }
+  if (filter.className) {
+    // Class currently has no instituteKey field; class names are globally unique in this ERP.
+    // Institute isolation is enforced by resolveIdentityScope() against FinancialLedgerIdentity.
+    const classDoc = await Class.findOne({ name: filter.className }).select('_id name').lean();
+    if (!classDoc) fail('Selected class scope is invalid', 404);
+  }
+  const identityIds = await resolveIdentityScope(filter);
+  const identityRows = identityIds.length
+    ? await FinancialLedgerIdentity.find({ _id: { $in: identityIds } }).select('student ledgerDocumentId').lean()
+    : [];
+  const ledgerIds = identityRows.map((identity) => identity.ledgerDocumentId);
+  const ledgerRows = ledgerIds.length
+    ? await FeeLedgerV2.find({ _id: { $in: ledgerIds }, instituteKey: filter.instituteKey })
+      .select('_id studentId outstandingPaise').lean()
+    : [];
+  const dashboard = summarizeDashboardRows(identityRows, ledgerRows);
+  const studentRows = identityRows.length
+    ? await Student.find({ _id: { $in: identityRows.map((identity) => identity.student) } })
+      .select('fullName admissionNumber studentId rollNumber className section').lean()
+    : [];
+  const ledgerByStudent = new Map(ledgerRows.map((ledger) => [String(ledger.studentId), ledger]));
+  const studentById = new Map(studentRows.map((student) => [String(student._id), student]));
+  const roster = identityRows.map((identity) => {
+    const student = studentById.get(String(identity.student));
+    const ledger = ledgerByStudent.get(String(identity.student));
+    if (!student || !ledger) fail('V2 dashboard identity has a missing student or ledger reference', 409);
+    if (!Number.isSafeInteger(ledger.outstandingPaise) || ledger.outstandingPaise < 0) fail('Invalid V2 roster outstanding balance', 409);
+    return {
+      studentId: String(student._id), name: student.fullName || '', admissionNumber: student.admissionNumber || '',
+      studentIdLabel: student.studentId || '', rollNumber: student.rollNumber || '', className: student.className || '',
+      section: student.section || '', ledgerVersion: 'V2_PAISE', outstandingPaise: ledger.outstandingPaise,
+      outstandingAmount: toInr(ledger.outstandingPaise), status: ledger.outstandingPaise > 0 ? 'DUE' : 'CLEAR',
+    };
+  }).sort((a, b) => String(a.className).localeCompare(String(b.className)) || String(a.rollNumber).localeCompare(String(b.rollNumber), undefined, { numeric: true }));
+  const collection = await getCollectionSummary(query, user);
+  return {
+    ledgerScope: 'V2_PAISE',
+    instituteKey: filter.instituteKey,
+    academicSessionId: filter.academicSession ? String(filter.academicSession) : null,
+    className: filter.className || null,
+    ...dashboard,
+    students: roster,
+    outstandingAmount: toInr(dashboard.outstandingPaise),
+    grossCollection: collection.grossCollection,
+    reversedAmount: collection.reversedAmount,
+    netCollection: collection.netCollection,
+    successfulPaymentCount: collection.successfulPaymentCount,
+    pendingPaymentCount: collection.pendingPaymentCount,
+    failedPaymentCount: collection.failedPaymentCount,
+    scopeNote: 'Student counts include only registered V2_PAISE ledgers in the selected institute/session/class. Outstanding is the current ledger balance; collection is successful V2 payments less processed V2 reversals.',
+  };
+};
+
 const getAllocations = async (query, user) => {
   const { filter, from, to } = parseFilters(query, user);
   const identityIds = await resolveIdentityScope(filter);
@@ -180,4 +295,4 @@ const getAllocations = async (query, user) => {
   return { allocationCount: rows.length, allocatedAmount: toInr(allocated), reversedAmount: toInr(reversed), netAllocatedAmount: toInr(netAllocated), unallocatedAmount: '0.00', allocations: rows };
 };
 
-module.exports = { parseFilters, getCollectionSummary, getMonthlyCollection, getOutstanding, getAllocations };
+module.exports = { parseFilters, indiaDayBoundary, indiaMonthKey, summarizeDashboardRows, getDashboard, getCollectionSummary, getMonthlyCollection, getOutstanding, getAllocations };

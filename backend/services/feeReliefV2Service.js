@@ -12,6 +12,7 @@ const FeeTransaction = require('../models/FeeTransaction');
 const PaymentAllocation = require('../models/PaymentAllocation');
 const { classifyFeeLedger, hasLegacyFinancialData } = require('./financialLedgerVersion');
 const { transactionCapable } = require('./feePaymentV2Service');
+const { percentageOfPaise } = require('../utils/money');
 
 const fail = (message, statusCode = 400, code = 'VALIDATION_ERROR') => {
   const error = new Error(message);
@@ -227,7 +228,7 @@ const calculateRequestedAmount = (body, outstandingPaise) => {
   else if (type === 'PERCENTAGE' || type === 'PARTIAL') {
     percentage = Number(body.percentage);
     if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) fail('Percentage must be greater than 0 and at most 100');
-    amount = Math.round(outstandingPaise * percentage / 100);
+    amount = percentageOfPaise(outstandingPaise, percentage);
   } else if (type === 'FIXED') {
     amount = safePaise(Number(body.amountPaise), 'amountPaise');
   } else fail('Waiver type must be FULL, PERCENTAGE or FIXED');
@@ -728,23 +729,23 @@ const getReliefReport = async (query = {}, user) => {
   for (const row of appliedWaivers) {
     const amount = row.waivedAmountPaise || 0;
     const className = row.studentId?.className || 'Unknown';
-    byClass[className] = (byClass[className] || 0) + amount;
+    byClass[className] = sumPaise([byClass[className] || 0, amount]);
     studentWise.push({ studentId: row.studentId?._id, studentName: row.studentId?.fullName, className, feeHead: row.feeHead?.name || 'Multiple fee heads', amountPaise: amount, academicSession: row.academicYear });
     const ledger = ledgerMap.get(String(row.ledgerIdentity));
     for (const item of (ledger?.feeItems || [])) {
       const application = (item.waiverApplications || []).find((entry) => String(entry.waiver) === String(row._id));
       if (!application) continue;
       const name = headMap.get(String(item.feeHead)) || 'Unknown fee head';
-      byFeeHead[name] = (byFeeHead[name] || 0) + application.amountPaise;
+      byFeeHead[name] = sumPaise([byFeeHead[name] || 0, application.amountPaise]);
     }
     const sessionKey = String(row.academicSession || row.academicYear);
     if (!bySession[sessionKey]) bySession[sessionKey] = { academicSessionId: row.academicSession, academicSession: row.academicYear, waiverPaise: 0, settlementPaise: 0 };
-    bySession[sessionKey].waiverPaise += amount;
+    bySession[sessionKey].waiverPaise = sumPaise([bySession[sessionKey].waiverPaise, amount]);
   }
   for (const row of appliedSettlements) {
     const sessionKey = String(row.academicSession);
     if (!bySession[sessionKey]) bySession[sessionKey] = { academicSessionId: row.academicSession, academicSession: '', waiverPaise: 0, settlementPaise: 0 };
-    bySession[sessionKey].settlementPaise += row.approvedAmountPaise || row.amountPaise;
+    bySession[sessionKey].settlementPaise = sumPaise([bySession[sessionKey].settlementPaise, row.approvedAmountPaise || row.amountPaise]);
   }
   return {
     invalidLedgerIds,

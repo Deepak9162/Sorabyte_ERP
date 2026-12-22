@@ -682,16 +682,23 @@ class AdminService {
     };
   }
 
-  async getClassSummary(classId) {
+  async getClassSummary(classId, requestedAcademicYear = null) {
     const targetClass = await Class.findById(classId);
     if (!targetClass) throw new Error('Class not found');
+
+    const now = new Date();
+    const defaultStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    const academicYear = /^\d{4}-\d{4}$/.test(String(requestedAcademicYear || '').trim())
+      ? String(requestedAcademicYear).trim()
+      : `${defaultStartYear}-${defaultStartYear + 1}`;
+    const startYear = parseInt(academicYear.split('-')[0], 10);
 
     const students = await Student.find({ class: classId, status: 'Active' });
     const studentIds = students.map(s => s._id);
     const studentCount = students.length;
 
     const FeeLedger = require('../models/FeeLedger');
-    const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear: '2026-2027' });
+    const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear });
     const ledgerMap = new Map();
     ledgers.forEach(l => {
       ledgerMap.set(l.studentId.toString(), l);
@@ -760,7 +767,6 @@ class AdminService {
         const tuitionBase = Math.round(tuitionFee * (1 - (discount / 100)));
         const transportBase = (student.transportMode === 'School Bus' ? (student.transportFee || 0) : 0);
         const admissionDate = student.admissionDate || student.createdAt || new Date();
-        const startYear = 2026;
 
         monthOrder.forEach((mName, mIdx) => {
           const monthMapping = {

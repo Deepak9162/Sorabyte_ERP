@@ -35,6 +35,13 @@ exports.createExam = async (req, res, next) => {
   }
 };
 
+exports.createMonthlyExam = async (req, res, next) => {
+  try {
+    const exam = await examService.createMonthlyExam(req.body, req.user);
+    return successResponse(res, exam, 'Monthly subject test created successfully', 201);
+  } catch (error) { next(error); }
+};
+
 exports.getAllExams = async (req, res, next) => {
   try {
     const exams = await examService.getAllExams(req.query);
@@ -197,7 +204,7 @@ exports.generateDateSheetPdf = async (req, res, next) => {
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="Sorabyte_${scheduleData.name}_DateSheet.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="LFES_${scheduleData.name}_DateSheet.pdf"`);
 
     await admitCardPdfCompiler.compileDateSheetPdf(scheduleData, res);
   } catch (error) {
@@ -212,7 +219,7 @@ exports.generateBulkAdmitCardsPdf = async (req, res, next) => {
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Sorabyte_AdmitCards.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="LFES_AdmitCards.pdf"`);
 
     await admitCardPdfCompiler.compileBulkAdmitCardsPdf(
       { examId: id, classId, section, studentId },

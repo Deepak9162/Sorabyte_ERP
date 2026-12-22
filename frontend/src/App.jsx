@@ -26,6 +26,7 @@ const BillingAuthorityManagement = lazy(() => import("./pages/BillingAuthorityMa
 const V2FinancialReports = lazy(() => import("./pages/V2FinancialReports"));
 const V2PaymentReversal = lazy(() => import("./pages/V2PaymentReversal"));
 const FeeReports = lazy(() => import("./pages/FeeReports"));
+const FeeReportsRegister = lazy(() => import("./pages/FeeReportsRegister"));
 const ClassAttendanceReport = lazy(() => import("./pages/ClassAttendanceReport"));
 const StudentAttendanceDetail = lazy(() => import("./pages/StudentAttendanceDetail"));
 const StudentAttendanceAnalysis = lazy(() => import("./pages/StudentAttendanceAnalysis"));
@@ -321,6 +322,17 @@ function App() {
                 <ProtectedRoute>
                   <Layout>
                     <FeeReports />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/reports/fees-register"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout>
+                    <FeeReportsRegister />
                   </Layout>
                 </ProtectedRoute>
               }

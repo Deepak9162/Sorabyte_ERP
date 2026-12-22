@@ -1,0 +1,73 @@
+/* Screenshot-aligned Fee Collection dashboard skin. Existing ERP layout/sidebar remains owned by Layout. */
+.fee-collection-dashboard {
+  background:
+    radial-gradient(ellipse at 82% -10%, rgba(102, 124, 198, .18), transparent 34rem),
+    linear-gradient(145deg, #eef1fb 0%, #f5f6fc 55%, #eaf0fb 100%) !important;
+}
+.fee-dashboard-content { padding-bottom: 2rem; }
+.fee-dashboard-heading {
+  position: relative;
+  isolation: isolate;
+  margin: 0 -1.5rem;
+  padding: 1.35rem 1.5rem 1.45rem;
+  min-height: 116px;
+  background: linear-gradient(112deg, #17213e 0%, #26365f 54%, #35477d 100%);
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 12px 30px rgba(24, 36, 70, .16);
+}
+.fee-dashboard-heading::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 19rem;
+  height: 19rem;
+  right: 4%;
+  top: -13rem;
+  border-radius: 50%;
+  background: rgba(139, 163, 233, .16);
+  filter: blur(2px);
+}
+.fee-dashboard-heading h1 { letter-spacing: -.035em; }
+.fee-dashboard-heading select { color-scheme: dark; }
+.fee-dashboard-kpis { gap: .7rem !important; margin-top: .15rem; }
+.fee-dashboard-kpis > div {
+  min-height: 92px;
+  padding: 1rem 1.15rem !important;
+  border: 1px solid rgba(255,255,255,.86) !important;
+  border-radius: 15px !important;
+  box-shadow: 0 5px 16px rgba(39, 54, 92, .07) !important;
+  align-items: center;
+}
+.fee-dashboard-kpis > div:nth-child(1) { background: linear-gradient(110deg,#eaf1ff,#fff) !important; }
+.fee-dashboard-kpis > div:nth-child(2) { background: linear-gradient(110deg,#fff5e5,#fff) !important; }
+.fee-dashboard-kpis > div:nth-child(3) { background: linear-gradient(110deg,#e8f8f1,#fff) !important; }
+.fee-dashboard-kpis > div:nth-child(4) { background: linear-gradient(110deg,#f0edff,#fff) !important; }
+.fee-dashboard-kpis > div h3 { color: #1e2c4c !important; font-variant-numeric: tabular-nums; }
+.fee-dashboard-kpis > div p { color: #63718d !important; }
+.fee-dashboard-kpis > div > div:last-child {
+  border: 0 !important;
+  border-radius: 13px !important;
+  box-shadow: 0 5px 12px rgba(42, 57, 98, .12);
+}
+.fee-dashboard-content > div:has(> span:first-child) {
+  color: #65728d;
+}
+.fee-dashboard-content .bg-white.rounded-2xl,
+.fee-dashboard-content .bg-white.rounded-\[20px\] {
+  border-color: #e0e6f2;
+  box-shadow: 0 5px 18px rgba(35, 51, 90, .055);
+}
+.fee-dashboard-content input:focus-visible,
+.fee-dashboard-content select:focus-visible,
+.fee-dashboard-content button:focus-visible {
+  outline: 2px solid #6b91e8;
+  outline-offset: 2px;
+}
+@media (min-width: 1024px) {
+  .fee-dashboard-content { padding-left: 1.5rem; padding-right: 1.5rem; }
+}
+@media (max-width: 760px) {
+  .fee-dashboard-heading { margin: 0 -13px; padding: 1.15rem 13px; min-height: 0; }
+  .fee-dashboard-kpis { gap: .5rem !important; }
+  .fee-dashboard-kpis > div { min-height: 82px; padding: .75rem !important; }
+}

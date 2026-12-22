@@ -6,11 +6,11 @@ const { isAdmin } = require('../middleware/auth');
 test('V2 payment routes expose preview, collect, history, receipt and reversal endpoints', () => {
   const paths = router.stack.filter((layer) => layer.route).map((layer) => layer.route.path);
   for (const path of [
-    '/status', '/ledger/:studentId/:academicSessionId', '/preview', '/collect',
+    '/status', '/ledger-classification/:studentId/:academicSessionId', '/activity/:studentId/:academicSessionId', '/custom-fees/preview', '/custom-fees', '/custom-fees/:studentId/:academicSessionId/:itemKey/cancel', '/ledger/:studentId/:academicSessionId', '/preview', '/collect',
     '/history/:studentId/:academicSessionId', '/payment/:reference',
     '/receipt/:receiptNumber/pdf', '/receipt/:receiptNumber',
     '/reversals', '/reversals/preview', '/reversals/:reversalId/approve', '/reversals/:reversalId/reject',
-    '/reports/collection-summary', '/reports/monthly-collection', '/reports/outstanding', '/reports/allocations',
+    '/reports/dashboard', '/reports/collection-summary', '/reports/monthly-collection', '/reports/outstanding', '/reports/allocations',
   ]) assert.ok(paths.includes(path), 'missing V2 payment route ' + path);
   const guards = router.stack.filter((layer) => !layer.route);
   assert.equal(guards.length, 2, 'V2 routes must register authentication and role authorization middleware');

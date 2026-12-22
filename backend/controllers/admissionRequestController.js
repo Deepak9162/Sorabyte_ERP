@@ -275,6 +275,7 @@ exports.createRequest = async (req, res, next) => {
 
     if (requestData.status === 'Submitted') {
       requestData.submittedAt = new Date();
+      requestData.submittedBy = req.user._id;
     }
 
     const request = await AdmissionRequest.create(requestData);
@@ -322,7 +323,7 @@ exports.updateRequest = async (req, res, next) => {
     Object.keys(req.body).forEach(key => {
       if (key === 'studentInfo' || key === 'parentInfo' || key === 'address' || key === 'emergencyContact' || key === 'medicalInfo' || key === 'transport' || key === 'hostel' || key === 'documents' || key === 'additionalNotes') {
         request[key] = { ...request[key], ...req.body[key] };
-      } else if (key !== 'timeline' && key !== 'activityLogs' && key !== 'teacher' && key !== 'createdBy') {
+      } else if (!['timeline', 'activityLogs', 'teacher', 'createdBy', 'submittedBy', 'submittedAt', 'approvedBy', 'rejectedBy', 'updatedBy'].includes(key)) {
         request[key] = req.body[key];
       }
     });
@@ -334,6 +335,7 @@ exports.updateRequest = async (req, res, next) => {
     if (prevStatus === 'Draft' && newStatus === 'Submitted') {
       request.status = 'Submitted';
       request.submittedAt = new Date();
+      request.submittedBy = req.user._id;
       actionName = 'Submitted';
       actionNotes = 'Draft request submitted for review';
     }
@@ -414,6 +416,8 @@ exports.getRequests = async (req, res, next) => {
     const count = await AdmissionRequest.countDocuments(filter);
     const requests = await AdmissionRequest.find(filter)
       .populate('teacher', 'firstName lastName')
+      .populate('createdBy', 'name role')
+      .populate('submittedBy', 'name role')
       .sort(sortObj)
       .skip(skip)
       .limit(limitNum);
@@ -436,7 +440,8 @@ exports.getRequestDetails = async (req, res, next) => {
   try {
     const request = await AdmissionRequest.findById(req.params.id)
       .populate('teacher', 'firstName lastName phone email subject')
-      .populate('createdBy', 'name email')
+      .populate('createdBy', 'name email role')
+      .populate('submittedBy', 'name role')
       .populate('approvedBy', 'name')
       .populate('rejectedBy', 'name')
       .populate('timeline.performedBy', 'name role')
@@ -502,6 +507,7 @@ exports.submitDraft = async (req, res, next) => {
 
     request.status = 'Submitted';
     request.submittedAt = new Date();
+    request.submittedBy = req.user._id;
     request.timeline.push({
       action: 'Submitted',
       performedBy: req.user._id,

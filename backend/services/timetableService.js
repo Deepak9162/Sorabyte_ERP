@@ -241,7 +241,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
     doc.fillColor('#0f172a')
        .fontSize(20)
        .font('Helvetica-Bold')
-       .text('SORABYTE', 40, 36, { align: 'center' });
+       .text('LITTLE FLOWER ENGLISH SCHOOL', 40, 36, { align: 'center' });
 
     // Subtitle & Contact Info
     doc.fillColor('#64748b')
@@ -252,7 +252,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
     doc.fillColor('#1e293b')
        .fontSize(8.5)
        .font('Helvetica-Bold')
-       .text('Contact: +91 9876543210 (Dir: Sorabyte Solutions pvt. Ltd.)  |  Email: [EMAIL_ADDRESS]', 40, 73, { align: 'center' });
+       .text('Contact: +91 82946 80282 (Dir: Chandramohan Tiwari)  |  Email: lfes@gmail.com', 40, 73, { align: 'center' });
 
     // Divider Line
     doc.moveTo(40, 88).lineTo(555, 88).strokeColor('#e2e8f0').lineWidth(1).stroke();
@@ -376,7 +376,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
 
   // Footer at bottom of document
   doc.fillColor('#94a3b8').fontSize(7.5).font('Helvetica-Oblique').text(
-    'This is an official computer-generated academic document. | Sorabyte',
+    'This is an official computer-generated academic document. | Little Flower English School',
     40, 800, { align: 'center', width: 515 }
   );
 

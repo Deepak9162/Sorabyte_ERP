@@ -21,6 +21,37 @@ test('V2 report filters scope to the authenticated institute and optional sessio
   assert.equal(parsed.filter.className, 'LKG');
 });
 
+test('V2 dashboard counts only registered ledger identities and separates due from clear students', () => {
+  const firstStudent = new mongoose.Types.ObjectId();
+  const secondStudent = new mongoose.Types.ObjectId();
+  const firstLedger = new mongoose.Types.ObjectId();
+  const secondLedger = new mongoose.Types.ObjectId();
+  const summary = reports.summarizeDashboardRows([
+    { student: firstStudent, ledgerDocumentId: firstLedger },
+    { student: secondStudent, ledgerDocumentId: secondLedger },
+  ], [
+    { _id: firstLedger, outstandingPaise: 12550 },
+    { _id: secondLedger, outstandingPaise: 0 },
+  ]);
+  assert.deepEqual(summary, {
+    studentCount: 2, withBackDueCount: 1, noBackDueCount: 1, outstandingPaise: 12550,
+  });
+});
+
+test('V2 dashboard refuses duplicate identities, missing ledgers and unsafe balances', () => {
+  const student = new mongoose.Types.ObjectId();
+  const ledger = new mongoose.Types.ObjectId();
+  assert.throws(() => reports.summarizeDashboardRows([
+    { student, ledgerDocumentId: ledger }, { student, ledgerDocumentId: ledger },
+  ], [{ _id: ledger, outstandingPaise: 0 }]), /Duplicate V2 ledger identity/);
+  assert.throws(() => reports.summarizeDashboardRows([
+    { student, ledgerDocumentId: ledger },
+  ], []), /references a missing ledger/);
+  assert.throws(() => reports.summarizeDashboardRows([
+    { student, ledgerDocumentId: ledger },
+  ], [{ _id: ledger, outstandingPaise: 1.5 }]), /Invalid outstanding paise/);
+});
+
 test('V2 receipt presentation converts integer paise without floating-point calculations', () => {
   assert.equal(rupees(0), 'Rs. 0.00');
   assert.equal(rupees(123456), 'Rs. 1,234.56');

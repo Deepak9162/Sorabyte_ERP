@@ -108,7 +108,7 @@ const ClassGroupedHomeworkCard = ({
   const handleCopyAllWhatsApp = (e) => {
     e?.stopPropagation();
     let msg =
-      `📚 *SORABYTE*\n` +
+      `📚 *LITTLE FLOWER ENGLISH SCHOOL*\n` +
       `🏫 *Class:* ${classLabel}\n` +
       `📅 *Date:* ${formattedHwDate} (Due: ${formattedDueDate})\n\n` +
       `----------------------------------------\n`;

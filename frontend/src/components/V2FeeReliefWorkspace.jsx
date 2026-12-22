@@ -13,14 +13,12 @@ const toPaise = (value) => {
 };
 const errorMessage = (error, fallback) => error.response?.data?.message || fallback;
 
-const V2FeeReliefWorkspace = ({ student }) => {
+const V2FeeReliefWorkspace = ({ student, selectedSessionId = '' }) => {
   const { addToast } = useToast();
   const [sessions, setSessions] = useState([]);
   const [feeHeads, setFeeHeads] = useState([]);
-  const [students, setStudents] = useState([]);
   const [sessionId, setSessionId] = useState('');
   const [studentId, setStudentId] = useState(student?._id || student?.id || '');
-  const [studentSearch, setStudentSearch] = useState('');
   const [ledgerItems, setLedgerItems] = useState([]);
   const [status, setStatus] = useState(null);
   const [disallowSelfApproval, setDisallowSelfApproval] = useState(true);
@@ -50,12 +48,6 @@ const V2FeeReliefWorkspace = ({ student }) => {
   const [settlementReference, setSettlementReference] = useState('');
 
   const availableMonths = useMemo(() => [...new Set(ledgerItems.map((item) => item.billingMonth).filter(Boolean))], [ledgerItems]);
-  const filteredStudents = useMemo(() => {
-    const term = studentSearch.trim().toLowerCase();
-    if (!term) return students.slice(0, 100);
-    return students.filter((row) => [row.fullName, row.admissionNumber, row.rollNumber, row.className].join(' ').toLowerCase().includes(term)).slice(0, 100);
-  }, [students, studentSearch]);
-
   const loadLedger = useCallback(async (nextStudentId = studentId, nextSessionId = sessionId) => {
     if (!nextStudentId || !nextSessionId) { setLedgerItems([]); return; }
     try {
@@ -72,7 +64,7 @@ const V2FeeReliefWorkspace = ({ student }) => {
 
   const loadLists = useCallback(async () => {
     if (!sessionId) return;
-    const params = { academicSessionId: sessionId };
+    const params = { academicSessionId: sessionId, ...(studentId ? { studentId } : {}) };
     const waiverParams = filterStatus === 'ALL' ? params : { ...params, status: filterStatus };
     const results = await Promise.allSettled([
       api.get('/fees/v2/relief/waivers', { params: waiverParams }),
@@ -84,7 +76,7 @@ const V2FeeReliefWorkspace = ({ student }) => {
     if (results[1].status === 'fulfilled') setSettlements(results[1].value.data?.data || []);
     if (results[2].status === 'fulfilled') setAdjustments(results[2].value.data?.data || []);
     if (results[3].status === 'fulfilled') setReport(results[3].value.data?.data || null);
-  }, [sessionId, filterStatus]);
+  }, [sessionId, filterStatus, studentId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,16 +87,13 @@ const V2FeeReliefWorkspace = ({ student }) => {
           api.get('/fees/v2/relief/status'),
           api.get('/finance-setup/sessions'),
           api.get('/finance-setup/fee-heads'),
-          api.get('/students?limit=2000'),
         ]);
         if (cancelled) return;
         setStatus(results[0].data?.data || null);
         const sessionRows = results[1].data?.data || [];
         setSessions(sessionRows);
         setFeeHeads((results[2].data?.data || []).filter((head) => head.isActive !== false));
-        const studentData = results[3].data?.data;
-        setStudents(Array.isArray(studentData?.students) ? studentData.students : (Array.isArray(studentData) ? studentData : []));
-        const active = sessionRows.find((row) => row.isActive || row.status === 'ACTIVE') || sessionRows[0];
+        const active = sessionRows.find((row) => String(row._id) === String(selectedSessionId)) || sessionRows.find((row) => row.isActive || row.status === 'ACTIVE') || sessionRows[0];
         if (active?._id) setSessionId(String(active._id));
       } catch (requestError) {
         if (!cancelled) setError(errorMessage(requestError, 'Unable to load Fee Relief workspace.'));
@@ -114,7 +103,11 @@ const V2FeeReliefWorkspace = ({ student }) => {
     };
     initialize();
     return () => { cancelled = true; };
-  }, []);
+  }, [selectedSessionId]);
+
+  useEffect(() => {
+    if (selectedSessionId && String(sessionId) !== String(selectedSessionId)) setSessionId(String(selectedSessionId));
+  }, [selectedSessionId, sessionId]);
 
   useEffect(() => {
     const current = student?._id || student?.id;
@@ -264,8 +257,6 @@ const V2FeeReliefWorkspace = ({ student }) => {
   ];
 
   if (loading) return <div className="lg:col-span-12 rounded-2xl border bg-white p-6 flex items-center gap-3 text-sm text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading Waiver & Settlement Management...</div>;
-  if (!status?.canWrite) return null;
-
   return (
     <section className="lg:col-span-12 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <header className="p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -280,13 +271,12 @@ const V2FeeReliefWorkspace = ({ student }) => {
       {!status?.canWrite && <div className="mx-5 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 flex gap-2 text-xs text-amber-800"><AlertCircle size={16} className="shrink-0" /><span>{status?.reason || 'MongoDB replica set or sharded-cluster transactions are required. No sequential-write fallback is allowed.'}</span></div>}
       {error && <div role="alert" className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{error}</div>}
       <nav className="px-5 pt-4 flex flex-wrap gap-2 border-b border-slate-100">
-        {tabs.map(([key, label]) => <button key={key} onClick={() => { setTab(key); setError(''); }} className={'inline-flex items-center gap-2 px-3 py-2 rounded-t-lg text-xs font-bold border-b-2 ' + (tab === key ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-transparent text-slate-500 hover:text-slate-800')}>{label}</button>)}
+        {tabs.map(([key, label, Icon]) => <button key={key} onClick={() => { setTab(key); setError(''); }} className={'inline-flex items-center gap-2 px-3 py-2 rounded-t-lg text-xs font-bold border-b-2 ' + (tab === key ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-transparent text-slate-500 hover:text-slate-800')}>{React.createElement(Icon, { size: 14 })}{label}</button>)}
       </nav>
 
       <div className="p-5 space-y-4">
         {(tab === 'request' || tab === 'settlements' || tab === 'history') && <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <label className="text-xs font-bold text-slate-600">Academic session<select value={sessionId} onChange={(event) => setSessionId(event.target.value)} className="mt-1 w-full rounded-lg border p-2.5 text-sm bg-white"><option value="">Select session</option>{sessions.map((row) => <option key={row._id} value={row._id}>{row.sessionName}</option>)}</select></label>
-          <label className="text-xs font-bold text-slate-600">Search student<input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, admission no., roll no. or class" className="mt-1 w-full rounded-lg border p-2.5 text-sm" /><select value={studentId} onChange={(event) => setStudentId(event.target.value)} className="mt-1 w-full rounded-lg border p-2.5 text-sm bg-white"><option value="">Select student</option>{filteredStudents.map((row) => <option key={row._id} value={row._id}>{row.fullName} · {row.admissionNumber || row.rollNumber || ''} · {row.className || ''}</option>)}</select></label>
+          <div className="md:col-span-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"><b>Selected student:</b> {student?.fullName || student?.name || studentId} <span className="mx-2 text-slate-300">|</span><b>Academic session:</b> {sessions.find((row) => String(row._id) === String(sessionId))?.sessionName || sessionId || 'Loading...'}</div>
           <label className="text-xs font-bold text-slate-600">Concession scope<select value={scopeType} onChange={(event) => { setScopeType(event.target.value); setPreview(null); }} className="mt-1 w-full rounded-lg border p-2.5 text-sm bg-white"><option value="FEE_HEAD">Selected fee head</option><option value="FEE_ITEMS">Selected billing items</option><option value="SESSION_WIDE">Session-wide (all fee heads for this student)</option></select></label>
           {scopeType === 'FEE_HEAD' && <label className="text-xs font-bold text-slate-600">Fee head (database driven)<select value={feeHeadId} onChange={(event) => { setFeeHeadId(event.target.value); setPreview(null); }} className="mt-1 w-full rounded-lg border p-2.5 text-sm bg-white"><option value="">Select fee head</option>{feeHeads.map((head) => <option key={head._id} value={head._id}>{head.name} · {head.category}</option>)}</select></label>}
           <label className="text-xs font-bold text-slate-600">Billing month / installment<select value={billingMonth} onChange={(event) => { setBillingMonth(event.target.value); setPreview(null); }} className="mt-1 w-full rounded-lg border p-2.5 text-sm bg-white"><option value="">All eligible periods</option>{availableMonths.map((month) => <option key={month} value={month}>{month}</option>)}</select></label>
@@ -300,7 +290,7 @@ const V2FeeReliefWorkspace = ({ student }) => {
             {waiverType === 'FIXED' && <label className="text-xs font-bold text-slate-600">Concession amount (₹)<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setPreview(null); }} className="mt-1 w-full rounded-lg border p-2.5 text-sm" /></label>}
             <label className="text-xs font-bold text-slate-600 md:col-span-3">Mandatory reason<textarea rows="2" value={reason} onChange={(event) => { setReason(event.target.value); setPreview(null); }} placeholder="Explain why this student requires fee relief..." className="mt-1 w-full rounded-lg border p-2.5 text-sm" /></label>
           </div>
-          <div className="flex flex-wrap gap-2"><button disabled={busy || !status?.canWrite} onClick={previewWaiver} className="px-4 py-2 rounded-lg border text-xs font-bold disabled:opacity-50">Preview balance</button><button disabled={busy || !status?.canWrite} onClick={saveWaiverDraft} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold disabled:opacity-50">Save Draft</button><button disabled={busy || !preview || !status?.canWrite} onClick={submitWaiver} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Submitting...' : 'Submit waiver request'}</button></div>
+          <div className="flex flex-wrap gap-2"><button disabled={busy} onClick={previewWaiver} className="px-4 py-2 rounded-lg border text-xs font-bold disabled:opacity-50">Preview balance</button><button disabled={busy || !status?.canWrite} onClick={saveWaiverDraft} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold disabled:opacity-50">Save Draft</button><button disabled={busy || !preview || !status?.canWrite} onClick={submitWaiver} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Submitting...' : 'Submit waiver request'}</button></div>
           {preview && <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"><div><span className="text-slate-500">Eligible outstanding</span><b className="block text-slate-900 text-base mt-1">{money(preview.eligibleOutstandingPaise)}</b></div><div><span className="text-slate-500">Requested concession</span><b className="block text-emerald-700 text-base mt-1">{money(preview.requestedAmountPaise)}</b></div><div><span className="text-slate-500">Remaining payable</span><b className="block text-slate-900 text-base mt-1">{money(preview.remainingPayablePaise)}</b></div><div><span className="text-slate-500">Selected fee items</span><b className="block text-slate-900 text-base mt-1">{preview.feeItems?.length || 0}</b></div></div>}
         </>}
 
@@ -312,7 +302,7 @@ const V2FeeReliefWorkspace = ({ student }) => {
 
         {tab === 'history' && <>
           <h4 className="text-sm font-black text-slate-800">Student Fee Relief History</h4>
-          <div className="flex gap-2 items-center"><select value={studentId} onChange={(event) => setStudentId(event.target.value)} className="rounded-lg border p-2 text-xs flex-1"><option value="">Select student</option>{students.map((row) => <option key={row._id} value={row._id}>{row.fullName} · {row.admissionNumber || row.rollNumber || ''}</option>)}</select><button disabled={busy} onClick={loadStudentHistory} className="px-3 py-2 rounded-lg border text-xs font-bold">Load history</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-600">Selected student: <b>{student?.fullName || student?.name || studentId}</b></p><button disabled={busy} onClick={loadStudentHistory} className="px-3 py-2 rounded-lg border text-xs font-bold">Load history</button></div>
           <div className="grid md:grid-cols-2 gap-3"><div className="rounded-xl border p-3"><b className="text-xs">Waiver history</b>{requests.filter((row) => String(row.studentId?._id || row.studentId) === String(studentId)).map((row) => <p key={row._id} className="border-t mt-2 pt-2 text-xs">{row.approvalStatus} · {money(row.waivedAmountPaise || row.requestedAmountPaise)} · {row.reason}</p>)}</div><div className="rounded-xl border p-3"><b className="text-xs">Settlement history</b>{settlements.filter((row) => String(row.student?._id || row.student) === String(studentId)).map((row) => <p key={row._id} className="border-t mt-2 pt-2 text-xs">{row.status} · {money(row.approvedAmountPaise || row.amountPaise)} · {row.settlementReference}</p>)}</div></div>
         </>}
 

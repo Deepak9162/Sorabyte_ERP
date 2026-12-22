@@ -27,10 +27,16 @@ const feeTransactionSchema = new mongoose.Schema({
   bankReference: { type: String, trim: true, default: '', immutable: true },
   collector: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, immutable: true },
   receiptSnapshot: { type: mongoose.Schema.Types.Mixed, default: null, immutable: true },
+  // Exact rupee allocations captured at collection time; historical rows without this are not reversible automatically.
+  legacyAllocationSnapshot: { type: [mongoose.Schema.Types.Mixed], default: undefined, immutable: true },
+  legacyReceiptSummary: { type: mongoose.Schema.Types.Mixed, default: null, immutable: true },
+  reversedAt: { type: Date, default: null },
+  reversalReason: { type: String, trim: true, default: '' },
+  reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   type: { type: String, required: [true, 'Fee type is required (e.g., Tuition, Transport, Exam)'], trim: true },
   status: {
     type: String,
-    enum: { values: ['Paid', 'Pending', 'Failed'], message: 'Status must be Paid, Pending, or Failed' },
+    enum: { values: ['Paid', 'Pending', 'Failed', 'Reversed'], message: 'Status must be Paid, Pending, Failed, or Reversed' },
     required: [true, 'Payment status is required'],
     default: 'Pending',
   },

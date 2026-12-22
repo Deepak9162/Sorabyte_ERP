@@ -1,6 +1,6 @@
 /**
  * Fee Service
- * 
+ *
  * Business logic for student fee management and transactions.
  */
 
@@ -70,10 +70,6 @@ class FeeService {
   async ensureFeeLedger(studentId, academicYear, tuitionFee = 0) {
     const FeeLedger = require('../models/FeeLedger');
     let ledger = await FeeLedger.findOne({ studentId, academicYear });
-    if (ledger?.financialSchemaVersion === 2) {
-      // Phase 03 ledgers are paise-based snapshots. Never let the legacy rupee synchronizer rewrite them.
-      return ledger;
-    }
 
     if (ledger) {
       // Synchronize ledger with student's current profile settings (admission date, discount, transport)
@@ -148,21 +144,18 @@ class FeeService {
               m.paidOn = undefined;
               modified = true;
             } else {
-              // Keep genuine collected amounts; update only the outstanding fee base.
-              if (m.status === 'PAID' && Number(m.paidAmount || 0) > 0) {
-                if (m.amount !== m.paidAmount) { m.amount = m.paidAmount; modified = true; }
-              } else if (m.status === 'PARTIAL') {
-                const correctedAmount = Math.max(finalTuitionFee, Number(m.paidAmount || 0));
-                if (m.amount !== correctedAmount) { m.amount = correctedAmount; modified = true; }
-              } else if (m.amount !== finalTuitionFee) {
-                m.amount = finalTuitionFee;
+              const { normalizeLegacyTuitionEntry } = require('../utils/legacyBackDue');
+              const normalized = normalizeLegacyTuitionEntry(m, finalTuitionFee);
+              if (normalized.modified) {
+                m.amount = normalized.amount;
+                m.status = normalized.status;
                 modified = true;
               }
             }
 
             // Sync Transport
             if (hasSchoolBus) {
-              const expectedTransportFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 0;
+              const expectedTransportFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500;
               if (m.transportStatus === 'EXEMPTED') {
                 m.transportStatus = 'UNPAID';
                 m.transportAmount = expectedTransportFee;
@@ -257,7 +250,7 @@ class FeeService {
           }
         }
 
-        let transportAmountVal = hasSchoolBus ? (student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 0) : 0;
+        let transportAmountVal = hasSchoolBus ? (student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500) : 0;
         let transportStatusVal = hasSchoolBus ? 'UNPAID' : 'EXEMPTED';
         if (status === 'EXEMPTED') {
           transportAmountVal = 0;
@@ -330,26 +323,14 @@ class FeeService {
 
     let matches = await Student.find({ $and: [scopeFilter, exactIdentityFilter] })
       .populate('class', 'name tuitionFee section')
-      .limit(20);
+      .limit(2);
     if (matches.length === 0) {
       matches = await Student.find({
         $and: [scopeFilter, { fullName: new RegExp(escapeRegex(normalizedSearch), 'i') }]
-      }).populate('class', 'name tuitionFee section').limit(20);
+      }).populate('class', 'name tuitionFee section').limit(2);
     }
     if (matches.length > 1) {
-      const ambiguityError = new Error('Multiple students match this search in the selected class. Please select the correct student below.');
-      ambiguityError.code = 'AMBIGUOUS_STUDENT_MATCH';
-      ambiguityError.matches = matches.map((match) => ({
-        _id: String(match._id),
-        fullName: match.fullName || '',
-        fatherName: match.fatherName || '',
-        rollNumber: match.rollNumber || '',
-        admissionNumber: match.admissionNumber || '',
-        studentId: match.studentId || '',
-        section: match.section || '',
-        className: match.class?.name || match.className || selectedName,
-      }));
-      throw ambiguityError;
+      throw new Error('Multiple students match this search in the selected class. Please search by admission number or student ID.');
     }
 
     const student = matches[0];
@@ -359,13 +340,10 @@ class FeeService {
 
     // Fetch or initialize the ledger using the original student ID.
     const ledger = await this.ensureFeeLedger(student._id, academicYear, tuitionFee);
-    if (ledger?.financialSchemaVersion === 2 || ledger?.amountUnit === 'PAISE') {
-      throw new Error('This student uses the V2 paise fee ledger. Use the V2 Finance ledger workspace; legacy rupee fee details are not available for this record.');
-    }
     // 3. Aggregate all 'Paid' transactions
-    const transactions = await FeeTransaction.find({ 
-      student: student._id, 
-      status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 }
+    const transactions = await FeeTransaction.find({
+      student: student._id,
+      status: 'Paid'
     }).populate({
       path: 'student',
       populate: { path: 'class', select: 'name' }
@@ -482,9 +460,6 @@ class FeeService {
       },
       ledger: ledger ? {
         academicYear: ledger.academicYear,
-        financialSchemaVersion: ledger.financialSchemaVersion || 1,
-        amountUnit: ledger.amountUnit || 'LEGACY_RUPEES',
-        academicSession: ledger.academicSession || null,
         monthlyBreakdown: monthlyBreakdown,
         customFees: customFeesList
       } : null,
@@ -493,19 +468,20 @@ class FeeService {
   }
 
   /**
-   * Record a legacy fee payment. Multi-document atomicity is pending replica-set deployment support.
+   * Record a new fee payment (Transaction-Safe)
    */
   async processPayment(studentId, paymentData) {
     const mongoose = require('mongoose');
     const FeeLedger = require('../models/FeeLedger');
-    const { amount, type, transactionId, remarks, dueDate, month, academicYear, paymentMode, includeTransport, selectedCustomFeeIds } = paymentData;
+    const { amount, type, transactionId, remarks, dueDate, month, academicYear, paymentMode, includeTransport, includeBackDue, selectedCustomFeeIds } = paymentData;
+    const { getLegacyBackDueRows } = require('../utils/legacyBackDue');
 
     try {
       // Reuse an existing transaction when a client retries the same payment attempt
       // after a timeout or a lost HTTP response. This prevents duplicate collection.
       const normalizedTransactionId = String(transactionId || '').trim();
       if (normalizedTransactionId) {
-        const existingTransaction = await FeeTransaction.findOne({ transactionId: normalizedTransactionId, amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 } });
+        const existingTransaction = await FeeTransaction.findOne({ transactionId: normalizedTransactionId });
         if (existingTransaction) return existingTransaction;
       }
 
@@ -538,26 +514,7 @@ class FeeService {
       // Validate selected months against the current synchronized ledger before creating a receipt.
       const studentForValidation = await Student.findById(studentId).populate('class');
       if (!studentForValidation) throw new Error('Student not found');
-      // Registered billing identities override the implicit legacy compatibility path.
-      const AcademicSession = require('../models/AcademicSession');
-      const FinancialLedgerIdentity = require('../models/FinancialLedgerIdentity');
-      const sessionForBilling = await AcademicSession.findOne({
-        instituteKey: String(studentForValidation.instituteKey || 'default'),
-        $or: [{ sessionName: String(academicYear) }, { sessionName: String(academicYear).replace(/-/g, '/') }]
-      }).lean();
-      if (sessionForBilling) {
-        const registeredAuthorities = await FinancialLedgerIdentity.find({
-          instituteKey: String(studentForValidation.instituteKey || 'default'),
-          student: studentForValidation._id,
-          academicSession: sessionForBilling._id
-        }).lean();
-        require('./billingAuthorityService').assertLegacyAuthorityState(registeredAuthorities);
-      }
       const tuitionFeeForValidation = studentForValidation?.class?.tuitionFee || 0;
-      const existingBillingLedger = await FeeLedger.findOne({ studentId, academicYear }).select('financialSchemaVersion feeItems');
-      if (existingBillingLedger?.financialSchemaVersion === 2 && existingBillingLedger.feeItems?.length) {
-        throw new Error('This student is using the new paise-based fee ledger. Live payment processing is not enabled for Phase 03; do not collect through the legacy receipt screen.');
-      }
       const ledgerForValidation = await this.ensureFeeLedger(studentId, academicYear, tuitionFeeForValidation);
       const monthlyFeeDueDate = await this.getMonthlyFeeDueDate();
       const currentDate = new Date();
@@ -578,47 +535,65 @@ class FeeService {
         }
       }
 
-      // Reject overpayment before creating a transaction or receipt. Never push excess
-      // money into an arbitrary last-selected month.
-      const { rupeesToPaise, addPaise } = require('../utils/money');
-      const asPaise = (value) => rupeesToPaise(String(value == null ? 0 : value));
-      let selectedOutstandingPaise = 0;
-
-      if (Array.isArray(selectedCustomFeeIds)) {
-        for (const customFeeId of selectedCustomFeeIds) {
-          const customEntry = (ledgerForValidation.customFees || []).find((entry) => String(entry._id) === String(customFeeId));
-          if (!customEntry) throw new Error('A selected custom fee was not found in this student ledger');
-          const customDue = Math.max(0, asPaise(customEntry.amount || 0) - asPaise(customEntry.paidAmount || 0));
-          selectedOutstandingPaise = addPaise(selectedOutstandingPaise, customDue);
-        }
+      // Server-authoritative allocation preflight. Back dues are unpaid tuition
+      // and eligible transport components before the earliest selected month.
+      // Back-due transport is part of the explicit "Include back due" choice.
+      // includeTransport controls only transport for the currently selected month(s).
+      // Keep this aligned with the frontend allocation preview, which includes prior
+      // unpaid transport rows whenever back dues are enabled for a bus student.
+      const collectTransport = Boolean(includeTransport) && studentForValidation.transportMode === 'School Bus';
+      const collectBackDueTransport = studentForValidation.transportMode === 'School Bus';
+      const backDueRows = includeBackDue
+        ? getLegacyBackDueRows(ledgerForValidation.monthlyFees, targetMonths, collectBackDueTransport)
+        : [];
+      const backDueTotal = backDueRows.reduce((sum, row) => sum + row.amount, 0);
+      const selectedMonthTotal = targetMonths.reduce((sum, monthName) => {
+        const entry = ledgerForValidation.monthlyFees.find((item) => item.month === monthName);
+        if (!entry || entry.status === 'EXEMPTED') return sum;
+        const tuitionDue = Math.max(0, Number(entry.amount || 0) - Number(entry.paidAmount || 0));
+        const transportDue = collectTransport && entry.transportStatus !== 'EXEMPTED'
+          ? Math.max(0, Number(entry.transportAmount || 0) - Number(entry.transportPaidAmount || 0))
+          : 0;
+        return sum + tuitionDue + transportDue;
+      }, 0);
+      const selectedCustomTotal = (Array.isArray(selectedCustomFeeIds) ? selectedCustomFeeIds : []).reduce((sum, id) => {
+        const item = (ledgerForValidation.customFees || []).find((fee) => String(fee._id) === String(id));
+        return sum + (item && item.status !== 'PAID'
+          ? Math.max(0, Number(item.amount || 0) - Number(item.paidAmount || 0))
+          : 0);
+      }, 0);
+      const availableToCollect = backDueTotal + selectedMonthTotal + selectedCustomTotal;
+      const paymentAmount = Number(amount);
+      if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+        throw new Error('Payment amount must be a valid positive number');
       }
-
-      for (const monthName of targetMonths) {
-        const monthEntry = ledgerForValidation.monthlyFees.find((entry) => entry.month === monthName);
-        if (!monthEntry || monthEntry.status === 'EXEMPTED') continue;
-        if (includeTransport && studentForValidation.transportMode === 'School Bus' && monthEntry.transportStatus !== 'EXEMPTED') {
-          const transportDue = Math.max(0, asPaise(monthEntry.transportAmount || 0) - asPaise(monthEntry.transportPaidAmount || 0));
-          selectedOutstandingPaise = addPaise(selectedOutstandingPaise, transportDue);
-        }
-        const tuitionDue = Math.max(0, asPaise(monthEntry.amount || 0) - asPaise(monthEntry.paidAmount || 0));
-        selectedOutstandingPaise = addPaise(selectedOutstandingPaise, tuitionDue);
+      if (paymentAmount - availableToCollect > 0.005) {
+        throw new Error('Payment exceeds selected fee items by ₹' + (paymentAmount - availableToCollect).toFixed(2) + '. Select additional fee items or correct the amount.');
       }
+      const receiptNumber = await generateReceiptNumber();
 
-      const requestedAmountPaise = asPaise(amount);
-      if (requestedAmountPaise <= 0) throw new Error('Payment amount must be greater than zero');
-      if (requestedAmountPaise > selectedOutstandingPaise) {
-        const excessPaise = requestedAmountPaise - selectedOutstandingPaise;
-        throw new Error(`Payment exceeds selected fee items by ₹${(excessPaise / 100).toFixed(2)}. Select additional fee items or correct the amount.`);
-      }
+      // 2. Create a new transaction record
+      const transaction = await FeeTransaction.create({
+        student: studentId,
+        amount,
+        type,
+        status: 'Paid',
+        paymentDate: new Date(),
+        dueDate: dueDate || new Date(),
+        transactionId,
+        receiptNumber,
+        month: monthDbValue,
+        academicYear,
+        remarks,
+        paymentMode
+      });
 
-      // Receipt creation is deferred until every selected fee item has been allocated.
-      // Transaction record is created after allocation validation.
+      // 3. Update the FeeLedger (ensure it exists with student's class tuition fee)
+      const student = await Student.findById(studentId).populate('class');
+      const tuitionFee = student?.class?.tuitionFee || 0;
+      const ledger = await this.ensureFeeLedger(studentId, academicYear, tuitionFee);
 
-      // Apply the payment to the selected ledger items in memory before persistence.
-      const student = studentForValidation;
-      const ledger = ledgerForValidation;
-
-      let remainingAmount = amount;
+      let remainingAmount = paymentAmount;
       let totalTransportPaid = 0;
       const paidCustomFeesList = [];
 
@@ -655,6 +630,24 @@ class FeeService {
         }
       }
 
+      // Allocate included back dues first, before explicitly selected months.
+      for (const row of backDueRows) {
+        if (remainingAmount <= 0) break;
+        const entry = ledger.monthlyFees.find((item) => item.month === row.month);
+        if (!entry) throw new Error('Back-due month ' + row.month + ' not found in the fee ledger');
+        const field = row.kind === 'TRANSPORT' ? 'transportPaidAmount' : 'paidAmount';
+        const statusField = row.kind === 'TRANSPORT' ? 'transportStatus' : 'status';
+        const originalAmount = row.kind === 'TRANSPORT' ? Number(entry.transportAmount || 0) : Number(entry.amount || 0);
+        const alreadyPaid = Number(entry[field] || 0);
+        const pending = Math.max(0, originalAmount - alreadyPaid);
+        const allocation = Math.min(pending, remainingAmount);
+        if (allocation <= 0) continue;
+        entry[field] = alreadyPaid + allocation;
+        entry[statusField] = entry[field] >= originalAmount ? 'PAID' : 'PARTIAL';
+        if (row.kind === 'TUITION') entry.paidOn = new Date();
+        if (row.kind === 'TRANSPORT') totalTransportPaid += allocation;
+        remainingAmount = Math.max(0, remainingAmount - allocation);
+      }
       for (const mName of targetMonths) {
         const monthEntry = ledger.monthlyFees.find(m => m.month === mName);
         if (!monthEntry) {
@@ -668,7 +661,7 @@ class FeeService {
 
         // A. Pay Transport first for this month if included and student uses School Bus
         if (includeTransport && student.transportMode === 'School Bus' && monthEntry.transportStatus !== 'EXEMPTED') {
-          const tPending = Math.max(0, (monthEntry.transportAmount || 0) - (monthEntry.transportPaidAmount || 0));
+          const tPending = Math.max(0, Number(monthEntry.transportAmount || 0) - Number(monthEntry.transportPaidAmount || 0));
           if (tPending > 0 && remainingAmount > 0) {
             if (remainingAmount >= tPending) {
               monthEntry.transportPaidAmount = (monthEntry.transportPaidAmount || 0) + tPending;
@@ -677,7 +670,7 @@ class FeeService {
               remainingAmount -= tPending;
             } else {
               monthEntry.transportPaidAmount = (monthEntry.transportPaidAmount || 0) + remainingAmount;
-              monthEntry.transportStatus = 'UNPAID';
+              monthEntry.transportStatus = 'PARTIAL';
               totalTransportPaid += remainingAmount;
               remainingAmount = 0;
             }
@@ -701,31 +694,28 @@ class FeeService {
           }
         }
       }
-      // The selected-balance check above should leave no remainder. Never auto-assign excess.
+
+      // Never silently post an unallocated remainder to an arbitrary month.
       if (remainingAmount > 0.005) {
-        throw new Error('Payment could not be allocated exactly. Unallocated amount ₹' + remainingAmount.toFixed(2) + '; no automatic allocation was made.');
+        throw new Error('Unable to allocate the full payment amount. Unallocated balance: ₹' + remainingAmount.toFixed(2));
       }
 
-      // Create a receipt only after the selected fee items absorb the exact payment amount.
-      const receiptNumber = await generateReceiptNumber();
-      const transaction = await FeeTransaction.create({
-        student: studentId,
-        amount,
-        type,
-        status: 'Paid',
-        paymentDate: new Date(),
-        dueDate: dueDate || new Date(),
-        transactionId,
-        receiptNumber,
-        month: monthDbValue,
-        academicYear,
-        remarks,
-        paymentMode,
-        transportAmount: totalTransportPaid,
-        customFees: paidCustomFeesList,
-      });
-      if (paidCustomFeesList.length > 0) ledger.markModified('customFees');
+      // Save transportAmount on the transaction record if any transport fee was settled
+      let needTxSave = false;
+      if (totalTransportPaid > 0) {
+        transaction.transportAmount = totalTransportPaid;
+        needTxSave = true;
+      }
 
+      if (paidCustomFeesList.length > 0) {
+        transaction.customFees = paidCustomFeesList;
+        ledger.markModified('customFees');
+        needTxSave = true;
+      }
+
+      if (needTxSave) {
+        await transaction.save();
+      }
 
       // Mark the array modified so Mongoose saves changes
       ledger.markModified('monthlyFees');
@@ -759,9 +749,6 @@ class FeeService {
       });
 
     if (!transaction) throw new Error('Transaction not found');
-    if (transaction.financialSchemaVersion === 2 || transaction.amountUnit === 'PAISE') {
-      throw new Error('V2 paise receipts are not supported by the legacy rupee PDF renderer. Use the V2 receipt identity endpoint.');
-    }
 
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
@@ -994,8 +981,6 @@ class FeeService {
     const FeeLedger = require('../models/FeeLedger');
 
     // 1. Update Student profile
-    const v2Ledger = await FeeLedger.findOne({ studentId, academicYear, financialSchemaVersion: 2 }).select('feeItems');
-    if (v2Ledger?.feeItems?.length) throw new Error('Transport charges for this paise-based ledger are versioned in Finance Setup; update the session transport assignment instead.');
     const student = await Student.findByIdAndUpdate(studentId, { transportFee: newFee }, { new: true });
     if (!student) throw new Error('Student not found');
 
@@ -1064,7 +1049,7 @@ class FeeService {
     const studentIds = students.map(s => s._id);
     const sessionStart = new Date(`${academicYear.split('-')[0]}-04-01T00:00:00.000Z`);
     const sessionEnd = new Date(`${Number(academicYear.split('-')[0]) + 1}-03-31T23:59:59.999Z`);
-    const officialWaiverRecords = await FeeWaiver.find({ amountUnit: { $ne: 'PAISE' }, academicYear, studentId: { $in: studentIds }, status: 'Active', effectiveFrom: { $lte: sessionEnd }, $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: sessionStart } }] }).lean();
+    const officialWaiverRecords = await FeeWaiver.find({ academicYear, studentId: { $in: studentIds }, status: 'Active', effectiveFrom: { $lte: sessionEnd }, $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: sessionStart } }] }).lean();
     const waiverMap = new Map();
     officialWaiverRecords.forEach((waiver) => {
       const key = waiver.studentId.toString();
@@ -1074,8 +1059,8 @@ class FeeService {
 
     // 2. Fetch Fee Ledgers and Transactions in parallel (Single batch query)
     const [ledgers, transactions] = await Promise.all([
-      FeeLedger.find({ financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear, studentId: { $in: studentIds } }).lean(),
-      FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 } })
+      FeeLedger.find({ academicYear, studentId: { $in: studentIds } }).lean(),
+      FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid' })
         .sort({ paymentDate: -1 })
         .select('student amount month paymentDate paymentMode receiptNumber transactionId type remarks status')
         .lean()
@@ -1445,7 +1430,7 @@ class FeeService {
 
     const monthSummary = Array.from(monthSummaryMap.values());
     const includedStudentIds = studentReportList.map((student) => student.id);
-    const feeWaivers = await FeeWaiver.find({ amountUnit: { $ne: 'PAISE' },
+    const feeWaivers = await FeeWaiver.find({
       academicYear,
       studentId: { $in: includedStudentIds },
     })
@@ -1503,11 +1488,7 @@ class FeeService {
 
     const tuitionFee = student.class?.tuitionFee || 0;
     const ledger = await this.ensureFeeLedger(student._id, academicYear, tuitionFee);
-    if (ledger?.financialSchemaVersion === 2 || ledger?.amountUnit === 'PAISE') {
-      throw new Error('This student uses the V2 paise fee ledger. Use the V2 Finance ledger workspace; legacy rupee fee details are not available for this record.');
-    }
 
-    if (ledger.financialSchemaVersion === 2) throw new Error('Custom fees for the paise-based ledger must be configured through fee heads and structures.');
     if (!ledger.customFees) ledger.customFees = [];
 
     ledger.customFees.push({
@@ -1543,7 +1524,6 @@ class FeeService {
     const ledger = await FeeLedger.findOne({ studentId: student._id, academicYear });
     if (!ledger) throw new Error('Fee ledger not found for this student');
 
-    if (ledger.financialSchemaVersion === 2) throw new Error('Custom fees for the paise-based ledger must be configured through fee heads and structures.');
     if (!ledger.customFees) ledger.customFees = [];
 
     const cfIndex = ledger.customFees.findIndex(cf => cf._id.toString() === customFeeId.toString());

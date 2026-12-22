@@ -4,6 +4,7 @@ import {
   Plus,
   Search,
   Edit2,
+  UserMinus,
   Trash2,
   Eye,
   Filter,
@@ -14,6 +15,7 @@ import {
   FileText,
   FileSpreadsheet,
   Layers,
+  ShieldCheck,
 } from "lucide-react";
 import { jsPDF } from "jspdf";
 import Button from "../../components/ui/Button";
@@ -35,9 +37,13 @@ const StudentList = () => {
   const { addToast } = useToast();
 
   const [students, setStudents] = useState([]);
+  const [showFeeWaiverOnly, setShowFeeWaiverOnly] = useState(false);
+  const currentYearStart = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+  const [feeWaiverAcademicYear, setFeeWaiverAcademicYear] = useState(`${currentYearStart}-${currentYearStart + 1}`);
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen] = useState(false);
   const [isBulkMigrateOpen, setIsBulkMigrateOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState(null);
 
@@ -136,6 +142,7 @@ const StudentList = () => {
         params.transportMode = filterTransport;
       }
 
+      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
       const res = await api.get("/students", { params });
       if (
         !res.data.success ||
@@ -168,7 +175,7 @@ const StudentList = () => {
 
       // Top Headers (Template style)
       csvRows.push([
-        csvEscape("SORABYTE"),
+        csvEscape("LITTLE FLOWER ENGLISH SCHOOL"),
         "",
         "",
         "",
@@ -256,7 +263,7 @@ const StudentList = () => {
       link.setAttribute("href", url);
       link.setAttribute(
         "download",
-        `Sorabyte_${filterClass.replace(/\s+/g, "_")}_Roster_${Date.now()}.csv`,
+        `LFES_${filterClass.replace(/\s+/g, "_")}_Roster_${Date.now()}.csv`,
       );
       document.body.appendChild(link);
       link.click();
@@ -297,6 +304,7 @@ const StudentList = () => {
         params.transportMode = filterTransport;
       }
 
+      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
       const res = await api.get("/students", { params });
       if (
         !res.data.success ||
@@ -348,7 +356,7 @@ const StudentList = () => {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(16);
         doc.setTextColor(43, 27, 23); // #2b1b17
-        doc.text("SORABYTE", 105, 18, { align: "center" });
+        doc.text("LITTLE FLOWER ENGLISH SCHOOL", 105, 18, { align: "center" });
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9);
@@ -562,7 +570,7 @@ const StudentList = () => {
       }
 
       doc.save(
-        `Sorabyte_${filterClass.replace(/\s+/g, "_")}_Roster_${Date.now()}.pdf`,
+        `LFES_${filterClass.replace(/\s+/g, "_")}_Roster_${Date.now()}.pdf`,
       );
       addToast("PDF export completed successfully!", "success");
     } catch (err) {
@@ -585,6 +593,7 @@ const StudentList = () => {
         page: currentPage,
         limit: pageSize,
       };
+      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
 
       if (filterClass !== "all") {
         if (filterClass.includes("-")) {
@@ -608,6 +617,7 @@ const StudentList = () => {
         params.transportMode = filterTransport;
       }
 
+      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
       const res = await api.get("/students", { params });
       if (res.data.success) {
         setStudents(res.data.data.students || []);
@@ -617,8 +627,9 @@ const StudentList = () => {
         }
       }
     } catch (error) {
-      console.error("Fetch students error:", error);
-      addToast("Failed to fetch students from server", "error");
+      console.error("Fetch students error:", error?.response?.data || error);
+      const serverMessage = error?.response?.data?.message || error?.message;
+      addToast(serverMessage ? `Unable to fetch students: ${serverMessage}` : "Unable to fetch students. Please check the server connection and try again.", "error");
     } finally {
       setLoading(false);
     }
@@ -654,6 +665,8 @@ const StudentList = () => {
     filterSection,
     filterStatus,
     filterTransport,
+    showFeeWaiverOnly,
+    feeWaiverAcademicYear,
   ]);
 
   const handleDelete = async () => {
@@ -670,6 +683,26 @@ const StudentList = () => {
       addToast("Failed to deactivate student record", "error");
     } finally {
       setIsDeleteConfirmOpen(false);
+      setIsProcessing(false);
+      setSelectedStudent(null);
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!selectedStudent?._id) return;
+    setIsProcessing(true);
+    try {
+      const res = await api.delete(`/students/${selectedStudent._id}/permanent`);
+      if (res.data.success) {
+        addToast("Student profile permanently deleted; history preserved");
+        setSelectedIds((ids) => ids.filter((id) => id !== selectedStudent._id));
+        fetchStudents();
+      }
+    } catch (error) {
+      console.error("Permanent student deletion error:", error);
+      addToast(error.response?.data?.message || "Failed to permanently delete student", "error");
+    } finally {
+      setIsPermanentDeleteConfirmOpen(false);
       setIsProcessing(false);
       setSelectedStudent(null);
     }
@@ -832,6 +865,19 @@ const StudentList = () => {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+{String(user?.role || "").toLowerCase() === "admin" && (          <button
+            type="button"
+            onClick={() => { setShowFeeWaiverOnly((value) => !value); setCurrentPage(1); setSelectedIds([]); }}
+            className={cn("inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors", showFeeWaiverOnly ? "border-orange-300 bg-orange-50 text-orange-800" : "border-slate-200 bg-white text-slate-600 hover:border-orange-200 hover:text-orange-700")}
+          >
+            <ShieldCheck size={15} />
+            100% Fee Waiver Students
+            {showFeeWaiverOnly && <span className="rounded-full bg-white/80 px-2 py-0.5">{totalStudents}</span>}
+          </button>)}
+          {String(user?.role || "").toLowerCase() === "admin" && showFeeWaiverOnly && <><select value={feeWaiverAcademicYear} onChange={(e) => { setFeeWaiverAcademicYear(e.target.value); setCurrentPage(1); }} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700"><option value={`${currentYearStart - 1}-${currentYearStart}`}>{`${currentYearStart - 1}-${currentYearStart}`}</option><option value={`${currentYearStart}-${currentYearStart + 1}`}>{`${currentYearStart}-${currentYearStart + 1}`}</option><option value={`${currentYearStart + 1}-${currentYearStart + 2}`}>{`${currentYearStart + 1}-${currentYearStart + 2}`}</option></select><span className="text-xs text-slate-500">Admission discount exactly 100% — these students are fully fee-free.</span></>}
+        </div>
+
         {/* Export buttons row - only visible when filterClass !== "all" */}
         {filterClass !== "all" && (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-gray-100/70 animate-in fade-in duration-300">
@@ -887,9 +933,11 @@ const StudentList = () => {
             <EmptyState
               title="No students found"
               description={
-                searchQuery
-                  ? `No records matched your search query "${searchQuery}"`
-                  : "Start enrolling your students to see them in the directory."
+                showFeeWaiverOnly
+                  ? "No students found with an active 100% fee waiver."
+                  : searchQuery
+                    ? `No records matched your search query "${searchQuery}"`
+                    : "Start enrolling your students to see them in the directory."
               }
               actionLabel={searchQuery ? "Clear Search" : "Enroll New Student"}
               onAction={() =>
@@ -983,6 +1031,7 @@ const StudentList = () => {
                                 <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">
                                   Roll No: {student.rollNumber || "N/A"}
                                 </p>
+                                {showFeeWaiverOnly && <span className="inline-flex mt-1 items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[9px] font-extrabold text-orange-700 border border-orange-100"><ShieldCheck size={11} /> 100% Fee Waiver</span>}
                               </div>
                             </div>
                           </td>
@@ -1066,8 +1115,20 @@ const StudentList = () => {
                                     setSelectedStudent(student);
                                     setIsDeleteConfirmOpen(true);
                                   }}
-                                  className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
-                                  title="Delete Record"
+                                  className="p-2 text-gray-400 hover:text-amber-700 hover:bg-amber-50 rounded-xl transition-all"
+                                  title="Deactivate Student (keep history)"
+                                >
+                                  <UserMinus size={16} />
+                                </button>
+                              )}
+                              {user?.role === "admin" && (
+                                <button
+                                  onClick={() => {
+                                    setSelectedStudent(student);
+                                    setIsPermanentDeleteConfirmOpen(true);
+                                  }}
+                                  className="p-2 text-gray-400 hover:text-white hover:bg-rose-600 rounded-xl transition-all"
+                                  title="Permanently Delete Profile (preserve history)"
                                 >
                                   <Trash2 size={16} />
                                 </button>
@@ -1120,6 +1181,7 @@ const StudentList = () => {
                             <h4 className="font-bold text-sm text-gray-900 truncate">
                               {student.fullName}
                             </h4>
+                            {showFeeWaiverOnly && <span className="inline-flex mt-1 items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[9px] font-extrabold text-orange-700 border border-orange-100"><ShieldCheck size={11} /> 100% Fee Waiver</span>}
                             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                               Roll No: {student.rollNumber || "N/A"} • ID: {student.studentId || "PENDING"}
                             </p>
@@ -1248,6 +1310,7 @@ const StudentList = () => {
                           <span className="font-mono text-[10px] font-semibold text-gray-400 bg-gray-50 px-2 py-0.5 rounded border border-gray-100">
                             ID: {student.studentId || "PENDING"}
                           </span>
+                          {showFeeWaiverOnly && <span className="inline-flex mt-1 items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[9px] font-extrabold text-orange-700 border border-orange-100"><ShieldCheck size={11} /> 100% Fee Waiver</span>}
                         </div>
                       </div>
 
@@ -1346,11 +1409,23 @@ const StudentList = () => {
                               setSelectedStudent(student);
                               setIsDeleteConfirmOpen(true);
                             }}
-                            className="p-2 text-gray-400 hover:text-rose-600 bg-gray-50 hover:bg-rose-50 rounded-xl transition-all"
-                            title="Unenroll"
+                            className="p-2 text-gray-400 hover:text-amber-700 bg-gray-50 hover:bg-amber-50 rounded-xl transition-all"
+                            title="Deactivate Student (keep history)"
                           >
-                            <Trash2 size={15} />
+                            <UserMinus size={15} />
                           </button>
+                        )}
+                        {user?.role === "admin" && (
+                          <AppIconButton
+                            size="xs"
+                            variant="ghost"
+                            icon={Trash2}
+                            title="Permanently delete profile; preserve history"
+                            onClick={() => {
+                              setSelectedStudent(student);
+                              setIsPermanentDeleteConfirmOpen(true);
+                            }}
+                          />
                         )}
                       </div>
                     </div>
@@ -1496,8 +1571,16 @@ const StudentList = () => {
         onClose={() => setIsDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
         loading={isProcessing}
-        title="Unenroll Student"
-        message={`Are you sure you want to deactivate ${selectedStudent?.fullName}'s active enrollment records? They will be marked as inactive.`}
+        title="Deactivate Student"
+        message={`Are you sure you want to deactivate ${selectedStudent?.fullName}? The student profile and all history will remain saved. You can activate the student again later.`}
+      />
+      <ConfirmModal
+        isOpen={isPermanentDeleteConfirmOpen}
+        onClose={() => setIsPermanentDeleteConfirmOpen(false)}
+        onConfirm={handlePermanentDelete}
+        loading={isProcessing}
+        title="Permanently Delete Student Profile"
+        message={`This will permanently delete ${selectedStudent?.fullName}'s student profile. Attendance, exam marks, fee ledgers, payment transactions and migration history will be preserved. This action cannot be undone. Continue?`}
       />
     </div>
   );
