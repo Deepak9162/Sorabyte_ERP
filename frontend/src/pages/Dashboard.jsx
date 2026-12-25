@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import TeacherPortalDashboard from "../components/teacher-portal/TeacherDashboard";
 import { useNavigate } from "react-router-dom";
 import {
   Users,
@@ -1659,7 +1660,7 @@ const Dashboard = () => {
 
   const role = String(user?.role || user?.user?.role || "admin").toLowerCase();
 
-  return role === "admin" ? <AdminDashboard /> : <TeacherDashboard />;
+  return role === "admin" ? <AdminDashboard /> : <TeacherPortalDashboard />;
 };
 
 export default Dashboard;

@@ -523,6 +523,16 @@ const Layout = ({ children }) => {
 
   const headerInfo = getRouteHeader(location.pathname, getPageTitle);
 
+  const isTeacher = String(user?.role || "").toLowerCase() === "teacher";
+  const teacherOwnsShell =
+    location.pathname === "/dashboard" ||
+    location.pathname === "/" ||
+    location.pathname.startsWith("/teacher/") ||
+    location.pathname.startsWith("/attendance") ||
+    location.pathname.startsWith("/academic/exams/dashboard") ||
+    location.pathname.startsWith("/admissions/requests");
+  if (isTeacher && teacherOwnsShell) return children;
+
   return (
     <div className="flex h-screen bg-[#FAFAFA] overflow-hidden font-sans scroll-smooth">
       {/* Mobile Sidebar Overlay */}

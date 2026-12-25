@@ -36,13 +36,20 @@ const TeacherTimetableView = lazy(() => import("./pages/TeacherTimetableView"));
 const StaffAttendanceAnalysis = lazy(() => import("./pages/StaffAttendanceAnalysis"));
 const StaffCredentials = lazy(() => import("./pages/StaffCredentials"));
 const StaffAttendanceHistory = lazy(() => import("./pages/admin/StaffAttendanceHistory"));
-const MyAttendance = lazy(() => import("./pages/teacher/MyAttendance"));
 const AdmissionRequestList = lazy(() => import("./pages/admission/AdmissionRequestList"));
 const AdmissionRequestForm = lazy(() => import("./pages/admission/AdmissionRequestForm"));
 const AdmissionRequestDetails = lazy(() => import("./pages/admission/AdmissionRequestDetails"));
 const AdmissionDirectForm = lazy(() => import("./pages/admission/AdmissionDirectForm"));
 const HolidayManagement = lazy(() => import("./pages/admin/HolidayManagement"));
-const TeacherHomework = lazy(() => import("./pages/teacher/TeacherHomework"));
+const TeacherProfile = lazy(() => import("./pages/teacher/TeacherProfile"));
+const TeacherStudentDirectory = lazy(() => import("./pages/teacher/TeacherStudentDirectory"));
+const TeacherNotices = lazy(() => import("./pages/teacher/TeacherNotices"));
+const TeacherClassAttendance = lazy(() => import("./components/teacher-portal/TeacherClassAttendance"));
+const TeacherMyClasses = lazy(() => import("./components/teacher-portal/TeacherMyClasses"));
+const TeacherExamHub = lazy(() => import("./components/teacher-portal/TeacherExamHub"));
+const TeacherAdmissionPortal = lazy(() => import("./components/teacher-portal/TeacherAdmissionPortal"));
+const TeacherPortalMyAttendance = lazy(() => import("./pages/teacher/TeacherPortalMyAttendance"));
+const TeacherPortalHomework = lazy(() => import("./pages/teacher/TeacherPortalHomework"));
 const AdminHomework = lazy(() => import("./pages/admin/AdminHomework"));
 const MarksEntry = lazy(() => import("./pages/MarksEntry"));
 const ExamDashboard = lazy(() => import("./pages/exams/ExamDashboard"));
@@ -80,6 +87,22 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   return children;
 };
 
+const TeacherAwareAttendance = () => {
+  const { user } = useAuth();
+  return String(user?.role || "").toLowerCase() === "teacher" ? <TeacherClassAttendance /> : <Layout><Attendance /></Layout>;
+};
+const TeacherAwareExamDashboard = () => {
+  const { user } = useAuth();
+  return String(user?.role || "").toLowerCase() === "teacher" ? <TeacherExamHub /> : <Layout><ExamDashboard /></Layout>;
+};
+const TeacherAwareAdmissionList = () => {
+  const { user } = useAuth();
+  return String(user?.role || "").toLowerCase() === "teacher" ? <TeacherAdmissionPortal /> : <Layout><AdmissionRequestList /></Layout>;
+};
+const TeacherAwareAdmissionDetails = () => {
+  const { user } = useAuth();
+  return String(user?.role || "").toLowerCase() === "teacher" ? <TeacherAdmissionPortal /> : <Layout><AdmissionRequestDetails /></Layout>;
+};
 function App() {
   return (
     <Router>
@@ -181,11 +204,7 @@ function App() {
             <Route
               path="/admissions/requests"
               element={
-                <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                  <Layout>
-                    <AdmissionRequestList />
-                  </Layout>
-                </ProtectedRoute>
+                <ProtectedRoute allowedRoles={["admin", "teacher"]}><TeacherAwareAdmissionList /></ProtectedRoute>
               }
             />
 
@@ -193,9 +212,7 @@ function App() {
               path="/admissions/requests/new"
               element={
                 <ProtectedRoute allowedRoles={["teacher"]}>
-                  <Layout>
-                    <AdmissionRequestForm />
-                  </Layout>
+                  <TeacherAdmissionPortal />
                 </ProtectedRoute>
               }
             />
@@ -215,9 +232,7 @@ function App() {
               path="/admissions/requests/edit/:id"
               element={
                 <ProtectedRoute allowedRoles={["teacher"]}>
-                  <Layout>
-                    <AdmissionRequestForm />
-                  </Layout>
+                  <TeacherAdmissionPortal />
                 </ProtectedRoute>
               }
             />
@@ -225,11 +240,7 @@ function App() {
             <Route
               path="/admissions/requests/details/:id"
               element={
-                <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                  <Layout>
-                    <AdmissionRequestDetails />
-                  </Layout>
-                </ProtectedRoute>
+                <ProtectedRoute allowedRoles={["admin", "teacher"]}><TeacherAwareAdmissionDetails /></ProtectedRoute>
               }
             />
 
@@ -258,11 +269,7 @@ function App() {
             <Route
               path="/attendance"
               element={
-                <ProtectedRoute>
-                  <Layout>
-                    <Attendance />
-                  </Layout>
-                </ProtectedRoute>
+                <ProtectedRoute><TeacherAwareAttendance /></ProtectedRoute>
               }
             />
 
@@ -406,11 +413,7 @@ function App() {
             <Route
               path="/academic/exams/dashboard"
               element={
-                <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                  <Layout>
-                    <ExamDashboard />
-                  </Layout>
-                </ProtectedRoute>
+                <ProtectedRoute allowedRoles={["admin", "teacher"]}><TeacherAwareExamDashboard /></ProtectedRoute>
               }
             />
 
@@ -513,13 +516,14 @@ function App() {
               }
             />
 
+            <Route path="/teacher/profile" element={<ProtectedRoute allowedRoles={["teacher"]}><TeacherProfile /></ProtectedRoute>} />
+            <Route path="/teacher/students" element={<ProtectedRoute allowedRoles={["teacher"]}><TeacherStudentDirectory /></ProtectedRoute>} />
+            <Route path="/teacher/notices" element={<ProtectedRoute allowedRoles={["teacher"]}><TeacherNotices /></ProtectedRoute>} />
             <Route
               path="/teacher/my-attendance"
               element={
                 <ProtectedRoute allowedRoles={["teacher"]}>
-                  <Layout>
-                    <MyAttendance />
-                  </Layout>
+                  <TeacherPortalMyAttendance />
                 </ProtectedRoute>
               }
             />
@@ -528,9 +532,7 @@ function App() {
               path="/teacher/homework"
               element={
                 <ProtectedRoute allowedRoles={["teacher"]}>
-                  <Layout>
-                    <TeacherHomework />
-                  </Layout>
+                  <TeacherPortalHomework />
                 </ProtectedRoute>
               }
             />
@@ -567,10 +569,8 @@ function App() {
             <Route
               path="/teacher/timetable"
               element={
-                <ProtectedRoute>
-                  <Layout>
-                    <TeacherTimetableView />
-                  </Layout>
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <TeacherMyClasses />
                 </ProtectedRoute>
               }
             />

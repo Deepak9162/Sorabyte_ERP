@@ -1,0 +1,786 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Loader2,
+  X,
+} from "lucide-react";
+import api from "../../services/api";
+import { getHolidays } from "../../services/holidayApi";
+import { useToast } from "../../context/ToastContext";
+import TeacherShell from "../../components/teacher-portal/TeacherShell";
+import {
+  SCHOOL_TIMEZONE,
+  formatSchoolDate,
+  getSchoolDayNumber,
+} from "../../components/teacher-portal/teacherPortalConfig";
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const LEAVE_TYPES = ["Casual Leave", "Sick Leave", "Emergency Leave", "Other"];
+
+const getIndiaDateKey = (date = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: SCHOOL_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+
+const formatPunchTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: SCHOOL_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+};
+
+const formatDisplayDate = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: SCHOOL_TIMEZONE,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+};
+
+const MyAttendance = () => {
+  const navigate = useNavigate();
+  const { addToast } = useToast();
+
+  const [now] = useState(() => new Date());
+  const todayKey = useMemo(() => getIndiaDateKey(now), [now]);
+
+  const [viewMonth, setViewMonth] = useState(() => ({
+    year: now.getFullYear(),
+    month: now.getMonth(),
+  }));
+
+  const [data, setData] = useState(null);
+  const [holidays, setHolidays] = useState([]);
+  const [myLeaves, setMyLeaves] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [markingState, setMarkingState] = useState("idle");
+
+  // Modals
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState(null);
+
+  // Leave form
+  const [leaveForm, setLeaveForm] = useState({
+    leaveType: "Casual Leave",
+    startDate: todayKey,
+    endDate: todayKey,
+    reason: "",
+  });
+  const [formError, setFormError] = useState("");
+  const [submittingLeave, setSubmittingLeave] = useState(false);
+
+  const fetchAll = useCallback(async (targetYear) => {
+    setLoading(true);
+    const [attRes, holRes, leaveRes] = await Promise.allSettled([
+      api.get("/attendance/staff/my-analysis"),
+      getHolidays({ year: targetYear, applicableTo: "Teachers" }),
+      api.get("/leaves/my"),
+    ]);
+
+    if (attRes.status === "fulfilled" && attRes.value?.data?.success) {
+      setData(attRes.value.data.data);
+    }
+    if (holRes.status === "fulfilled" && Array.isArray(holRes.value)) {
+      setHolidays(holRes.value);
+    }
+    if (leaveRes.status === "fulfilled" && leaveRes.value?.data?.success) {
+      setMyLeaves(Array.isArray(leaveRes.value.data.data) ? leaveRes.value.data.data : []);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    fetchAll(viewMonth.year);
+  }, [viewMonth.year, fetchAll]);
+
+  const records = useMemo(
+    () => (Array.isArray(data?.records) ? data.records : []),
+    [data]
+  );
+
+  const todayRecord = useMemo(
+    () => records.find((r) => r?.date && getIndiaDateKey(new Date(r.date)) === todayKey) || null,
+    [records, todayKey]
+  );
+
+  const overallRate = useMemo(() => {
+    const raw =
+      data?.overallAttendance?.percentage ??
+      data?.summary?.percentage ??
+      data?.summary?.attendancePercentage ??
+      data?.attendancePercentage ??
+      null;
+    if (raw === null || raw === undefined || raw === "") return null;
+    const num = Number(raw);
+    return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : null;
+  }, [data]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = viewMonth;
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const approvedLeaves = myLeaves.filter(
+      (l) => String(l.status || "").toLowerCase() === "approved"
+    );
+
+    const recordMap = new Map();
+    records.forEach((rec) => {
+      if (!rec?.date) return;
+      const d = new Date(rec.date);
+      if (Number.isNaN(d.getTime())) return;
+      recordMap.set(getIndiaDateKey(d), rec);
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i += 1) {
+      cells.push({ empty: true, key: `empty-${i}` });
+    }
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const dateObj = new Date(year, month, day);
+      const dateKey = getIndiaDateKey(dateObj);
+      const isSunday = dateObj.getDay() === 0;
+      const rec = recordMap.get(dateKey) || null;
+      const holiday = holidays.find((h) => {
+        const start = new Date(h.startDate);
+        const end = new Date(h.endDate);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        return dateObj >= start && dateObj <= end;
+      });
+      const leave = approvedLeaves.find((l) => {
+        const start = new Date(l.startDate);
+        const end = new Date(l.endDate);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        return dateObj >= start && dateObj <= end;
+      });
+
+      let status = rec?.status || "";
+      let detail = "";
+      if (status) {
+        const ts = rec?.markedAt || rec?.checkInTime || rec?.createdAt;
+        detail = ts ? formatPunchTime(ts) : "";
+      } else if (leave) {
+        status = "Leave";
+        detail = leave.leaveType || "Approved Leave";
+      } else if (holiday || isSunday) {
+        status = "Holiday";
+        detail = holiday?.title || holiday?.name || "Sunday";
+      }
+
+      cells.push({
+        empty: false,
+        key: dateKey,
+        day,
+        dateObj,
+        status,
+        detail,
+        rec,
+        leave,
+        holiday,
+        isToday: dateKey === todayKey,
+        isFuture: dateKey > todayKey,
+      });
+    }
+    return cells;
+  }, [viewMonth, records, holidays, myLeaves, todayKey]);
+
+  const monthCounts = useMemo(() => {
+    const counts = { Present: 0, Absent: 0, Leave: 0, Late: 0, Holiday: 0 };
+    calendarCells.forEach((cell) => {
+      if (cell.empty) return;
+      if (cell.status === "Present") counts.Present += 1;
+      else if (cell.status === "Absent") counts.Absent += 1;
+      else if (cell.status === "Leave") counts.Leave += 1;
+      else if (cell.status === "Late") counts.Late += 1;
+      else if (cell.status === "Holiday") counts.Holiday += 1;
+    });
+    return counts;
+  }, [calendarCells]);
+
+  const changeMonth = (delta) => {
+    setViewMonth((prev) => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
+  };
+
+  const monthTitle = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(viewMonth.year, viewMonth.month, 1));
+
+  const handleMarkPresent = () => {
+    if (todayRecord || markingState !== "idle") return;
+    if (!navigator.geolocation) {
+      addToast("Geolocation is not supported by your browser.", "error");
+      return;
+    }
+    setMarkingState("locating");
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          setMarkingState("marking");
+          const res = await api.post("/attendance/staff/self-mark", {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          });
+          if (res.data?.success) {
+            addToast(res.data.message || "Attendance marked successfully.", "success");
+            await fetchAll(viewMonth.year);
+          }
+        } catch (err) {
+          addToast(err.response?.data?.message || "Failed to mark attendance.", "error");
+        } finally {
+          setMarkingState("idle");
+        }
+      },
+      () => {
+        setMarkingState("idle");
+        addToast("Location access denied or unavailable. Please enable GPS.", "error");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
+  const handleSubmitLeave = async (e) => {
+    e.preventDefault();
+    setFormError("");
+    if (!leaveForm.startDate || !leaveForm.endDate) {
+      setFormError("Please select both start and end dates.");
+      return;
+    }
+    if (leaveForm.startDate > leaveForm.endDate) {
+      setFormError("Start date cannot be after end date.");
+      return;
+    }
+    if (!leaveForm.reason.trim()) {
+      setFormError("Please enter a reason for your leave request.");
+      return;
+    }
+
+    setSubmittingLeave(true);
+    try {
+      const res = await api.post("/leaves", {
+        leaveType: leaveForm.leaveType,
+        startDate: leaveForm.startDate,
+        endDate: leaveForm.endDate,
+        reason: leaveForm.reason.trim(),
+      });
+      if (res.data?.success) {
+        addToast("Leave request submitted successfully!", "success");
+        window.dispatchEvent(new Event("notification-updated"));
+        setApplyOpen(false);
+        setLeaveForm({
+          leaveType: "Casual Leave",
+          startDate: todayKey,
+          endDate: todayKey,
+          reason: "",
+        });
+        await fetchAll(viewMonth.year);
+      }
+    } catch (err) {
+      setFormError(err.response?.data?.message || "Failed to submit leave request.");
+    } finally {
+      setSubmittingLeave(false);
+    }
+  };
+
+  const handleCancelLeave = async (leaveId) => {
+    if (!window.confirm("Cancel this pending leave request?")) return;
+    try {
+      const res = await api.put(`/leaves/${leaveId}/cancel`, {
+        reason: "Cancelled by teacher",
+      });
+      if (res.data?.success) {
+        addToast("Leave request cancelled.", "info");
+        await fetchAll(viewMonth.year);
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to cancel leave.", "error");
+    }
+  };
+
+  const heroContent = (
+    <>
+      <div className="tp-profile-top">
+        <button
+          type="button"
+          className="tp-frost"
+          onClick={() => navigate("/dashboard")}
+        >
+          <ArrowLeft size={17} aria-hidden="true" />
+          <span>My Attendance &amp; Leaves</span>
+        </button>
+      </div>
+
+      <div className="tp-att-hero">
+        <div className="tp-calendar" aria-hidden="true">
+          {getSchoolDayNumber(now)}
+          <span className="tp-calendar-check">
+            <Check size={16} strokeWidth={3} />
+          </span>
+        </div>
+
+        <div className="tp-att-hero-info">
+          <p className="tp-att-hero-date">{formatSchoolDate(now)}</p>
+          <h1 className="tp-att-hero-status">
+            {loading
+              ? "Checking attendance..."
+              : todayRecord
+                ? `You're ${todayRecord.status || "Present"}`
+                : "Attendance not marked"}
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          className="tp-mark-btn"
+          style={{
+            background: todayRecord
+              ? "linear-gradient(#189d80, #08775d)"
+              : undefined,
+            boxShadow: todayRecord
+              ? "0 4px #07634e, 0 7px 14px #13856e33"
+              : undefined,
+          }}
+          disabled={Boolean(todayRecord) || loading || markingState !== "idle"}
+          onClick={handleMarkPresent}
+        >
+          {markingState !== "idle" ? (
+            <>
+              <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+              <span>{markingState === "locating" ? "Locating..." : "Marking..."}</span>
+            </>
+          ) : todayRecord ? (
+            <>
+              <CheckCircle2 size={19} aria-hidden="true" />
+              <span>{todayRecord.status || "Present"}</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={19} aria-hidden="true" />
+              <span>Mark Present</span>
+            </>
+          )}
+        </button>
+
+        <div className="tp-att-ring-wrap">
+          <div
+            className="tp-att-ring"
+            style={{ "--pct": overallRate !== null ? overallRate : 0 }}
+          >
+            <div className="tp-att-ring-inner">
+              {overallRate !== null ? `${overallRate.toFixed(1)}%` : "—"}
+            </div>
+          </div>
+          <span className="tp-att-ring-label">Overall Rate</span>
+        </div>
+      </div>
+
+      <div className="tp-att-hero-actions">
+        <button
+          type="button"
+          className="tp-att-pill-btn tp-att-pill-btn--dark"
+          onClick={() => setRequestsOpen(true)}
+        >
+          <FolderOpen size={18} aria-hidden="true" />
+          <span>My Leave Requests ({myLeaves.length})</span>
+        </button>
+        <button
+          type="button"
+          className="tp-att-pill-btn tp-att-pill-btn--light"
+          onClick={() => {
+            setFormError("");
+            setApplyOpen(true);
+          }}
+        >
+          <CalendarPlus size={18} aria-hidden="true" />
+          <span>Apply For Leave</span>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <TeacherShell heroContent={heroContent}>
+      {/* Month Navigator & 5 Status Counters */}
+      <section className="tp-att-month-bar" aria-label="Monthly attendance summary">
+        <div className="tp-att-month-nav">
+          <button
+            type="button"
+            className="tp-att-arrow"
+            aria-label="Previous month"
+            onClick={() => changeMonth(-1)}
+          >
+            <ChevronLeft size={19} aria-hidden="true" />
+          </button>
+          <h2>{monthTitle}</h2>
+          <button
+            type="button"
+            className="tp-att-arrow"
+            aria-label="Next month"
+            onClick={() => changeMonth(1)}
+          >
+            <ChevronRight size={19} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="tp-att-counters">
+          <div className="tp-att-counter is-present">
+            <strong>{monthCounts.Present}</strong>
+            <span>Present</span>
+          </div>
+          <div className="tp-att-counter is-absent">
+            <strong>{monthCounts.Absent}</strong>
+            <span>Absent</span>
+          </div>
+          <div className="tp-att-counter is-leave">
+            <strong>{monthCounts.Leave}</strong>
+            <span>Leave</span>
+          </div>
+          <div className="tp-att-counter is-late">
+            <strong>{monthCounts.Late}</strong>
+            <span>Late</span>
+          </div>
+          <div className="tp-att-counter is-holiday">
+            <strong>{monthCounts.Holiday}</strong>
+            <span>Holiday</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Sunday-first Calendar Grid */}
+      <section className="tp-cal-panel" aria-label={`${monthTitle} attendance calendar`}>
+        <div className="tp-cal-weekdays">
+          {WEEKDAYS.map((day) => (
+            <div key={day}>{day}</div>
+          ))}
+        </div>
+
+        <div className="tp-cal-grid">
+          {calendarCells.map((cell) => {
+            if (cell.empty) {
+              return <div key={cell.key} className="tp-cal-cell is-empty" />;
+            }
+            const statusClass = cell.status
+              ? `is-${String(cell.status).toLowerCase()}`
+              : "";
+            return (
+              <button
+                key={cell.key}
+                type="button"
+                className={`tp-cal-cell ${statusClass} ${cell.isToday ? "is-today" : ""}`}
+                onClick={() => setSelectedDay(cell)}
+              >
+                <strong>{cell.day}</strong>
+                {cell.status && <span>{cell.status}</span>}
+                {cell.detail && cell.status !== "Holiday" && (
+                  <small>{cell.detail}</small>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="tp-cal-legend" aria-hidden="true">
+          <span><i style={{ background: "#10ac84" }} /> Present</span>
+          <span><i style={{ background: "#e5484d" }} /> Absent</span>
+          <span><i style={{ background: "#eab308" }} /> Leave</span>
+          <span><i style={{ background: "#f97316" }} /> Late</span>
+          <span><i style={{ background: "#395ed8" }} /> Holiday</span>
+        </div>
+      </section>
+
+      {/* Day Details Modal (ID 12) */}
+      {selectedDay && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedDay(null);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-day-title"
+          >
+            <div className="tp-dialog-head">
+              <h2 id="tp-day-title" className="tp-dialog-title">
+                Attendance Details
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close day details"
+                onClick={() => setSelectedDay(null)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <span
+              className={`tp-leave-pill ${
+                selectedDay.status === "Present"
+                  ? "is-approved"
+                  : selectedDay.status === "Absent"
+                    ? "is-rejected"
+                    : selectedDay.status === "Leave"
+                      ? "is-pending"
+                      : "is-cancelled"
+              }`}
+            >
+              {selectedDay.status || (selectedDay.isFuture ? "Upcoming" : "No record")}
+            </span>
+            <p className="tp-notif-copy" style={{ marginTop: 10 }}>
+              <strong>{formatSchoolDate(selectedDay.dateObj)}</strong>
+            </p>
+            <p className="tp-notif-copy" style={{ marginBottom: 0 }}>
+              {selectedDay.leave
+                ? `Approved · ${selectedDay.leave.leaveType} · ${selectedDay.leave.reason || "No remarks"}`
+                : selectedDay.holiday
+                  ? selectedDay.holiday.title || selectedDay.holiday.name || "School holiday"
+                  : selectedDay.detail
+                    ? `Recorded at ${selectedDay.detail}`
+                    : selectedDay.isFuture
+                      ? "Future date — no attendance recorded yet."
+                      : "No attendance record found for this day."}
+            </p>
+          </section>
+        </div>
+      )}
+
+      {/* My Leave Requests Modal (ID 13) */}
+      {requestsOpen && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRequestsOpen(false);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-leaves-title"
+          >
+            <div className="tp-dialog-head">
+              <h2 id="tp-leaves-title" className="tp-dialog-title">
+                My Leave Requests
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close leave requests"
+                onClick={() => setRequestsOpen(false)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            {myLeaves.length === 0 ? (
+              <p className="tp-notif-copy">No leave requests submitted yet.</p>
+            ) : (
+              <div className="tp-leave-list">
+                {myLeaves.map((lv) => {
+                  const statusLower = String(lv.status || "Pending").toLowerCase();
+                  return (
+                    <article key={lv._id} className="tp-leave-card">
+                      <div className="tp-leave-card-head">
+                        <strong>{lv.leaveType || "Leave"}</strong>
+                        <span className={`tp-leave-pill is-${statusLower}`}>
+                          {lv.status || "Pending"}
+                        </span>
+                      </div>
+                      <p>
+                        {formatDisplayDate(lv.startDate)}
+                        {lv.endDate && lv.endDate !== lv.startDate
+                          ? ` – ${formatDisplayDate(lv.endDate)}`
+                          : ""}
+                      </p>
+                      <p>{lv.reason}</p>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginTop: 6,
+                        }}
+                      >
+                        <small style={{ color: "#76809f" }}>
+                          Submitted {formatDisplayDate(lv.createdAt)}
+                        </small>
+                        {statusLower === "pending" && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelLeave(lv._id)}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 800,
+                              color: "#c43642",
+                              background: "none",
+                              border: 0,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Apply For Leave Modal (ID 14) */}
+      {applyOpen && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setApplyOpen(false);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-apply-title"
+          >
+            <div className="tp-dialog-head">
+              <h2 id="tp-apply-title" className="tp-dialog-title">
+                Apply For Leave
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close apply for leave"
+                onClick={() => setApplyOpen(false)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitLeave}>
+              <div className="tp-field">
+                <label htmlFor="tp-leave-type">Leave Type</label>
+                <select
+                  id="tp-leave-type"
+                  value={leaveForm.leaveType}
+                  onChange={(e) =>
+                    setLeaveForm((prev) => ({ ...prev, leaveType: e.target.value }))
+                  }
+                >
+                  {LEAVE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="tp-field-row">
+                <div className="tp-field">
+                  <label htmlFor="tp-leave-start">From Date</label>
+                  <input
+                    id="tp-leave-start"
+                    type="date"
+                    value={leaveForm.startDate}
+                    onChange={(e) =>
+                      setLeaveForm((prev) => ({ ...prev, startDate: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+                <div className="tp-field">
+                  <label htmlFor="tp-leave-end">To Date</label>
+                  <input
+                    id="tp-leave-end"
+                    type="date"
+                    value={leaveForm.endDate}
+                    min={leaveForm.startDate}
+                    onChange={(e) =>
+                      setLeaveForm((prev) => ({ ...prev, endDate: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="tp-field">
+                <label htmlFor="tp-leave-reason">Reason for Leave</label>
+                <textarea
+                  id="tp-leave-reason"
+                  rows={3}
+                  placeholder="Enter your reason"
+                  value={leaveForm.reason}
+                  onChange={(e) =>
+                    setLeaveForm((prev) => ({ ...prev, reason: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+
+              {formError && (
+                <p role="alert" style={{ color: "#b4232c", fontSize: 13, fontWeight: 700, margin: "0 0 10px" }}>
+                  {formError}
+                </p>
+              )}
+
+              <p style={{ fontSize: 12, color: "#616985", margin: "0 0 14px" }}>
+                Submitted requests require Administrator approval.
+              </p>
+
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="tp-btn-soft"
+                  onClick={() => setApplyOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="tp-btn-primary"
+                  disabled={submittingLeave}
+                >
+                  {submittingLeave ? "Submitting..." : "Submit Leave Request"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </TeacherShell>
+  );
+};
+
+export default MyAttendance;
