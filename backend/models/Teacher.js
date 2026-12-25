@@ -54,6 +54,16 @@ const teacherSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    photo: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    photoPublicId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     isActive: {
       type: Boolean,
       default: true,

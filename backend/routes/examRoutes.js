@@ -78,6 +78,7 @@ router.post('/co-scholastic/bulk', verifyExamTeacherAccess('body', null), marksh
 // ──────────────────────────────────────────────
 // Base Exam CRUD Routes (STATIC / FIRST)
 // ──────────────────────────────────────────────
+router.post('/monthly', examController.createMonthlyExam);
 router.post('/', isAdmin, examController.createExam);
 router.get('/', examController.getAllExams);
 

@@ -107,7 +107,7 @@ const TeacherProfile = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [updateUser, user?.name, user?.photo]);
 
   // Revoke temporary preview URL on change or unmount
   useEffect(() => {

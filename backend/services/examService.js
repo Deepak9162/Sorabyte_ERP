@@ -115,6 +115,65 @@ class ExamService {
   }
 
   /**
+   * Create a subject-specific monthly test for a teacher's assigned class/subject only.
+   */
+  async createMonthlyExam(examData, user) {
+    const { name, session, classId, subjectId, maxMarks = 100, passMarks = 33, applicability = 'COMPULSORY', applicableStudents = [] } = examData;
+    if (!name || !session || !classId || !subjectId) {
+      const error = new Error('Test name, session, class, and subject are required');
+      error.statusCode = 400;
+      throw error;
+    }
+    const teacher = await Teacher.findOne({ user: user._id, isActive: true });
+    if (!teacher) {
+      const error = new Error('Active teacher profile not found');
+      error.statusCode = 403;
+      throw error;
+    }
+    const mapping = await ClassSubject.findOne({ class: classId, subject: subjectId, teacher: teacher._id });
+    if (!mapping) {
+      const error = new Error('You can create a monthly test only for your assigned subject and class');
+      error.statusCode = 403;
+      throw error;
+    }
+    const classDoc = await Class.findById(classId).select('_id name section');
+    if (!classDoc) {
+      const error = new Error('Class not found');
+      error.statusCode = 404;
+      throw error;
+    }
+    const max = Number(maxMarks);
+    const pass = Number(passMarks);
+    if (!Number.isFinite(max) || max <= 0 || !Number.isFinite(pass) || pass < 0 || pass > max) {
+      const error = new Error('Please enter valid maximum and passing marks');
+      error.statusCode = 400;
+      throw error;
+    }
+    const subjectMode = applicability === 'OPTIONAL' ? 'OPTIONAL' : 'COMPULSORY';
+    const assignedStudents = subjectMode === 'OPTIONAL'
+      ? [...new Set((Array.isArray(applicableStudents) ? applicableStudents : []).map(String))]
+      : [];
+    if (subjectMode === 'OPTIONAL') {
+      const validStudents = await Student.find({ _id: { $in: assignedStudents }, class: classId, status: 'Active' }).select('_id').lean();
+      if (validStudents.length !== assignedStudents.length || assignedStudents.length === 0) {
+        const error = new Error('Select at least one active student who takes this optional subject');
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+    const exam = await Exam.create({
+      name: String(name).trim(),
+      examType: 'MONTHLY',
+      session: String(session).trim(),
+      class: classId,
+      section: classDoc.section || '',
+      subjectsConfig: [{ subject: subjectId, maxMarks: max, passMarks: pass, applicability: subjectMode, applicableStudents: assignedStudents }],
+      createdBy: user._id,
+      updatedBy: user._id,
+    });
+    return Exam.findById(exam._id).populate('class', 'name section').populate('subjectsConfig.subject', 'name type');
+  }
+  /**
    * Get all exams with optional filters
    */
   async getAllExams(filters = {}) {

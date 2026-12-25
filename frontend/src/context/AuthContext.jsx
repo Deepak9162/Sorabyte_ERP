@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+/* eslint-disable react-refresh/only-export-components */
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { cancelAllPendingRequests } from "../services/api";
 
@@ -86,6 +87,14 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const updateUser = useCallback((updates) => {
+    setUser((current) => {
+      if (!current) return current;
+      const nextUser = { ...current, ...updates };
+      localStorage.setItem("user", JSON.stringify(nextUser));
+      return nextUser;
+    });
+  }, []);
   const logout = (isInactive = false) => {
     // 1. Immediately abort all pending in-flight API requests
     cancelAllPendingRequests();
@@ -159,7 +168,7 @@ export const AuthProvider = ({ children }) => {
   }, [user]);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

@@ -313,6 +313,83 @@ const getMyClass = async (req, res, next) => {
   }
 };
 
+/**
+ * Get the authenticated teacher's own profile and assigned class information.
+ * @route GET /api/teachers/me
+ */
+const getMyProfile = async (req, res, next) => {
+  try {
+    const teacher = await Teacher.findOne({ user: req.user._id }).lean();
+    if (!teacher) return errorResponse(res, 'Teacher profile not found', 404);
+
+    const timetableService = require('../services/timetableService');
+    const [assignedClassesList, classTeacherDocs] = await Promise.all([
+      timetableService.getTeacherAssignedClasses(req.user._id),
+      Class.find({ teacher: teacher._id, isActive: true }).select('_id name section').lean(),
+    ]);
+    const classTeacherIds = new Set(classTeacherDocs.map((item) => String(item._id)));
+    const assignedClasses = (assignedClassesList || []).map((item) => ({
+      id: item._id,
+      name: item.name,
+      section: item.section || '',
+      isClassTeacher: classTeacherIds.has(String(item._id)),
+    }));
+
+    return successResponse(res, {
+      id: teacher._id,
+      firstName: teacher.firstName,
+      lastName: teacher.lastName,
+      fullName: `${teacher.firstName} ${teacher.lastName}`.trim(),
+      email: teacher.email || null,
+      phone: teacher.phone || null,
+      subject: teacher.subject || null,
+      qualification: teacher.qualification || null,
+      joiningDate: teacher.joiningDate || null,
+      photo: teacher.photo || null,
+      isActive: teacher.isActive,
+      assignedClasses,
+      classTeacherOf: classTeacherDocs.map((item) => ({ id: item._id, name: item.name, section: item.section || '' })),
+    }, 'Teacher profile fetched successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Upload/update the authenticated teacher's profile photo.
+ * @route POST /api/teachers/me/photo
+ */
+const updateMyPhoto = async (req, res, next) => {
+  const fs = require('fs');
+  const path = require('path');
+  const { teacherUploadDir } = require('../config/teacherPhotoUpload');
+  try {
+    if (!req.file) return errorResponse(res, 'Please select an image file to upload.', 400);
+    const teacher = await Teacher.findOne({ user: req.user._id });
+    if (!teacher) {
+      fs.unlink(req.file.path, () => {});
+      return errorResponse(res, 'Teacher profile not found', 404);
+    }
+
+    const previousPhoto = teacher.photo || '';
+    const nextPhoto = `/uploads/teachers/${path.basename(req.file.filename)}`;
+    teacher.photo = nextPhoto;
+    await teacher.save();
+
+    if (previousPhoto.startsWith('/uploads/teachers/')) {
+      const oldPath = path.resolve(teacherUploadDir, path.basename(previousPhoto));
+      const safeDir = path.resolve(teacherUploadDir);
+      if (oldPath.startsWith(safeDir + path.sep) && oldPath !== path.resolve(req.file.path)) {
+        fs.unlink(oldPath, () => {});
+      }
+    }
+
+    return successResponse(res, { photo: nextPhoto, storage: 'local' }, 'Profile photo updated successfully');
+  } catch (error) {
+    if (req.file?.path) fs.unlink(req.file.path, () => {});
+    next(error);
+  }
+};
 module.exports = {
   getAllTeachers,
   getTeacherById,
@@ -321,6 +398,8 @@ module.exports = {
   deleteTeacher,
   getTeacherDashboardStats,
   getMyClass,
+  getMyProfile,
+  updateMyPhoto,
 };
 
 

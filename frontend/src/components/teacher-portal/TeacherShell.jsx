@@ -127,17 +127,12 @@ const TeacherShell = ({
   useEffect(() => {
     let active = true;
     const fetchUnread = async () => {
-      const results = await Promise.allSettled([
-        api.get("/notifications/unread-count"),
-        api.get("/announcements/unread-count"),
-      ]);
-      if (!active) return;
-      const notificationCount = results[0].status === "fulfilled" && results[0].value.data?.success
-        ? Number(results[0].value.data.data?.unreadCount || 0) : 0;
-      const noticeCount = results[1].status === "fulfilled" && results[1].value.data?.success
-        ? Number(results[1].value.data.data?.unreadCount || 0) : 0;
-      if (results.some((result) => result.status === "fulfilled" && result.value.data?.success)) {
-        setUnreadCount(notificationCount + noticeCount);
+      try {
+        const response = await api.get("/notifications/unread-count");
+        if (!active || !response.data?.success) return;
+        setUnreadCount(Number(response.data.data?.unreadCount || 0));
+      } catch {
+        // Keep the last known count when the notification service is temporarily unavailable.
       }
     };
     fetchUnread();

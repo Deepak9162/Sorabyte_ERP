@@ -145,12 +145,11 @@ const TeacherDashboard = () => {
       setAttendanceLoading(false);
     }
 
-    const [statsRes, myAttRes, countRes, announceRes, noticeCountRes] = await Promise.allSettled([
+    const [statsRes, myAttRes, countRes, announceRes] = await Promise.allSettled([
       api.get("/teachers/dashboard/stats"),
       api.get("/attendance/staff/my-analysis"),
       api.get("/notifications/unread-count"),
       api.get("/announcements/latest"),
-      api.get("/announcements/unread-count"),
     ]);
 
     if (statsRes.status === "fulfilled" && statsRes.value?.data?.success) {
@@ -189,17 +188,13 @@ const TeacherDashboard = () => {
     }
     setAttendanceLoading(false);
 
-    const notificationOk = countRes.status === "fulfilled" && countRes.value?.data?.success;
-    const noticeOk = noticeCountRes.status === "fulfilled" && noticeCountRes.value?.data?.success;
-    if (notificationOk || noticeOk) {
-      const notificationCount = notificationOk ? Number(countRes.value.data.data?.unreadCount || 0) : 0;
-      const noticeCount = noticeOk ? Number(noticeCountRes.value.data.data?.unreadCount || 0) : 0;
-      setUnreadCount(notificationCount + noticeCount);
+    if (countRes.status === "fulfilled" && countRes.value?.data?.success) {
+      setUnreadCount(Number(countRes.value.data.data?.unreadCount || 0));
     }
     if (announceRes.status === "fulfilled" && announceRes.value?.data?.success) {
       setLatestAnnouncement(announceRes.value.data.data || null);
     }
-  }, []);
+  }, [updateUser, user?.photo, userId]);
 
   useEffect(() => {
     loadDashboard(schoolDateKey);

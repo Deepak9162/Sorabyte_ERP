@@ -14,8 +14,15 @@ const {
   deleteTeacher,
   getTeacherDashboardStats,
   getMyClass,
+  getMyProfile,
+  updateMyPhoto,
 } = require('../controllers/teacherController');
 const { protect, authorize } = require('../middleware/auth');
+const { handleTeacherPhotoUpload } = require('../config/teacherPhotoUpload');
+
+// Authenticated teacher self-service profile and photo
+router.get('/me', protect, authorize('teacher'), getMyProfile);
+router.post('/me/photo', protect, authorize('teacher'), handleTeacherPhotoUpload, updateMyPhoto);
 
 // Dashboard stats for the current logged-in teacher
 router.get('/dashboard/stats', protect, getTeacherDashboardStats);

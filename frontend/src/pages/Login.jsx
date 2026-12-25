@@ -17,29 +17,30 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import SchoolLogo from "../components/ui/SchoolLogo";
+import "./Login.css";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    const wasInactive = localStorage.getItem("inactivityLogout");
+    if (wasInactive) localStorage.removeItem("inactivityLogout");
+    return wasInactive ? "Your session has expired due to inactivity. Please log in again." : "";
+  });
+  const [showPageLoader, setShowPageLoader] = useState(true);
 
-  const { login, logout } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
-  const hasLoggedInRef = useRef(false);
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
-    if (hasLoggedInRef.current) return;
-
-    // Check if redirected due to inactivity
-    const wasInactive = localStorage.getItem("inactivityLogout");
-    if (wasInactive) {
-      setError("Your session has expired due to inactivity. Please log in again.");
-      localStorage.removeItem("inactivityLogout");
-    }
+    const loaderTimeout = window.setTimeout(() => setShowPageLoader(false), 520);
+    return () => window.clearTimeout(loaderTimeout);
   }, []);
+
+
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -50,8 +51,7 @@ const Login = () => {
     setError("");
 
     try {
-      const user = await login(email, password);
-      hasLoggedInRef.current = true;
+      await login(email, password);
       // Direct navigation to /dashboard (which handles both Admin & Teacher views)
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -89,7 +89,24 @@ const Login = () => {
   ];
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-gradient-to-br from-slate-50 via-sky-50/30 to-orange-50/20 flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 font-sans selection:bg-[#FF6B35] selection:text-white">
+    <div className="erp-login-page min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 font-sans selection:bg-[#FF6B35] selection:text-white">
+      <div className="erp-login-snow" aria-hidden="true">
+        {Array.from({ length: 16 }, (_, index) => (
+          <span key={index} className="erp-snowflake" />
+        ))}
+      </div>
+
+      {showPageLoader && (
+        <div className="erp-login-loader" role="status" aria-label="Loading school portal">
+          <div className="erp-login-loader-card">
+            <div className="erp-login-loader-logo"><SchoolLogo className="w-16 h-16" /></div>
+            <span className="erp-login-loader-ring" aria-hidden="true" />
+            <strong>Sorabyte</strong>
+            <span className="erp-login-loader-caption">Preparing your school portal</span>
+          </div>
+        </div>
+      )}
+
       {/* Decorative Background Elements */}
       <div className="absolute -top-24 -left-24 w-96 h-96 bg-orange-300/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-indigo-400/15 rounded-full blur-3xl pointer-events-none" />
@@ -97,11 +114,11 @@ const Login = () => {
       <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
 
       {/* Main Container */}
-      <div className="w-full max-w-6xl relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center my-auto">
-        
+      <div className="erp-login-layout w-full max-w-6xl relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center my-auto">
+
         {/* Mobile-Only Header Branding (Displays top on mobile only) */}
-        <div className="lg:hidden space-y-3.5 animate-in fade-in slide-in-from-top-4 duration-700">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
+        <div className="erp-login-mobile-brand lg:hidden space-y-3.5 animate-in fade-in slide-in-from-top-4 duration-700">
+          <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
             <Sparkles size={14} className="text-[#FF6B35]" />
             Official ERP Portal
           </div>
@@ -122,8 +139,8 @@ const Login = () => {
         </div>
 
         {/* Right Section: Floating Glass Login Card (Appears Second on Mobile, Right on Desktop) */}
-        <div className="lg:col-span-5 lg:order-2 animate-in fade-in slide-in-from-right-6 duration-700">
-          <div className="bg-white/85 backdrop-blur-xl border border-white/90 rounded-3xl p-6 sm:p-9 shadow-2xl shadow-slate-900/10 relative overflow-hidden">
+        <div className="erp-login-card-wrap lg:col-span-5 lg:order-2 animate-in fade-in slide-in-from-right-6 duration-700">
+          <div className="erp-login-card bg-white/85 backdrop-blur-xl border border-white/90 rounded-3xl p-6 sm:p-9 shadow-2xl shadow-slate-900/10 relative overflow-hidden">
             {/* Top Accent Gradient Bar */}
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-slate-900 via-[#FF6B35] to-orange-400" />
 
@@ -157,7 +174,7 @@ const Login = () => {
             <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
               {/* Email Input */}
               <div className="space-y-1.5">
-                <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                <label htmlFor="login-email" className="erp-login-label text-xs font-black text-slate-700 uppercase tracking-wider block">
                   Email Address
                 </label>
                 <div className="relative group">
@@ -166,19 +183,21 @@ const Login = () => {
                     size={18}
                   />
                   <input
+                    id="login-email"
+                    autoComplete="username"
                     type="email"
                     placeholder="Enter your email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    className="w-full pl-10 pr-4 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
+                    className="erp-login-input w-full pl-10 pr-4 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
                   />
                 </div>
               </div>
 
               {/* Password Input */}
               <div className="space-y-1.5">
-                <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                <label htmlFor="login-password" className="erp-login-label text-xs font-black text-slate-700 uppercase tracking-wider block">
                   Password
                 </label>
                 <div className="relative group">
@@ -187,18 +206,20 @@ const Login = () => {
                     size={18}
                   />
                   <input
+                    id="login-password"
+                    autoComplete="current-password"
                     type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className="w-full pl-10 pr-10 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
+                    className="erp-login-input w-full pl-10 pr-10 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#FF6B35] transition-colors p-1 focus:outline-none"
-                    tabIndex="-1"
+                    tabIndex="0"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -213,7 +234,10 @@ const Login = () => {
                 className="w-full mt-2 py-3.5 px-6 bg-gradient-to-r from-[#FF6B35] to-[#FF8A3D] hover:from-[#e85a24] hover:to-[#ff7a2c] active:scale-[0.99] text-white font-bold text-sm sm:text-base rounded-xl shadow-lg shadow-orange-500/25 hover:shadow-xl hover:shadow-orange-500/35 hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2 group cursor-pointer border border-orange-400/30 disabled:opacity-75 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
-                  <Loader2 size={20} className="animate-spin text-white" />
+                  <>
+                    <Loader2 size={20} className="animate-spin text-white" />
+                    <span>Signing in...</span>
+                  </>
                 ) : (
                   <>
                     <span>Sign In Securely</span>
@@ -249,10 +273,10 @@ const Login = () => {
         </div>
 
         {/* Left Section: Desktop Full Branding & Mobile Feature Cards (Appears Third on Mobile, Left on Desktop) */}
-        <div className="lg:col-span-7 lg:order-1 space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-left-6 duration-700">
+        <div className="erp-login-brand lg:col-span-7 lg:order-1 space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-left-6 duration-700">
           {/* Desktop Only Header & Logo */}
-          <div className="hidden lg:block space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
+          <div className="erp-login-desktop-brand hidden lg:block space-y-4">
+            <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
               <Sparkles size={14} className="text-[#FF6B35]" />
               Official ERP Portal
             </div>
@@ -277,7 +301,7 @@ const Login = () => {
           </p>
 
           {/* 4 Feature Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+          <div className="erp-login-features grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
             {featureCards.map((card, idx) => (
               <div
                 key={idx}
@@ -304,7 +328,7 @@ const Login = () => {
       </div>
 
       {/* Global Page Footer Branding */}
-      <div className="w-full max-w-6xl relative z-10 text-center mt-4 sm:mt-6 text-xs font-semibold text-slate-400">
+      <div className="erp-login-global-footer w-full max-w-6xl relative z-10 text-center mt-4 sm:mt-6 text-xs font-semibold text-slate-400">
         <span>© 2026 Sorabyte • Powered & Developed by </span>
         <a
           href="https://www.sorabyte.in"

@@ -29,6 +29,24 @@ const getLatestAnnouncement = async (req, res, next) => {
  * @desc    Create/Post a new announcement
  * @route   POST /api/announcements
  */
+/**
+ * Get recent school announcements for the authenticated portal feed.
+ * @route GET /api/announcements/feed?limit=100
+ */
+const getAnnouncementsFeed = async (req, res, next) => {
+  try {
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 100) : 50;
+    const announcements = await Announcement.find()
+      .populate('createdBy', 'name email role')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit)
+      .lean();
+    return successResponse(res, { notices: announcements, total: announcements.length }, 'Announcements fetched successfully');
+  } catch (error) {
+    next(error);
+  }
+};
 const postAnnouncement = async (req, res, next) => {
   try {
     const { title, content } = req.body;
@@ -57,5 +75,6 @@ const postAnnouncement = async (req, res, next) => {
 
 module.exports = {
   getLatestAnnouncement,
+  getAnnouncementsFeed,
   postAnnouncement,
 };
