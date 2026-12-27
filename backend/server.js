@@ -118,8 +118,9 @@ app.use(cors({
       origin.startsWith('http://localhost:') || 
       origin.startsWith('http://127.0.0.1:')
     );
+    const isVercel = Boolean(origin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin));
     
-    if (!origin || isLocal || allowedOrigins.includes(origin)) {
+    if (!origin || isLocal || isVercel || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS not allowed for origin: ${origin}`));
