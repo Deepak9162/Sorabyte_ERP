@@ -2,8 +2,17 @@ import axios from 'axios';
 
 let abortController = new AbortController();
 
+const rawBaseUrl = String(
+  import.meta.env.VITE_API_BASE_URL || 'https://sorabyte-erp.onrender.com/api'
+)
+  .trim()
+  .replace(/\/+$/, '');
+const normalizedBaseUrl = /\/api$/i.test(rawBaseUrl)
+  ? rawBaseUrl
+  : `${rawBaseUrl}/api`;
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://sorabyte-erp.onrender.com/api',
+  baseURL: normalizedBaseUrl,
   timeout: 20000,
   headers: {
     'Content-Type': 'application/json',
