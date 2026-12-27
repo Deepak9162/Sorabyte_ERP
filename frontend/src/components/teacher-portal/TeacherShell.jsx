@@ -123,16 +123,22 @@ const TeacherShell = ({
     return () => clearTimeout(t);
   }, [location.pathname]);
 
-  // Poll real unread notification count from existing backend endpoint
+  // Poll real unread notification count only when the page does not manage it externally
   useEffect(() => {
+    if (externalUnreadCount !== undefined) return undefined;
     let active = true;
     const fetchUnread = async () => {
-      try {
-        const response = await api.get("/notifications/unread-count");
-        if (!active || !response.data?.success) return;
-        setUnreadCount(Number(response.data.data?.unreadCount || 0));
-      } catch {
-        // Keep the last known count when the notification service is temporarily unavailable.
+      const results = await Promise.allSettled([
+        api.get("/notifications/unread-count"),
+        api.get("/announcements/unread-count"),
+      ]);
+      if (!active) return;
+      const notificationCount = results[0].status === "fulfilled" && results[0].value.data?.success
+        ? Number(results[0].value.data.data?.unreadCount || 0) : 0;
+      const noticeCount = results[1].status === "fulfilled" && results[1].value.data?.success
+        ? Number(results[1].value.data.data?.unreadCount || 0) : 0;
+      if (results.some((result) => result.status === "fulfilled" && result.value.data?.success)) {
+        setUnreadCount(notificationCount + noticeCount);
       }
     };
     fetchUnread();
@@ -144,7 +150,7 @@ const TeacherShell = ({
       clearInterval(interval);
       window.removeEventListener("notification-updated", onUpdate);
     };
-  }, []);
+  }, [externalUnreadCount]);
 
   // Focus management & Escape dismissal for Main Menu modal
   useEffect(() => {
@@ -256,9 +262,17 @@ const TeacherShell = ({
         <header className="tp-header">
           <div className="tp-wrap">
             <div className={`tp-topbar ${isDashboard ? "" : "tp-topbar--compact"}`}>
-              <Link to="/dashboard" className="tp-brand" aria-label="Sorabyte Teacher Portal">
-                <span className="tp-logo-frame"><img src={schoolLogo} alt="Sorabyte school logo" /></span>
-                <span className="tp-brand-text"><span className="tp-brand-name">Sorabyte</span><span className="tp-brand-sub">English School</span></span>
+              <Link to="/dashboard" className="tp-brand">
+                <span className="tp-logo-frame">
+                  <img
+                    src={schoolLogo}
+                    alt="Sorabyte Public School logo"
+                  />
+                </span>
+                <span className="tp-brand-text">
+                  <span className="tp-brand-name">Sorabyte</span>
+                  <span className="tp-brand-sub">English School</span>
+                </span>
               </Link>
 
               <span className="tp-date-chip" aria-label={`Today is ${schoolDate}`}>
@@ -400,7 +414,7 @@ const TeacherShell = ({
                   Main Menu
                 </h2>
                 <p className="tp-dialog-sub">
-                  {user?.name || "Teacher"} Â· Sorabyte School ERP
+                  {user?.name || "Teacher"} · Sorabyte Public School
                 </p>
               </div>
               <button
@@ -434,7 +448,7 @@ const TeacherShell = ({
                     <span className="tp-menu-text">
                       <strong>{item.label}</strong>
                       <span>
-                        {item.note ? `${item.description} Â· ${item.note}` : item.description}
+                        {item.note ? `${item.description} · ${item.note}` : item.description}
                       </span>
                     </span>
                   </button>

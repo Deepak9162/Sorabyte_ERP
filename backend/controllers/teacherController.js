@@ -262,6 +262,7 @@ const getTeacherDashboardStats = async (req, res, next) => {
     }
 
     return successResponse(res, {
+      photo: teacher.photo || null,
       totalClasses: classes.length,
       totalStudents,
       attendanceSummary: {
@@ -314,25 +315,30 @@ const getMyClass = async (req, res, next) => {
 };
 
 /**
- * Get the authenticated teacher's own profile and assigned class information.
- * @route GET /api/teachers/me
+ * @desc    Get profile for the currently logged-in teacher
+ * @route   GET /api/teachers/me
+ * @access  Private (Teacher)
  */
 const getMyProfile = async (req, res, next) => {
   try {
     const teacher = await Teacher.findOne({ user: req.user._id }).lean();
-    if (!teacher) return errorResponse(res, 'Teacher profile not found', 404);
+    if (!teacher) {
+      return errorResponse(res, 'Teacher profile not found', 404);
+    }
 
     const timetableService = require('../services/timetableService');
+    const Class = require('../models/Class');
     const [assignedClassesList, classTeacherDocs] = await Promise.all([
       timetableService.getTeacherAssignedClasses(req.user._id),
-      Class.find({ teacher: teacher._id, isActive: true }).select('_id name section').lean(),
+      Class.find({ teacher: teacher._id }).select('_id name section').lean(),
     ]);
-    const classTeacherIds = new Set(classTeacherDocs.map((item) => String(item._id)));
-    const assignedClasses = (assignedClassesList || []).map((item) => ({
-      id: item._id,
-      name: item.name,
-      section: item.section || '',
-      isClassTeacher: classTeacherIds.has(String(item._id)),
+
+    const ctSet = new Set(classTeacherDocs.map((c) => String(c._id)));
+    const assignedClasses = (assignedClassesList || []).map((c) => ({
+      id: c._id,
+      name: c.name,
+      section: c.section || '',
+      isClassTeacher: ctSet.has(String(c._id)),
     }));
 
     return successResponse(res, {
@@ -348,7 +354,11 @@ const getMyProfile = async (req, res, next) => {
       photo: teacher.photo || null,
       isActive: teacher.isActive,
       assignedClasses,
-      classTeacherOf: classTeacherDocs.map((item) => ({ id: item._id, name: item.name, section: item.section || '' })),
+      classTeacherOf: classTeacherDocs.map((c) => ({
+        id: c._id,
+        name: c.name,
+        section: c.section || '',
+      })),
     }, 'Teacher profile fetched successfully');
   } catch (error) {
     next(error);
@@ -356,40 +366,93 @@ const getMyProfile = async (req, res, next) => {
 };
 
 /**
- * Upload/update the authenticated teacher's profile photo.
- * @route POST /api/teachers/me/photo
+ * @desc    Upload/update profile photo for the currently logged-in teacher
+ * @route   POST /api/teachers/me/photo
+ * @access  Private (Teacher)
  */
 const updateMyPhoto = async (req, res, next) => {
   const fs = require('fs');
   const path = require('path');
-  const { teacherUploadDir } = require('../config/teacherPhotoUpload');
+  const { teacherUploadDir, ALLOWED_EXT } = require('../config/teacherPhotoUpload');
+  const {
+    isCloudinaryConfigured,
+    uploadImageBufferToCloudinary,
+    deleteCloudinaryImage,
+  } = require('../utils/cloudinaryUpload');
+
+  const removeLocalPhoto = (localPath) => {
+    if (!localPath || !localPath.startsWith('/uploads/teachers/')) return;
+    const oldFilename = path.basename(localPath);
+    const oldFilePath = path.resolve(teacherUploadDir, oldFilename);
+    const safeDir = path.resolve(teacherUploadDir);
+    if (oldFilePath.startsWith(safeDir + path.sep)) {
+      fs.unlink(oldFilePath, () => {});
+    }
+  };
+
   try {
-    if (!req.file) return errorResponse(res, 'Please select an image file to upload.', 400);
+    if (!req.file) {
+      return errorResponse(res, 'Please select an image file to upload.', 400);
+    }
+
     const teacher = await Teacher.findOne({ user: req.user._id });
     if (!teacher) {
-      fs.unlink(req.file.path, () => {});
+      if (req.file.path) fs.unlink(req.file.path, () => {});
       return errorResponse(res, 'Teacher profile not found', 404);
     }
 
     const previousPhoto = teacher.photo || '';
-    const nextPhoto = `/uploads/teachers/${path.basename(req.file.filename)}`;
-    teacher.photo = nextPhoto;
-    await teacher.save();
+    const previousPublicId = teacher.photoPublicId || '';
+    let nextPhotoPath = '';
+    let nextPublicId = '';
+    let storageProvider = 'local';
 
-    if (previousPhoto.startsWith('/uploads/teachers/')) {
-      const oldPath = path.resolve(teacherUploadDir, path.basename(previousPhoto));
-      const safeDir = path.resolve(teacherUploadDir);
-      if (oldPath.startsWith(safeDir + path.sep) && oldPath !== path.resolve(req.file.path)) {
-        fs.unlink(oldPath, () => {});
-      }
+    if (isCloudinaryConfigured() && req.file.buffer) {
+      const uploaded = await uploadImageBufferToCloudinary(req.file.buffer, {
+        mimetype: req.file.mimetype || 'image/jpeg',
+        folder: 'lbs-school/teachers',
+        publicId: `teacher-${String(req.user._id)}-${Date.now()}`,
+      });
+      nextPhotoPath = uploaded.secureUrl;
+      nextPublicId = uploaded.publicId;
+      storageProvider = 'cloudinary';
+    } else if (req.file.buffer) {
+      // Fallback to local disk storage when Cloudinary env keys are not configured yet
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      const safeExt = ALLOWED_EXT.has(ext) ? ext : '.jpg';
+      const userId = String(req.user._id || 'teacher').replace(/[^a-zA-Z0-9]/g, '');
+      const filename = `teacher-${userId}-${Date.now()}-${Math.round(Math.random() * 1e9)}${safeExt}`;
+      fs.writeFileSync(path.join(teacherUploadDir, filename), req.file.buffer);
+      nextPhotoPath = `/uploads/teachers/${filename}`;
+    } else if (req.file.filename) {
+      nextPhotoPath = `/uploads/teachers/${req.file.filename}`;
     }
 
-    return successResponse(res, { photo: nextPhoto, storage: 'local' }, 'Profile photo updated successfully');
+    teacher.photo = nextPhotoPath;
+    teacher.photoPublicId = nextPublicId;
+    await teacher.save();
+
+    // Clean up replaced image
+    if (previousPublicId && previousPublicId !== nextPublicId) {
+      await deleteCloudinaryImage(previousPublicId);
+    }
+    if (previousPhoto !== nextPhotoPath) {
+      removeLocalPhoto(previousPhoto);
+    }
+
+    return successResponse(
+      res,
+      { photo: nextPhotoPath, storage: storageProvider },
+      'Profile photo updated successfully'
+    );
   } catch (error) {
-    if (req.file?.path) fs.unlink(req.file.path, () => {});
+    if (req.file?.path) {
+      fs.unlink(req.file.path, () => {});
+    }
     next(error);
   }
 };
+
 module.exports = {
   getAllTeachers,
   getTeacherById,

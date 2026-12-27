@@ -31,4 +31,7 @@ const announcementSchema = new mongoose.Schema(
   }
 );
 
+// Auto-delete all announcements/notices after 24 hours (whether read or unread)
+announcementSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86400 });
+
 module.exports = mongoose.model('Announcement', announcementSchema);

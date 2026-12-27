@@ -25,18 +25,18 @@ const seedFullDemo = async () => {
     // 1. Admin
     const adminUser = await User.create({
       name: 'Sorabyte Administrator',
-      email: 'admin@lfes.com',
+      email: 'admin@sorabyte.in',
       password: 'password123',
       role: 'admin',
     });
 
     // 2. Teachers
     const teacherData = [
-      { name: 'Dr. Ramesh Kumar', email: 'ramesh@lfes.com', subject: 'Mathematics' },
-      { name: 'Mrs. Sunita Sharma', email: 'sunita@lfes.com', subject: 'English' },
-      { name: 'Mr. Arvind Singh', email: 'arvind@lfes.com', subject: 'Science' },
-      { name: 'Ms. Priya Verma', email: 'priya@lfes.com', subject: 'History' },
-      { name: 'Mr. Rajesh Khanna', email: 'rajesh@lfes.com', subject: 'Computers' },
+      { name: 'Dr. Ramesh Kumar', email: 'ramesh@sorabyte.in', subject: 'Mathematics' },
+      { name: 'Mrs. Sunita Sharma', email: 'sunita@sorabyte.in', subject: 'English' },
+      { name: 'Mr. Arvind Singh', email: 'arvind@sorabyte.in', subject: 'Science' },
+      { name: 'Ms. Priya Verma', email: 'priya@sorabyte.in', subject: 'History' },
+      { name: 'Mr. Rajesh Khanna', email: 'rajesh@sorabyte.in', subject: 'Computers' },
     ];
 
     const teachers = [];
@@ -87,7 +87,7 @@ const seedFullDemo = async () => {
         const student = await Student.create({
             firstName: fName,
             lastName: lName,
-            email: `${fName.toLowerCase()}${i}@lfes.com`,
+            email: `${fName.toLowerCase()}${i}@sorabyte.in`,
             grade: cls.name.split('-')[0],
             class: cls._id,
             rollNumber: (100 + i).toString(),

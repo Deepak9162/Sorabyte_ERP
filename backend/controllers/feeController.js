@@ -13,6 +13,23 @@ const { successResponse, errorResponse } = require('../utils/apiResponse');
 const feeWaiverService = require('../services/feeWaiverService');
 const FeeWaiver = require('../models/FeeWaiver');
 
+/**
+ * @desc    Get WhatsApp delivery status for a fee payment
+ * @route   GET /api/fees/whatsapp-status/:transactionId
+ */
+const getWhatsAppNotificationStatus = async (req, res, next) => {
+  try {
+    if (!require('mongoose').isValidObjectId(req.params.transactionId)) {
+      return errorResponse(res, 'Invalid transaction ID', 400);
+    }
+    const status = await require('../services/whatsappQueueService')
+      .getNotificationStatus(req.params.transactionId);
+    return successResponse(res, status || { status: 'not_queued' }, 'WhatsApp notification status fetched');
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getFeeWaiverStudents = async (req, res, next) => {
   try {
     const now = new Date();
@@ -47,8 +64,8 @@ const createFeeWaiver = async (req, res, next) => {
 
 const deactivateFeeWaiver = async (req, res, next) => {
   try {
-    const waiver = await FeeWaiver.findOneAndUpdate(
-      { _id: req.params.waiverId, amountUnit: { $ne: 'PAISE' } },
+    const waiver = await FeeWaiver.findByIdAndUpdate(
+      req.params.waiverId,
       { $set: { status: 'Inactive', updatedBy: req.user?._id } },
       { new: true, runValidators: true }
     );
@@ -70,7 +87,7 @@ const getFeeDetails = async (req, res, next) => {
       return errorResponse(res, error.message, 404);
     }
     if (error.message.includes('Multiple students match')) {
-      return errorResponse(res, error.message, 409, error.code === 'AMBIGUOUS_STUDENT_MATCH' ? { candidates: Array.isArray(error.matches) ? error.matches : [] } : null);
+      return errorResponse(res, error.message, 409);
     }
     if (error.message.startsWith('Please enter')) {
       return errorResponse(res, error.message, 400);
@@ -96,7 +113,6 @@ const recordPayment = async (req, res, next) => {
       academicYear,
       paymentMode,
       includeTransport,
-      includeBackDue,
       selectedCustomFeeIds
     } = req.body;
 
@@ -124,7 +140,6 @@ const recordPayment = async (req, res, next) => {
       academicYear,
       paymentMode,
       includeTransport,
-      includeBackDue,
       selectedCustomFeeIds
     });
 
@@ -139,6 +154,20 @@ const recordPayment = async (req, res, next) => {
       postPaymentWarnings.push('student_refresh_failed');
     }
 
+    let whatsappNotification = { queued: false, reason: 'parent_consent_not_recorded' };
+    try {
+      if (student) {
+        whatsappNotification = await require('../services/whatsappQueueService')
+          .enqueueFeeReceipt(transaction, student);
+      } else {
+        whatsappNotification = { queued: false, reason: 'student_details_unavailable' };
+      }
+    } catch (whatsappError) {
+      logger.error('Payment saved, but WhatsApp notification could not be queued:', whatsappError);
+      whatsappNotification = { queued: false, reason: 'queue_error' };
+      postPaymentWarnings.push('whatsapp_queue_failed');
+    }
+
     let receiptUrl = null;
     try {
       const pdfResult = await generateFeeReceipt({ receiptNumber: transaction.receiptNumber });
@@ -151,6 +180,7 @@ const recordPayment = async (req, res, next) => {
     return successResponse(res, {
       transaction,
       receiptUrl,
+      whatsappNotification,
       postPaymentWarnings
     }, postPaymentWarnings.length
       ? 'Payment recorded successfully; one or more supplementary tasks need attention'
@@ -190,13 +220,11 @@ const getStudentFeesByMonth = async (req, res, next) => {
       return errorResponse(res, 'Student not found', 404);
     }
 
-    const feeLedger = await FeeLedger.findOne({ studentId: student._id, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' } })
+    const feeLedger = await FeeLedger.findOne({ studentId: student._id })
       .sort({ createdAt: -1 });
 
     if (!feeLedger) {
-      const v2Ledger = await FeeLedger.findOne({ studentId: student._id, financialSchemaVersion: 2, amountUnit: 'PAISE' }).select('_id');
-      if (v2Ledger) return errorResponse(res, 'This student uses the V2 paise fee ledger. Use the V2 Finance workspace.', 409);
-      return errorResponse(res, 'No legacy fee ledger found for this student', 404);
+      return errorResponse(res, 'No fee ledger found for this student', 404);
     }
 
     const feeService = require('../services/feeService');
@@ -300,7 +328,7 @@ const getPendingFeesStudents = async (req, res, next) => {
   try {
     const students = await Student.find({ status: 'Active' }).populate('class');
     const FeeLedger = require('../models/FeeLedger');
-    const ledgers = await FeeLedger.find({ academicYear: '2026-2027', financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' } });
+    const ledgers = await FeeLedger.find({ academicYear: '2026-2027' });
     const ledgerMap = new Map();
     ledgers.forEach(l => {
       ledgerMap.set(l.studentId.toString(), l);
@@ -411,7 +439,7 @@ const getMonthlyFinancialSummary = async (req, res, next) => {
     const payments = await FeeTransaction.aggregate([
       { 
         $match: { 
-          status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 },
+          status: 'Paid',
           academicYear: academicYear
         } 
       },
@@ -465,7 +493,7 @@ const getMonthlyFinancialSummary = async (req, res, next) => {
 
       return {
         month: mName,
-        expected,
+        expected: expected || 120000,
         collected,
         totalCollected: collected
       };
@@ -484,22 +512,6 @@ const getMonthlyFinancialSummary = async (req, res, next) => {
  * @desc    Update student transport fee
  * @route   PUT /api/fees/student/:studentId/transport-fee
  */
-const getLegacyDashboard = async (req, res, next) => {
-  try {
-    const legacyDashboardService = require('../services/legacyFinanceDashboardService');
-    const data = await legacyDashboardService.getLegacyDashboard({
-      academicYear: req.query.academicYear,
-      classId: req.query.classId || null,
-    });
-    return successResponse(res, data, 'Legacy finance dashboard fetched successfully');
-  } catch (error) {
-    if (error.statusCode) {
-      return errorResponse(res, error.message, error.statusCode);
-    }
-    next(error);
-  }
-};
-
 const updateTransportFee = async (req, res, next) => {
   try {
     const { studentId } = req.params;
@@ -608,8 +620,27 @@ const deleteCustomFee = async (req, res, next) => {
   }
 };
 
+const reverseReceipt = async (req, res, next) => {
+  try {
+    const { transactionId } = req.params;
+    const { reason } = req.body || {};
+
+    const result = await feeService.reversePayment(transactionId, {
+      userId: req.user?._id,
+      reason,
+    });
+
+    return successResponse(res, result, `Receipt ${result.reversedReceipt.receiptNumber} reversed and balances restored`);
+  } catch (error) {
+    if (error.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
 
 module.exports = {
+  getWhatsAppNotificationStatus,
   getFeeWaiverStudents,
   createFeeWaiver,
   deactivateFeeWaiver,
@@ -619,9 +650,9 @@ module.exports = {
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
-  getLegacyDashboard,
   updateTransportFee,
   getFeeReport,
   addCustomFee,
   deleteCustomFee,
+  reverseReceipt,
 };

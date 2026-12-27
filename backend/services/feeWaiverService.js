@@ -19,7 +19,7 @@ const getApplicableFeeSnapshot = async (student, academicYear, preloaded = {}) =
       : ((student.class?._id || student.class) ? Class.findById(student.class?._id || student.class).select('name tuitionFee').lean() : Class.findOne({ name: student.className }).select('name tuitionFee').lean()),
     preloaded.ledger !== undefined
       ? Promise.resolve(preloaded.ledger)
-      : FeeLedger.findOne({ studentId: student._id, academicYear, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' } }).lean(),
+      : FeeLedger.findOne({ studentId: student._id, academicYear }).lean(),
   ]);
 
   const monthlyFees = Array.isArray(ledger?.monthlyFees) ? ledger.monthlyFees : [];
@@ -58,15 +58,11 @@ const getApplicableFeeSnapshot = async (student, academicYear, preloaded = {}) =
 const getActiveFullWaivers = async ({ academicYear, page, limit, search } = {}) => {
   const now = new Date();
   const query = {
-    amountUnit: { $ne: 'PAISE' },
     academicYear,
     status: 'Active',
     percentage: 100,
     effectiveFrom: { $lte: now },
-    $and: [
-      { $or: [{ waiverType: 'FULL' }, { waiverType: { $exists: false } }] },
-      { $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: now } }] },
-    ],
+    $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: now } }],
   };
 
   const waivers = await FeeWaiver.find(query)
@@ -75,7 +71,7 @@ const getActiveFullWaivers = async ({ academicYear, page, limit, search } = {}) 
     .lean();
 
   const studentIds = [...new Set(waivers.map((waiver) => waiver.studentId?._id?.toString()).filter(Boolean))];
-  const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, academicYear, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' } }).lean();
+  const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, academicYear }).lean();
   const ledgerMap = new Map(ledgers.map((ledger) => [ledger.studentId.toString(), ledger]));
 
   const rows = [];
@@ -154,7 +150,6 @@ const createFullWaiver = async ({ studentId, academicYear, effectiveFrom, effect
   }
 
   const overlapping = await FeeWaiver.findOne({
-    amountUnit: { $ne: 'PAISE' },
     studentId,
     academicYear,
     status: 'Active',

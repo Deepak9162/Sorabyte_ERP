@@ -17,6 +17,7 @@ const AttendanceSession = require('../models/AttendanceSession');
 const StaffAttendance = require('../models/StaffAttendance');
 const { getStudentEnrollmentPeriods, getEnrollmentAtDate } = require('../utils/studentEnrollmentHistory');
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 
 class AdminService {
   dashboardStatsCache = {
@@ -49,13 +50,13 @@ class AdminService {
       Teacher.countDocuments(),
       Class.countDocuments(),
       FeeTransaction.aggregate([
-        { $match: { status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 } } },
+        { $match: { status: 'Paid' } },
         { $group: { _id: null, total: { $sum: '$amount' } } }
       ])
     ]);
 
     const FeeLedger = require('../models/FeeLedger');
-    const ledgers = await FeeLedger.find({ financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear: '2026-2027' })
+    const ledgers = await FeeLedger.find({ academicYear: '2026-2027' })
       .select('studentId totalPaid monthlyFees');
     const ledgerMap = new Map();
     ledgers.forEach(l => {
@@ -143,7 +144,7 @@ class AdminService {
       FeeTransaction.aggregate([
         { 
           $match: { 
-            status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 },
+            status: 'Paid',
             paymentDate: { $gte: startOfMonth, $lte: endOfMonth }
           } 
         },
@@ -152,7 +153,7 @@ class AdminService {
       FeeTransaction.aggregate([
         {
           $match: {
-            status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 },
+            status: 'Paid',
             $or: [
               { paymentDate: { $gte: startOfToday, $lte: endOfToday } },
               { paymentDate: null, createdAt: { $gte: startOfToday, $lte: endOfToday } }
@@ -202,19 +203,44 @@ class AdminService {
   /**
    * Get today's fee collection statistics using optimized MongoDB aggregation
    */
-  async getTodayCollection() {
-    // School-local day boundaries (India Standard Time), independent of server timezone.
-    const indiaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    const startOfToday = new Date(`${indiaToday}T00:00:00.000+05:30`);
-    const endOfToday = new Date(`${indiaToday}T23:59:59.999+05:30`);
+  async getTodayCollection(requestedDate) {
+    const timezone = 'Asia/Kolkata';
+    const todayDate = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date());
+    let selectedDate = todayDate;
 
+    if (requestedDate !== undefined && requestedDate !== null && String(requestedDate).trim() !== '') {
+      const candidate = String(requestedDate).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+        const err = new Error('Invalid date format. Use YYYY-MM-DD.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const parsed = new Date(`${candidate}T00:00:00.000Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== candidate) {
+        const err = new Error('Invalid calendar date.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (candidate > todayDate) {
+        const err = new Error('Future dates are not allowed for fee collection.');
+        err.statusCode = 400;
+        throw err;
+      }
+      selectedDate = candidate;
+    }
+
+    const startOfDay = new Date(`${selectedDate}T00:00:00.000+05:30`);
+    const nextMidnight = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+
+    // Legacy FeeTransaction.status enum supports: Paid | Pending | Failed.
+    // Only successful Paid receipts are included; Pending/Failed/unpaid/waivers are excluded.
     const transactions = await FeeTransaction.find({
-      status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 },
+      status: 'Paid',
       $or: [
-        { paymentDate: { $gte: startOfToday, $lte: endOfToday } },
-        { paymentDate: null, createdAt: { $gte: startOfToday, $lte: endOfToday } }
+        { paymentDate: { $gte: startOfDay, $lt: nextMidnight } },
+        { paymentDate: null, createdAt: { $gte: startOfDay, $lt: nextMidnight } }
       ]
-    }).sort({ paymentDate: -1, createdAt: -1 }).lean();
+    }).sort({ paymentDate: -1, createdAt: -1, transactionId: -1, _id: -1 }).lean();
 
     // Fetch student documents directly by the transaction's student reference.
     const studentIds = [...new Set(transactions.map((tx) => {
@@ -229,10 +255,21 @@ class AdminService {
       : [];
     const studentById = new Map(students.map((student) => [String(student._id), student]));
 
-    const payments = transactions.map((tx) => {
+    const seenTxKeys = new Set();
+    const distinctTransactions = transactions.filter((tx) => {
+      const key = String(tx.transactionId || tx.receiptNumber || tx._id || '');
+      if (!key || seenTxKeys.has(key)) return false;
+      seenTxKeys.add(key);
+      return true;
+    });
+
+    let totalPaise = 0;
+    const payments = distinctTransactions.map((tx) => {
       const ref = tx.student;
       const studentId = ref && typeof ref === 'object' ? String(ref._id || '') : String(ref || '');
       const student = studentById.get(studentId) || {};
+      const amountPaise = Math.round(Number(tx.amount || 0) * 100);
+      totalPaise += amountPaise;
       return {
         transactionId: tx.transactionId || '',
         receiptNumber: tx.receiptNumber || '',
@@ -243,22 +280,29 @@ class AdminService {
         section: student.section || '',
         admissionNumber: student.admissionNumber || '—',
         address: student.address || '—',
-        amount: Number(tx.amount || 0),
+        amountPaise,
+        amount: amountPaise / 100,
         type: tx.type || 'Fee',
         month: tx.month || '—',
+        transportAmount: Number(tx.transportAmount || 0),
+        customFees: Array.isArray(tx.customFees) ? tx.customFees : [],
+        remarks: tx.remarks || '',
         paymentMode: tx.paymentMode || '—',
         paymentDate: tx.paymentDate || tx.createdAt || null
       };
     });
 
     return {
-      todayCollection: payments.reduce((total, payment) => total + payment.amount, 0),
+      selectedDate,
+      todayDate,
+      timezone,
+      totalPaise,
+      todayCollection: totalPaise / 100,
       transactionCount: payments.length,
       payments,
       currency: 'INR'
     };
   }
-
 
   /**
    * Create a new class
@@ -298,9 +342,14 @@ class AdminService {
    * Expects data to contain both User details and Teacher profile info
    */
   async createTeacher(userData, teacherData) {
-    // 1. Create User account first (role fixed to teacher)
+    // Generate a one-time temporary password with a cryptographically secure RNG.
+    const temporaryPassword = crypto.randomBytes(18).toString('base64url');
+
+    // Accept only intended account fields; role is always fixed to teacher.
     const user = await User.create({
-      ...userData,
+      name: userData.name,
+      email: userData.email,
+      password: temporaryPassword,
       role: 'teacher'
     });
 
@@ -310,7 +359,8 @@ class AdminService {
       user: user._id
     });
 
-    return { user, teacher };
+    // Plaintext password is returned only once in the create response.
+    return { user, teacher, temporaryPassword };
   }
 
   /**
@@ -691,7 +741,7 @@ class AdminService {
     const studentCount = students.length;
 
     const FeeLedger = require('../models/FeeLedger');
-    const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, financialSchemaVersion: { $ne: 2 }, amountUnit: { $ne: 'PAISE' }, academicYear: '2026-2027' });
+    const ledgers = await FeeLedger.find({ studentId: { $in: studentIds }, academicYear: '2026-2027' });
     const ledgerMap = new Map();
     ledgers.forEach(l => {
       ledgerMap.set(l.studentId.toString(), l);
@@ -721,7 +771,7 @@ class AdminService {
       {
         $match: {
           student: { $in: studentIds },
-          status: 'Paid', amountUnit: { $ne: 'PAISE' }, financialSchemaVersion: { $ne: 2 },
+          status: 'Paid',
           paymentDate: { $gte: startOfMonth, $lte: endOfMonth }
         }
       },

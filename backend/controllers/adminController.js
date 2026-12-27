@@ -7,6 +7,8 @@
 const adminService = require('../services/adminService');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const { createNotification } = require('../utils/notificationHelper');
+const { getTodayDateString } = require('../utils/dateUtils');
+const { validatePassword } = require('../utils/passwordPolicy');
 const Class = require('../models/Class');
 const Teacher = require('../models/Teacher');
 
@@ -97,7 +99,8 @@ const createTeacher = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Missing user or teacher data' });
     }
     const result = await adminService.createTeacher(userData, teacherData);
-    return successResponse(res, result, 'Teacher created successfully', 201);
+    const { user, teacher, temporaryPassword } = result;
+    return successResponse(res, { user, teacher, credentials: { email: user.email, temporaryPassword } }, 'Teacher created successfully. Share the temporary password securely.', 201);
   } catch (error) {
     console.error('AdminController: Error creating teacher:', error);
     next(error);
@@ -120,6 +123,7 @@ const createStudent = async (req, res, next) => {
 const getStudentsByClass = async (req, res, next) => {
   try {
     const { classId } = req.params;
+    const { date } = req.query;
     if (req.user.role === 'teacher') {
       const timetableService = require('../services/timetableService');
       const isAssigned = await timetableService.isTeacherAssignedToClass(req.user._id, classId);
@@ -127,7 +131,7 @@ const getStudentsByClass = async (req, res, next) => {
         return errorResponse(res, 'You are not authorized to view students of this class', 403);
       }
     }
-    const students = await adminService.getStudentsByClass(classId);
+    const students = await adminService.getStudentsByClass(classId, date);
     return successResponse(res, students, 'Students fetched successfully');
   } catch (error) {
     next(error);
@@ -212,7 +216,7 @@ const getDashboardStats = async (req, res, next) => {
  */
 const getTodayCollectionStats = async (req, res, next) => {
   try {
-    const data = await adminService.getTodayCollection();
+    const data = await adminService.getTodayCollection(req.query.date);
     return successResponse(res, data, 'Today fee collection fetched successfully');
   } catch (error) {
     next(error);
@@ -261,6 +265,11 @@ const resetStaffPassword = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'teacherId and newPassword are required' });
     }
 
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
+    }
+
     const Teacher = require('../models/Teacher');
     const User = require('../models/User');
 
@@ -285,12 +294,9 @@ const resetStaffPassword = async (req, res, next) => {
       teacher.user = user._id;
       await teacher.save();
     } else {
-      // Hash password manually before saving to ensure consistency across all environments
-      const bcrypt = require('bcryptjs');
-      const salt = await bcrypt.genSalt(12);
-      const hashedPassword = await bcrypt.hash(newPassword, salt);
-
-      await User.findByIdAndUpdate(user._id, { password: hashedPassword });
+      // Use the User model hook so hashing and validation stay centralized.
+      user.password = newPassword;
+      await user.save();
     }
 
     return successResponse(res, null, `Password reset successfully for ${teacher.firstName} ${teacher.lastName}`);
@@ -309,11 +315,7 @@ const getAttendanceAnalytics = async (req, res, next) => {
 
     let dateStr = date;
     if (!dateStr) {
-      const today = new Date();
-      const year = today.getFullYear();
-      const month = String(today.getMonth() + 1).padStart(2, '0');
-      const day = String(today.getDate()).padStart(2, '0');
-      dateStr = `${year}-${month}-${day}`;
+      dateStr = getTodayDateString();
     }
 
     const instituteId = req.user?.institute || req.user?.instituteId || null;

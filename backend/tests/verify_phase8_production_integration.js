@@ -1,6 +1,6 @@
 /**
  * Phase 8 Marksheet Module Master Production Integration Verification Script
- * Project: Little Flower English School (LFES) ERP
+ * Project: Sorabyte Public School (LFES) ERP
  * 
  * Verifies:
  * 1. Monthly Class Matrix Report data format (dynamic subject columns, rank sorting, percentage, grade).

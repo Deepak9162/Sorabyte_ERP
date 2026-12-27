@@ -75,11 +75,11 @@ const cleanupData = async () => {
     // This ensures the user can still log in after cleanup
     const adminUser = await User.create({
       name: 'Sorabyte Administrator',
-      email: 'admin@lfes.com',
+      email: 'admin@sorabyte.in',
       password: 'password123',
       role: 'admin',
     });
-    console.log('Recreated default admin: admin@lfes.com / password123');
+    console.log('Recreated default admin: admin@sorabyte.in / password123');
 
     console.log('Cleanup complete. System is fresh!');
     process.exit(0);

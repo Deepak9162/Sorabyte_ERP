@@ -1,6 +1,6 @@
 /**
  * Phase 23 Master Production Readiness & Security Audit Suite
- * Little Flower English School (LFES) School ERP
+ * Sorabyte Public School (LFES) School ERP
  * 
  * Verifies data integrity, security IDOR protection, unpublished result security,
  * isolation rules, business logic correctness, performance budgets, and end-to-end

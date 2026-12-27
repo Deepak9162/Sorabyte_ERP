@@ -64,3 +64,7 @@ output.log
 output.txt
 ver_out.txt
 check_students_diag.js
+# Local-only teacher portal reference materials
+/Teacher_UI_For_Update/
+Fee_Collection_UI&Prompts
+

@@ -1,6 +1,6 @@
 /**
  * Seed Production Exams Script
- * Little Flower English School (LFES) School ERP
+ * Sorabyte Public School (LFES) School ERP
  * 
  * Cleans up temporary test classes/exams and seeds complete, dynamic exam records,
  * subject configurations, student marks, teacher remarks, co-scholastic grades,
@@ -33,7 +33,7 @@ async function seedProductionExams() {
     if (!adminUser) {
       adminUser = await User.create({
         name: 'Sorabyte Administrator',
-        email: 'admin@lfes.com',
+        email: 'admin@sorabyte.in',
         password: 'password123',
         role: 'admin',
       });

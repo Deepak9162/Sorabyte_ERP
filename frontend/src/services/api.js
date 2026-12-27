@@ -2,24 +2,9 @@ import axios from 'axios';
 
 let abortController = new AbortController();
 
-const getApiBaseUrl = () => {
-  let url = import.meta.env.VITE_API_BASE_URL;
-  if (!url || typeof url !== 'string' || !url.trim()) {
-    if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-      url = 'https://sorabyte-erp.onrender.com/api';
-    } else {
-      url = 'http://localhost:5000/api';
-    }
-  }
-  url = url.trim().replace(/\/+$/, '');
-  if (!url.endsWith('/api')) {
-    url += '/api';
-  }
-  return url;
-};
-
 const api = axios.create({
-  baseURL: getApiBaseUrl(),
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://sorabyte-erp.onrender.com/api',
+  timeout: 20000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -52,7 +37,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (axios.isCancel(error) || error.name === 'CanceledError' || error.name === 'AbortError') {
-      return new Promise(() => {}); // Silent return for canceled requests
+      return Promise.reject(error); // Always settle callers so UI loading states can recover
     }
     return Promise.reject(error);
   }

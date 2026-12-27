@@ -384,40 +384,40 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
       {/* The Printable A4 Receipt Container */}
       <div
         id="receipt-content"
-        className="bg-white border border-gray-200 rounded-3xl p-4 md:p-8 space-y-5 relative shadow-md print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none"
+        className="bg-white border border-gray-200 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 md:p-8 space-y-4 sm:space-y-5 relative overflow-hidden shadow-md print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none"
       >
         {/* Anti-fraud background watermark */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-[0.02] pointer-events-none select-none rotate-12">
-          <ShieldCheck size={500} />
+        <div className="absolute inset-0 flex items-center justify-center opacity-[0.02] pointer-events-none select-none rotate-12 overflow-hidden">
+          <ShieldCheck size={420} className="max-w-full" />
         </div>
 
         {/* 1. Header Section */}
-        <div className="flex flex-row justify-between items-start border-b-2 border-gray-150 pb-4 gap-3 relative">
+        <div className="flex flex-col sm:flex-row justify-between items-start border-b-2 border-gray-150 pb-4 gap-3 relative">
           <div className="flex items-center gap-3 min-w-0">
-            <SchoolLogo className="w-12 h-12 md:w-16 md:h-16 shrink-0" />
+            <SchoolLogo className="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-sm md:text-xl font-black text-indigo-900 tracking-tight leading-tight truncate">
-                SORABYTE
+              <h1 className="text-[13px] sm:text-base md:text-xl font-black text-indigo-900 tracking-tight leading-tight break-words">
+                SORABYTE PUBLIC SCHOOL
               </h1>
-              <p className="text-[9px] md:text-xs font-bold text-gray-500 mt-0.5 leading-snug">
-                Dindayalpur, Siwan, Bihar
+              <p className="text-[10px] md:text-xs font-bold text-gray-500 mt-0.5 leading-snug">
+                School Campus, City, State
               </p>
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[8px] md:text-[10px] font-black text-orange-500 uppercase tracking-widest mt-1">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] md:text-[10px] font-black text-orange-500 uppercase tracking-wider mt-1">
                 <span className="flex items-center gap-1">
-                  <Globe size={10} /> www.lfessiwan.in
+                  <Globe size={10} /> www.sorabyte.in
                 </span>
                 <span className="flex items-center gap-1">
-                  <Phone size={10} /> +91 82946 80282
+                  <Phone size={10} /> +91 00000 00000
                 </span>
               </div>
             </div>
           </div>
-          <div className="text-right shrink-0 flex flex-col items-end">
-            <div className="inline-block px-3 py-1 bg-orange-50 text-orange-600 rounded-full text-[9px] md:text-xs font-black uppercase tracking-widest mb-1 border border-orange-100">
+          <div className="text-left sm:text-right shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2">
+            <div className="inline-block px-3 py-1 bg-orange-50 text-orange-600 rounded-full text-[9px] md:text-xs font-black uppercase tracking-widest border border-orange-100 whitespace-nowrap">
               Fee Collection Receipt
             </div>
-            <p className="text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-wider">
-              Academic Session: <span className="text-gray-900">{session}</span>
+            <p className="text-[9px] md:text-[10px] font-black text-gray-400 uppercase tracking-wider whitespace-nowrap">
+              Session: <span className="text-gray-900">{session}</span>
             </p>
           </div>
         </div>
@@ -550,54 +550,112 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
                 </th>
                 <th className="px-5 py-3 text-[11px] font-extrabold">Month</th>
                 <th className="px-5 py-3 text-right text-[11px] font-extrabold">
-                  Amount
-                </th>
-                <th className="px-5 py-3 text-right text-[11px] font-extrabold">
-                  Discount
+                  Billed Amt
                 </th>
                 <th className="px-5 py-3 text-right text-[11px] font-extrabold">
                   Paid Amount
                 </th>
+                <th className="px-5 py-3 text-right text-[11px] font-extrabold">
+                  Balance Due
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-150">
-              {(tuitionPaid > 0 || (transportPaid === 0 && customFeesPaid.length === 0)) && (
-                <tr className="hover:bg-gray-50/50 transition-colors">
-                  <td className="px-5 py-3 font-extrabold text-gray-900">
-                    {transaction.type || "Tuition"} Fee
-                  </td>
-                  <td className="px-5 py-3 font-semibold text-gray-550">
-                    {monthsPaid}
-                  </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-600">
-                    {formatToINR(tuitionPaid > 0 ? tuitionPaid : totalAmount)}
-                  </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-400">
-                    ₹0.00
-                  </td>
-                  <td className="px-5 py-3 text-right font-extrabold text-gray-900">
-                    {formatToINR(tuitionPaid > 0 ? tuitionPaid : totalAmount)}
-                  </td>
-                </tr>
-              )}
-              {transportPaid > 0 && (
-                <tr className="bg-gray-50/20 hover:bg-gray-50/50 transition-colors">
-                  <td className="px-5 py-3 font-extrabold text-gray-900">
-                    Transport Fee
-                  </td>
-                  <td className="px-5 py-3 font-semibold text-gray-550">
-                    {monthsPaid}
-                  </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-600">
-                    {formatToINR(transportPaid)}
-                  </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-400">
-                    ₹0.00
-                  </td>
-                  <td className="px-5 py-3 text-right font-extrabold text-gray-900">
-                    {formatToINR(transportPaid)}
-                  </td>
-                </tr>
+              {Array.isArray(transaction.allocations) && transaction.allocations.length > 0 ? (
+                transaction.allocations.flatMap((alloc, aIdx) => {
+                  const rows = [];
+                  const tuPaid = Number(alloc.tuitionAmount || 0);
+                  const trPaid = Number(alloc.transportAmount || 0);
+                  const tuBilled = Number(alloc.tuitionBilled || tuPaid);
+                  const trBilled = Number(alloc.transportBilled || trPaid);
+                  const tuDue = Math.max(0, tuBilled - tuPaid);
+                  const trDue = Math.max(0, trBilled - trPaid);
+                  const isDuePayment = Number(alloc.previouslyPaid || 0) > 0;
+                  if (tuPaid > 0 || tuBilled > 0) {
+                    rows.push(
+                      <tr key={`alloc-tu-${aIdx}`} className="hover:bg-gray-50/50 transition-colors">
+                        <td className="px-5 py-3 font-extrabold text-gray-900">
+                          {isDuePayment ? "Tuition Fee (Due)" : "Tuition Fee"}
+                        </td>
+                        <td className="px-5 py-3 font-semibold text-gray-600">
+                          {alloc.month}
+                        </td>
+                        <td className="px-5 py-3 text-right font-semibold text-gray-700 tabular-nums">
+                          {formatToINR(tuBilled)}
+                        </td>
+                        <td className="px-5 py-3 text-right font-extrabold text-emerald-700 tabular-nums">
+                          {formatToINR(tuPaid)}
+                        </td>
+                        <td className={`px-5 py-3 text-right font-extrabold tabular-nums ${tuDue > 0 ? "text-rose-600" : "text-gray-400"}`}>
+                          {formatToINR(tuDue)}
+                        </td>
+                      </tr>
+                    );
+                  }
+                  if (trPaid > 0 || trBilled > 0) {
+                    rows.push(
+                      <tr key={`alloc-tr-${aIdx}`} className="bg-gray-50/20 hover:bg-gray-50/50 transition-colors">
+                        <td className="px-5 py-3 font-extrabold text-gray-900">
+                          {isDuePayment ? "Transport Fee (Due)" : "Transport Fee"}
+                        </td>
+                        <td className="px-5 py-3 font-semibold text-gray-600">
+                          {alloc.month}
+                        </td>
+                        <td className="px-5 py-3 text-right font-semibold text-gray-700 tabular-nums">
+                          {formatToINR(trBilled)}
+                        </td>
+                        <td className="px-5 py-3 text-right font-extrabold text-emerald-700 tabular-nums">
+                          {formatToINR(trPaid)}
+                        </td>
+                        <td className={`px-5 py-3 text-right font-extrabold tabular-nums ${trDue > 0 ? "text-rose-600" : "text-gray-400"}`}>
+                          {formatToINR(trDue)}
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return rows;
+                })
+              ) : (
+                <>
+                  {(tuitionPaid > 0 || (transportPaid === 0 && customFeesPaid.length === 0)) && (
+                    <tr className="hover:bg-gray-50/50 transition-colors">
+                      <td className="px-5 py-3 font-extrabold text-gray-900">
+                        {transaction.type || "Tuition"} Fee
+                      </td>
+                      <td className="px-5 py-3 font-semibold text-gray-550">
+                        {monthsPaid}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium text-gray-600 tabular-nums">
+                        {formatToINR(tuitionPaid > 0 ? tuitionPaid : totalAmount)}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium text-gray-400 tabular-nums">
+                        ₹0.00
+                      </td>
+                      <td className="px-5 py-3 text-right font-extrabold text-gray-900 tabular-nums">
+                        {formatToINR(tuitionPaid > 0 ? tuitionPaid : totalAmount)}
+                      </td>
+                    </tr>
+                  )}
+                  {transportPaid > 0 && (
+                    <tr className="bg-gray-50/20 hover:bg-gray-50/50 transition-colors">
+                      <td className="px-5 py-3 font-extrabold text-gray-900">
+                        Transport Fee
+                      </td>
+                      <td className="px-5 py-3 font-semibold text-gray-550">
+                        {monthsPaid}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium text-gray-600 tabular-nums">
+                        {formatToINR(transportPaid)}
+                      </td>
+                      <td className="px-5 py-3 text-right font-medium text-gray-400 tabular-nums">
+                        ₹0.00
+                      </td>
+                      <td className="px-5 py-3 text-right font-extrabold text-gray-900 tabular-nums">
+                        {formatToINR(transportPaid)}
+                      </td>
+                    </tr>
+                  )}
+                </>
               )}
               {customFeesPaid.length > 0 && customFeesPaid.map((cf, idx) => (
                 <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
@@ -612,13 +670,13 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
                   <td className="px-5 py-3 font-semibold text-gray-550">
                     {monthsPaid}
                   </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-600">
+                  <td className="px-5 py-3 text-right font-medium text-gray-600 tabular-nums">
                     {formatToINR(cf.amount)}
                   </td>
-                  <td className="px-5 py-3 text-right font-medium text-gray-400">
+                  <td className="px-5 py-3 text-right font-medium text-gray-400 tabular-nums">
                     ₹0.00
                   </td>
-                  <td className="px-5 py-3 text-right font-extrabold text-gray-900">
+                  <td className="px-5 py-3 text-right font-extrabold text-gray-900 tabular-nums">
                     {formatToINR(cf.amount)}
                   </td>
                 </tr>
@@ -627,15 +685,111 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
           </table>
         </div>
 
-        {/* 5. Total Summary & Amount in Words */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          <div className="border border-gray-150 rounded-2xl p-4 bg-gray-50/30">
-            <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block mb-1">
-              Amount in Words
-            </span>
-            <p className="text-xs font-black text-gray-800 italic leading-relaxed">
-              {numberToWords(totalAmount)}
-            </p>
+        {/* 4b. Detailed Per-Month Payment Breakdown (matching v3 receipt details format) */}
+        {(Array.isArray(transaction.allocations) && transaction.allocations.length > 0) && (
+          <div className="border border-emerald-200/80 rounded-2xl p-4 bg-emerald-50/25 space-y-3 text-xs">
+            <div className="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider">
+              Payment Details
+            </div>
+            <div className="space-y-2.5">
+              {transaction.allocations.map((alloc, idx) => {
+                const tAmt = Number(alloc.tuitionAmount || 0);
+                const trAmt = Number(alloc.transportAmount || 0);
+                const remAmt = Math.max(0, Number(alloc.remainingDue || 0));
+                const rowReceived = tAmt + trAmt;
+                if (rowReceived <= 0) return null;
+                const detailParts = [];
+                if (tAmt > 0) detailParts.push(`Tuition Fee: ${formatToINR(tAmt)}`);
+                if (trAmt > 0) detailParts.push(`Transport Fee: ${formatToINR(trAmt)}`);
+                return (
+                  <div key={`det-${alloc.month}-${idx}`} className="border-b border-emerald-100 last:border-b-0 pb-2 last:pb-0">
+                    <div className="font-extrabold text-emerald-800">
+                      {alloc.month} · Received {formatToINR(rowReceived)}
+                    </div>
+                    <div className="text-[11px] font-medium text-gray-600 mt-0.5 tabular-nums">
+                      {detailParts.join(" · ")}
+                    </div>
+                    <div className="text-[11px] font-semibold text-gray-700 mt-0.5 tabular-nums">
+                      Received: {formatToINR(rowReceived)} | Remaining:{" "}
+                      <span className={remAmt > 0 ? "text-rose-600 font-extrabold" : "text-emerald-700 font-extrabold"}>
+                        {formatToINR(remAmt)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+              {customFeesPaid.length > 0 && customFeesPaid.map((cf, cIdx) => (
+                <div key={`det-cf-${cIdx}`} className="border-b border-emerald-100 last:border-b-0 pb-2 last:pb-0">
+                  <div className="font-extrabold text-emerald-800">
+                    {cf.name} · Received {formatToINR(cf.amount)}
+                  </div>
+                  {cf.remarks && (
+                    <div className="text-[11px] font-medium text-gray-600 mt-0.5">{cf.remarks}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 5. Total Summary, Amount in Words, QR & Principal Stamp (compact 2-column A4 fit) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          <div className="flex flex-col justify-between gap-4">
+            <div className="border border-gray-150 rounded-2xl p-4 bg-gray-50/30">
+              <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block mb-1">
+                Amount in Words
+              </span>
+              <p className="text-xs font-black text-gray-800 italic leading-relaxed">
+                {numberToWords(totalAmount)}
+              </p>
+            </div>
+
+            {/* QR Verification + Principal Stamp & Signature inside left free space */}
+            <div className="flex flex-wrap justify-between items-end gap-3 pt-2 border-t border-gray-100">
+              {/* QR Verification */}
+              <div className="flex items-center gap-2.5">
+                <div className="w-16 h-16 border border-gray-200 rounded-xl p-1 bg-white shrink-0 shadow-sm flex items-center justify-center">
+                  <img
+                    src={qrCodeUrl}
+                    alt="Verification QR Code"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-[9px] font-black text-gray-900 tracking-tight uppercase flex items-center gap-1">
+                    <ShieldCheck size={11} className="text-emerald-600" /> Verified
+                  </p>
+                  <p className="text-[7px] text-gray-400 font-bold uppercase leading-tight">
+                    Scan to Verify
+                  </p>
+                  <p className="text-[7px] text-gray-450 font-mono tracking-tighter max-w-[110px] truncate">
+                    ID: {receiptNo}
+                  </p>
+                </div>
+              </div>
+
+              {/* Overlapping Stamp & Signature */}
+              <div className="relative text-right w-40 h-28 flex flex-col justify-end items-end shrink-0">
+                <img
+                  src="/assets/official/principal-signature.png"
+                  alt="Principal Signature"
+                  className="absolute bottom-9 right-2 w-24 h-auto z-20 pointer-events-none select-none"
+                />
+                <img
+                  src="/assets/official/school-stamp.png"
+                  alt="Official School Stamp"
+                  className="absolute bottom-3 right-6 w-28 h-auto z-10 opacity-85 pointer-events-none select-none"
+                />
+                <div className="w-full border-t border-gray-200 pt-1 relative z-30 bg-white/70 backdrop-blur-sm text-right">
+                  <p className="text-[9px] font-black text-gray-900 leading-none">
+                    Principal
+                  </p>
+                  <p className="text-[7px] font-bold text-gray-400 mt-0.5 leading-none">
+                    Sorabyte Public School
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* <div className="bg-indigo-900 text-white rounded-2xl p-5 space-y-2.5 shadow-md">
@@ -662,73 +816,35 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
                 {formatToINR(totalAmount)}
               </span>
             </div>
-            <div className="flex justify-between items-center text-xs font-bold">
-              <span>Paid Amount</span>
-              <span className="text-emerald-400 font-extrabold">
-                {formatToINR(totalAmount)}
-              </span>
-            </div>
-            <div className="flex justify-between items-center text-xs font-bold opacity-80 border-t border-white/5 pt-1.5">
-              <span>Balance Due</span>
-              <span>₹0.00</span>
-            </div>
+            {(() => {
+              const balanceDue = Math.max(0, Number(transaction.balanceDueAfterPayment || 0));
+              const totalBilledForReceipt = totalAmount + balanceDue;
+              return (
+                <>
+                  <div className="flex justify-between items-center text-xs font-bold">
+                    <span>Total Billed (Included)</span>
+                    <span className="tabular-nums">{formatToINR(totalBilledForReceipt)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs font-bold">
+                    <span>Paid Amount</span>
+                    <span className="text-emerald-600 font-extrabold tabular-nums">
+                      {formatToINR(totalAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs font-bold border-t border-gray-200 pt-1.5">
+                    <span>Balance Due</span>
+                    <span className={balanceDue > 0 ? "text-rose-600 font-extrabold tabular-nums" : "text-emerald-700 font-extrabold tabular-nums"}>
+                      {formatToINR(balanceDue)}
+                    </span>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 
-        {/* 6. Footer, Verification & Stamp / Signature Area */}
-        <div className="flex flex-row justify-between items-end gap-4 pt-4 border-t border-gray-100 relative">
-          {/* QR Verification */}
-          <div className="flex items-center gap-3">
-            <div className="w-16 h-16 md:w-20 md:h-20 border border-gray-200 rounded-xl p-1 bg-white shrink-0 shadow-sm flex items-center justify-center">
-              <img
-                src={qrCodeUrl}
-                alt="Verification QR Code"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div className="space-y-0.5">
-              <p className="text-[9px] md:text-[10px] font-black text-gray-900 tracking-tight uppercase flex items-center gap-1">
-                <ShieldCheck size={11} className="text-emerald-600" /> Verified
-                Record
-              </p>
-              <p className="text-[7px] md:text-[8px] text-gray-400 font-bold uppercase leading-tight">
-                Scan to Verify
-              </p>
-              <p className="text-[7px] md:text-[8px] text-gray-450 font-mono tracking-tighter max-w-[150px] truncate">
-                ID: {receiptNo}
-              </p>
-            </div>
-          </div>
-
-          {/* Overlapping Stamp & Signature */}
-          <div className="relative text-right w-32 md:w-40 h-24 md:h-28 flex flex-col justify-end items-end shrink-0">
-            {/* The Signature Image */}
-            <img
-              src="/assets/official/principal-signature.png"
-              alt="Principal Signature"
-              className="absolute bottom-9 right-2 w-20 md:w-24 h-auto z-20 pointer-events-none select-none"
-            />
-
-            {/* Overlapping Stamp Image (20-30% overlap, 75-80% opacity) */}
-            <img
-              src="/assets/official/school-stamp.png"
-              alt="Official School Stamp"
-              className="absolute bottom-5 right-6 w-16 md:w-20 h-auto z-10 opacity-75 pointer-events-none select-none"
-            />
-
-            <div className="w-full border-t border-gray-200 pt-1.5 relative z-30 bg-white/70 backdrop-blur-sm text-right">
-              <p className="text-[9px] md:text-[10px] font-black text-gray-900 leading-none">
-                Principal
-              </p>
-              <p className="text-[7px] md:text-[8px] font-bold text-gray-400 mt-0.5 leading-none">
-                Sorabyte
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 7. Legal Disclaimer Footer */}
-        <div className="border-t border-gray-100 pt-4 text-center space-y-1">
+        {/* 6. Legal Disclaimer Footer */}
+        <div className="border-t border-gray-100 pt-3 text-center space-y-1">
           <p className="text-[8px] text-gray-400 font-bold tracking-tight">
             * This is a computer-generated fee receipt and does not require a
             physical signature.

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -29,6 +29,33 @@ import { useAuth } from "../context/AuthContext";
 import { cn } from "../utils/cn";
 import SchoolLogo from "../components/ui/SchoolLogo";
 import NotificationDropdown from "../components/NotificationDropdown";
+import TeacherShell from "../components/teacher-portal/TeacherShell";
+
+const prefetchedRoutes = new Set();
+const ROUTE_PREFETCH_MAP = {
+  "/students": () => import("../pages/student/StudentList"),
+  "/fees": () => import("../pages/FeeCollection"),
+  "/attendance": () => import("../pages/Attendance"),
+  "/admission-requests": () => import("../pages/admission/AdmissionRequestList"),
+  "/teachers": () => import("../pages/TeacherManagement"),
+  "/id-cards": () => import("../pages/admin/IdentityCardManagement"),
+  "/classes": () => import("../pages/ClassManagement"),
+  "/reports": () => import("../pages/FeeReports"),
+  "/reports/fees-register": () => import("../pages/FeeReportsRegister"),
+  "/homework": () => import("../pages/admin/AdminHomework"),
+  "/academic/exams/dashboard": () => import("../pages/exams/ExamDashboard"),
+  "/academic/exams/marks-entry": () => import("../pages/MarksEntry"),
+};
+
+function prefetchRoute(path) {
+  if (!path || prefetchedRoutes.has(path)) return;
+  const loader = ROUTE_PREFETCH_MAP[path];
+  if (!loader) return;
+  prefetchedRoutes.add(path);
+  loader().catch(() => {
+    prefetchedRoutes.delete(path);
+  });
+}
 
 const routeHeaderConfig = {
   "/dashboard": {
@@ -41,16 +68,17 @@ const routeHeaderConfig = {
     title: "Admin Dashboard",
     description: "Welcome back! Here's a summary of the school's performance.",
   },
+  "/reports/fees-register": {
+    category: "Finance & Fee Reports",
+    title: "Fee Reports & Statements",
+    description: "Review live fee collections, student fee registers, outstanding balances and concessions.",
+  },
   "/fees": {
     category: "ERP Finance Hub",
     title: "Finances & Fee Center",
     description:
       "Monitor class performance, expected collection ratio, and record student receipts.",
   },
-  "/fees/setup": { category: "Finance & Fee Management", title: "Dynamic Fee Setup", description: "Configure academic sessions, fee heads, class structures, assignments and billing." },
-  "/fees/billing-authority": { category: "Finance & Fee Management", title: "Billing Authority Management", description: "Review cutover eligibility and manage audited billing authority transitions." },
-  "/fees/v2-reversals": { category: "Finance & Fee Management", title: "V2 Payment Reversals", description: "Search V2 receipts, request reversals and review approval history." },
-  "/reports/fees-v2": { category: "Finance & Fee Reports", title: "V2 Financial Reports", description: "Review paise-native collections, outstanding balances and allocations." },
   "/classes": {
     category: "Academic Setup",
     title: "Class Management",
@@ -257,7 +285,7 @@ const getRouteHeader = (path, getPageTitle) => {
 
   return (
     routeHeaderConfig[path] || {
-      category: "Sorabyte",
+      category: "Sorabyte Educational Enterprise",
       title: getPageTitle(),
       description: "School ERP Management Hub",
     }
@@ -270,6 +298,20 @@ const Layout = ({ children }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+
+  // Idle background prefetch of most-used Admin pages so clicks open instantly
+  useEffect(() => {
+    if (String(user?.role || "").toLowerCase() !== "admin") return;
+    const warm = () => {
+      ["/students", "/fees", "/attendance", "/admission-requests"].forEach(prefetchRoute);
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(t);
+  }, [user?.role]);
 
   React.useEffect(() => {
     const mainEl = document.getElementById("main-scroll-container");
@@ -444,15 +486,25 @@ const Layout = ({ children }) => {
       icon: CreditCard,
       roles: ["admin"],
     },
-    { id: "fee-setup", path: "/fees/setup", label: "Fee Setup", icon: BookOpen, roles: ["admin"] },
-    { id: "billing-authority", path: "/fees/billing-authority", label: "Billing Authority", icon: ShieldCheck, roles: ["admin"] },
-    { id: "v2-reversals", path: "/fees/v2-reversals", label: "V2 Payment Reversals", icon: ShieldCheck, roles: ["admin"] },
-    { id: "v2-financial-reports", path: "/reports/fees-v2", label: "V2 Financial Reports", icon: BarChart3, roles: ["admin"] },
+    {
+      id: "fee-reports-register",
+      path: "/reports/fees-register",
+      label: "Reports",
+      icon: BarChart3,
+      roles: ["admin"],
+    },
     {
       id: "analytics",
       path: "/reports/attendance",
       label: "Attendance Analytics",
       icon: BarChart3,
+      roles: ["admin"],
+    },
+    {
+      id: "id-cards",
+      path: "/id-cards",
+      label: "ID Cards & QR",
+      icon: ShieldCheck,
       roles: ["admin"],
     },
     {
@@ -478,6 +530,10 @@ const Layout = ({ children }) => {
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
   const toggleMobileMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
 
+  const activeItem = filteredMenu.find((item) =>
+    location.pathname.startsWith(item.path),
+  );
+  const activeTabLabel = activeItem ? activeItem.label : "Dashboard";
 
   const getPageTitle = () => {
     const path = location.pathname;
@@ -487,7 +543,9 @@ const Layout = ({ children }) => {
     if (path.includes("/idcard")) return "ID Card Console";
     if (path === "/students/new") return "Enroll Student";
     if (path === "/students/bulk-idcards") return "Bulk ID Cards";
+    if (path === "/reports/fees-register") return "Fee Reports & Statements";
     if (path === "/reports/attendance") return "Attendance Analytics";
+    if (path === "/id-cards") return "ID Card Management";
     if (path === "/admin/credentials") return "Credentials Manager";
     if (path === "/academic/timetable") return "Timetable Management";
     if (path === "/academic/subjects") return "Subject Master";
@@ -523,18 +581,33 @@ const Layout = ({ children }) => {
 
   const headerInfo = getRouteHeader(location.pathname, getPageTitle);
 
-  const isTeacher = String(user?.role || "").toLowerCase() === "teacher";
-  const teacherOwnsShell =
-    location.pathname === "/dashboard" ||
-    location.pathname === "/" ||
-    location.pathname.startsWith("/teacher/") ||
-    location.pathname.startsWith("/attendance") ||
-    location.pathname.startsWith("/academic/exams/dashboard") ||
-    location.pathname.startsWith("/admissions/requests");
-  if (isTeacher && teacherOwnsShell) return children;
+  if (String(user?.role || "").toLowerCase() === "teacher") {
+    const ownsOwnShell =
+      location.pathname === "/dashboard" ||
+      location.pathname === "/" ||
+      location.pathname.startsWith("/teacher/profile") ||
+      location.pathname.startsWith("/teacher/my-attendance") ||
+      location.pathname.startsWith("/teacher/homework") ||
+      location.pathname.startsWith("/teacher/timetable") ||
+      location.pathname.startsWith("/teacher/students") ||
+      location.pathname.startsWith("/teacher/notices") ||
+      location.pathname.startsWith("/admissions/requests") ||
+      location.pathname.startsWith("/academic/exams/dashboard") ||
+      location.pathname.startsWith("/attendance");
+    if (ownsOwnShell) return children;
+    return (
+      <TeacherShell
+        headerCategory={headerInfo.category}
+        headerTitle={headerInfo.title}
+        headerSubtitle={headerInfo.description}
+      >
+        {children}
+      </TeacherShell>
+    );
+  }
 
   return (
-    <div className="flex h-screen bg-[#FAFAFA] overflow-hidden font-sans scroll-smooth">
+    <div className="flex h-screen h-[100dvh] max-h-[100dvh] bg-[#FAFAFA] overflow-hidden font-sans scroll-smooth">
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
         <div
@@ -546,7 +619,7 @@ const Layout = ({ children }) => {
       {/* Sidebar (Desktop & Mobile Drawer) */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-[70] md:sticky md:top-0 h-screen bg-slate-50/95 border-r border-slate-200/80 transition-all duration-200 ease-in-out flex flex-col shadow-xl md:shadow-none overflow-hidden shrink-0",
+          "fixed inset-y-0 left-0 z-[70] md:sticky md:top-0 h-[100dvh] min-h-0 max-h-[100dvh] box-border bg-slate-50/95 border-r border-slate-200/80 transition-all duration-200 ease-in-out flex flex-col shadow-xl md:shadow-none overflow-hidden shrink-0",
           isSidebarOpen ? "md:w-[245px]" : "md:w-[68px]",
           isMobileMenuOpen
             ? "translate-x-0 w-[240px]"
@@ -557,7 +630,7 @@ const Layout = ({ children }) => {
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-orange-500 to-orange-600 z-10" />
 
         {/* Sidebar Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200/80 bg-white">
+        <div className="h-16 min-h-16 shrink-0 box-border flex items-center justify-between px-4 border-b border-slate-200/80 bg-white">
           <div
             className={cn(
               "flex items-center gap-2 overflow-hidden",
@@ -580,16 +653,19 @@ const Layout = ({ children }) => {
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1.5 custom-scrollbar">
+        <nav className="flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y py-3 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-1.5 custom-scrollbar [-webkit-overflow-scrolling:touch] [scrollbar-gutter:stable]">
           {filteredMenu.map((item) => {
             const isActive = location.pathname === item.path;
             return (
               <Link
                 key={item.id}
                 to={item.path}
+                onMouseEnter={() => prefetchRoute(item.path)}
+                onFocus={() => prefetchRoute(item.path)}
+                onTouchStart={() => prefetchRoute(item.path)}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className={cn(
-                  "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl transition-all duration-150 group relative font-bold text-xs min-h-[42px] cursor-pointer",
+                  "w-full min-h-[42px] shrink-0 box-border flex items-center gap-2.5 px-3 py-2.5 rounded-2xl transition-all duration-150 group relative font-bold text-xs cursor-pointer",
                   isActive
                     ? "bg-white text-slate-900 shadow-sm border border-slate-200/80"
                     : "text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs border border-transparent",
@@ -599,9 +675,9 @@ const Layout = ({ children }) => {
                   <span className="w-1 h-5 bg-gradient-to-b from-orange-500 to-amber-500 rounded-full shrink-0 shadow-xs" />
                 )}
                 <item.icon
-                  size={18}
+                  size={20}
                   className={cn(
-                    "flex-shrink-0 transition-colors",
+                    "h-5 w-5 flex-shrink-0 transition-colors",
                     isActive
                       ? "text-orange-500 font-bold"
                       : "text-slate-400 group-hover:text-slate-700",
@@ -621,7 +697,7 @@ const Layout = ({ children }) => {
         </nav>
 
         {/* Sidebar Footer */}
-        <div className="p-3 border-t border-slate-200/60 hidden md:block bg-white">
+        <div className="shrink-0 box-border p-3 border-t border-slate-200/60 hidden md:block bg-white">
           <button
             onClick={toggleSidebar}
             className="w-full h-9 flex items-center justify-center text-slate-400 hover:text-orange-500 hover:bg-slate-50 rounded-xl transition-all cursor-pointer border border-transparent hover:border-slate-200/60 shadow-xs"
@@ -639,8 +715,9 @@ const Layout = ({ children }) => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         <header
           className={cn(
-            "h-16 bg-white/90 border-b border-slate-200/80 flex items-center justify-between px-3 sm:px-6 md:px-8 z-30 sticky top-0 transition-all duration-300 ease-out backdrop-blur-xl relative",
-            isScrolled && "bg-white/95 shadow-md shadow-slate-900/5 border-slate-200/90"
+            "h-16 border-b border-slate-200/80 flex items-center justify-between px-3 sm:px-6 md:px-8 z-30 sticky top-0 transition-shadow duration-200 ease-out relative",
+            location.pathname === "/fees" ? "bg-white" : "bg-white/90 backdrop-blur-xl",
+            isScrolled && "bg-white shadow-md shadow-slate-900/5 border-slate-200/90"
           )}
         >
           {/* Top Subtle 2px Pure Orange Accent Line inside Header */}
@@ -732,9 +809,14 @@ const Layout = ({ children }) => {
         {/* Content Wrapper */}
         <main
           id="main-scroll-container"
-          className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8 custom-scrollbar"
+          className={cn(
+            "flex-1 overflow-y-auto custom-scrollbar",
+            location.pathname === "/fees" ? "p-0" : "px-4 py-4 sm:px-6 lg:px-8"
+          )}
         >
-          <div className="max-w-7xl mx-auto pb-16">{children}</div>
+          <div className={location.pathname === "/fees" ? "w-full" : "max-w-7xl mx-auto pb-16"}>
+            {children}
+          </div>
         </main>
       </div>
     </div>

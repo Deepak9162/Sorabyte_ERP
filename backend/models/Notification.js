@@ -45,4 +45,7 @@ const notificationSchema = new mongoose.Schema(
   }
 );
 
+// Auto-delete all notifications after 24 hours (whether read or unread)
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86400 });
+
 module.exports = mongoose.model('Notification', notificationSchema);

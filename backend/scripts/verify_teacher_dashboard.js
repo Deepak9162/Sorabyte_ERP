@@ -15,7 +15,7 @@ const verify = async () => {
     console.log('Connected to MongoDB for verification...');
 
     // Find Sunita Sharma's User Account
-    const user = await User.findOne({ email: 'sunita@lfes.com' });
+    const user = await User.findOne({ email: 'sunita@sorabyte.in' });
     if (!user) {
       console.error('VERIFICATION FAILED: Sunita Sharma User account not found.');
       process.exit(1);

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  CalendarOff,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -34,6 +35,15 @@ const getIndiaDateKey = (date = new Date()) =>
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+
+const isSchoolSunday = (dateKey) => {
+  if (!dateKey) return false;
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    timeZone: SCHOOL_TIMEZONE,
+    weekday: "short",
+  }).format(new Date(`${dateKey}T12:00:00+05:30`));
+  return weekday === "Sun";
+};
 
 const formatPunchTime = (value) => {
   if (!value) return "";
@@ -86,6 +96,29 @@ const writeCachedTodayRecord = (userId, dateKey, record) => {
   }
 };
 
+const readCachedDashboardMeta = (userId, dateKey) => {
+  if (!userId || !dateKey) return null;
+  try {
+    const raw = sessionStorage.getItem(`tp_dash_meta:${userId}:${dateKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCachedDashboardMeta = (userId, dateKey, patch) => {
+  if (!userId || !dateKey) return;
+  try {
+    const key = `tp_dash_meta:${userId}:${dateKey}`;
+    const prev = readCachedDashboardMeta(userId, dateKey) || {};
+    sessionStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
 const getAttendanceStatusMeta = (status = "") => {
   const s = String(status).trim().toLowerCase();
   if (s === "absent") return { cls: "is-absent", Icon: XCircle };
@@ -102,21 +135,35 @@ const TeacherDashboard = () => {
   const [now, setNow] = useState(() => new Date());
   const [schoolDateKey, setSchoolDateKey] = useState(() => getIndiaDateKey());
   const userId = user?.id || user?._id || "";
-  const [classTeacherOf, setClassTeacherOf] = useState([]);
-  const [teacherPhoto, setTeacherPhoto] = useState("");
-  const [absenceData, setAbsenceData] = useState(null);
-  const [absenceLoading, setAbsenceLoading] = useState(true);
+  const initialDateKey = getIndiaDateKey();
+  const initialMeta = readCachedDashboardMeta(userId, initialDateKey);
+  const [classTeacherOf, setClassTeacherOf] = useState(() =>
+    Array.isArray(initialMeta?.classTeacherOf) ? initialMeta.classTeacherOf : []
+  );
+  const [teacherPhoto, setTeacherPhoto] = useState(() => initialMeta?.photo || "");
+  const [absenceData, setAbsenceData] = useState(() => initialMeta?.absenceData ?? null);
+  const [absenceLoading, setAbsenceLoading] = useState(() => initialMeta?.absenceData === undefined);
 
   const [todayRecord, setTodayRecord] = useState(() => {
-    const cached = readCachedTodayRecord(userId, getIndiaDateKey());
+    const cached = readCachedTodayRecord(userId, initialDateKey);
     return cached === undefined ? null : cached;
   });
   const [attendanceLoading, setAttendanceLoading] = useState(() => {
-    return readCachedTodayRecord(userId, getIndiaDateKey()) === undefined;
+    return readCachedTodayRecord(userId, initialDateKey) === undefined;
+  });
+  const [holidayInfo, setHolidayInfo] = useState(() => {
+    if (initialMeta?.holidayInfo && typeof initialMeta.holidayInfo === "object") {
+      return initialMeta.holidayInfo;
+    }
+    return isSchoolSunday(initialDateKey)
+      ? { isHoliday: true, name: "Sunday", type: "Sunday" }
+      : { isHoliday: false, name: null, type: null };
   });
   const [markingState, setMarkingState] = useState("idle"); // idle | locating | marking
 
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(() =>
+    Number.isFinite(Number(initialMeta?.unreadCount)) ? Number(initialMeta.unreadCount) : 0
+  );
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [latestAnnouncement, setLatestAnnouncement] = useState(null);
@@ -137,7 +184,19 @@ const TeacherDashboard = () => {
 
   const loadDashboard = useCallback(async (targetDateKey) => {
     const cached = readCachedTodayRecord(userId, targetDateKey);
-    setAbsenceLoading(true);
+    const cachedMeta = readCachedDashboardMeta(userId, targetDateKey);
+    if (cachedMeta?.absenceData !== undefined) {
+      setAbsenceData(cachedMeta.absenceData);
+      setAbsenceLoading(false);
+    } else {
+      setAbsenceLoading(true);
+    }
+    if (Array.isArray(cachedMeta?.classTeacherOf)) {
+      setClassTeacherOf(cachedMeta.classTeacherOf);
+    }
+    if (cachedMeta?.unreadCount !== undefined && Number.isFinite(Number(cachedMeta.unreadCount))) {
+      setUnreadCount(Number(cachedMeta.unreadCount));
+    }
     if (cached === undefined) {
       setAttendanceLoading(true);
     } else {
@@ -145,24 +204,49 @@ const TeacherDashboard = () => {
       setAttendanceLoading(false);
     }
 
-    const [statsRes, myAttRes, countRes, announceRes] = await Promise.allSettled([
+    const [statsRes, myAttRes, countRes, noticeCountRes, holidayRes] = await Promise.allSettled([
       api.get("/teachers/dashboard/stats"),
       api.get("/attendance/staff/my-analysis"),
       api.get("/notifications/unread-count"),
-      api.get("/announcements/latest"),
+      api.get("/announcements/unread-count"),
+      api.get("/holidays/status", {
+        params: { date: targetDateKey, applicableTo: "Teachers" },
+      }),
     ]);
+
+    if (holidayRes.status === "fulfilled" && holidayRes.value?.data?.success) {
+      const h = holidayRes.value.data.data || {};
+      const nextHoliday = {
+        isHoliday: Boolean(h.isHoliday || h.isWorkingDay === false || isSchoolSunday(targetDateKey)),
+        name: h.name || h.reason || (isSchoolSunday(targetDateKey) ? "Sunday" : null),
+        type: h.type || (isSchoolSunday(targetDateKey) ? "Sunday" : null),
+      };
+      setHolidayInfo(nextHoliday);
+      writeCachedDashboardMeta(userId, targetDateKey, { holidayInfo: nextHoliday });
+    } else if (isSchoolSunday(targetDateKey)) {
+      const sunHoliday = { isHoliday: true, name: "Sunday", type: "Sunday" };
+      setHolidayInfo(sunHoliday);
+      writeCachedDashboardMeta(userId, targetDateKey, { holidayInfo: sunHoliday });
+    }
 
     if (statsRes.status === "fulfilled" && statsRes.value?.data?.success) {
       const payload = statsRes.value.data.data || {};
-      setClassTeacherOf(Array.isArray(payload.classTeacherOf) ? payload.classTeacherOf : []);
-      setAbsenceData(payload.extendedAbsenceAlerts || null);
+      const nextClassTeacherOf = Array.isArray(payload.classTeacherOf) ? payload.classTeacherOf : [];
+      const nextAbsenceData = payload.extendedAbsenceAlerts || null;
+      setClassTeacherOf(nextClassTeacherOf);
+      setAbsenceData(nextAbsenceData);
+      writeCachedDashboardMeta(userId, targetDateKey, {
+        classTeacherOf: nextClassTeacherOf,
+        absenceData: nextAbsenceData,
+        photo: payload.photo || "",
+      });
       if (payload.photo) {
         setTeacherPhoto(payload.photo);
         if (payload.photo !== user?.photo && typeof updateUser === "function") {
           updateUser({ photo: payload.photo });
         }
       }
-    } else {
+    } else if (cachedMeta?.absenceData === undefined) {
       setAbsenceData(null);
     }
     setAbsenceLoading(false);
@@ -188,13 +272,16 @@ const TeacherDashboard = () => {
     }
     setAttendanceLoading(false);
 
-    if (countRes.status === "fulfilled" && countRes.value?.data?.success) {
-      setUnreadCount(Number(countRes.value.data.data?.unreadCount || 0));
+    const notificationOk = countRes.status === "fulfilled" && countRes.value?.data?.success;
+    const noticeOk = noticeCountRes.status === "fulfilled" && noticeCountRes.value?.data?.success;
+    if (notificationOk || noticeOk) {
+      const notificationCount = notificationOk ? Number(countRes.value.data.data?.unreadCount || 0) : 0;
+      const noticeCount = noticeOk ? Number(noticeCountRes.value.data.data?.unreadCount || 0) : 0;
+      const totalUnread = notificationCount + noticeCount;
+      setUnreadCount(totalUnread);
+      writeCachedDashboardMeta(userId, targetDateKey, { unreadCount: totalUnread });
     }
-    if (announceRes.status === "fulfilled" && announceRes.value?.data?.success) {
-      setLatestAnnouncement(announceRes.value.data.data || null);
-    }
-  }, [updateUser, user?.photo, userId]);
+  }, []);
 
   useEffect(() => {
     loadDashboard(schoolDateKey);
@@ -237,7 +324,7 @@ const TeacherDashboard = () => {
   };
 
   const handleMarkPresent = () => {
-    if (todayRecord || markingState !== "idle") return;
+    if (isHoliday || todayRecord || markingState !== "idle") return;
     if (!navigator.geolocation) {
       addToast("Geolocation is not supported by your browser.", "error");
       return;
@@ -277,9 +364,11 @@ const TeacherDashboard = () => {
   };
 
   const isMarked = Boolean(todayRecord);
+  const isHoliday = Boolean(holidayInfo?.isHoliday || isSchoolSunday(schoolDateKey));
+  const holidayReason = holidayInfo?.name || (isSchoolSunday(schoolDateKey) ? "Sunday" : "Holiday");
   const statusMeta = getAttendanceStatusMeta(todayRecord?.status);
   const StatusIcon = statusMeta.Icon;
-  const statusText = attendanceLoading && !isMarked
+  const statusText = attendanceLoading && !isMarked && !isHoliday
     ? "Checking today's record..."
     : isMarked
       ? `${todayRecord.status || "Present"}${
@@ -287,7 +376,9 @@ const TeacherDashboard = () => {
             ? ` · ${formatPunchTime(todayRecord.markedAt || todayRecord.checkInTime || todayRecord.createdAt)}`
             : ""
         }`
-      : "Not marked yet";
+      : isHoliday
+        ? `Holiday · ${holidayReason}`
+        : "Not marked yet";
 
   const alertCount = Number(absenceData?.totalAlertCount || 0);
   const hasAbsenceAlert = alertCount > 0;
@@ -338,13 +429,17 @@ const TeacherDashboard = () => {
     >
       {/* Today's Attendance Card */}
       <section
-        className={`tp-checkin ${isMarked ? `is-done ${statusMeta.cls}` : ""}`}
+        className={`tp-checkin ${isMarked ? `is-done ${statusMeta.cls}` : isHoliday ? "is-holiday" : ""}`}
         aria-label="Today's personal attendance"
       >
         <div className="tp-calendar" aria-hidden="true">
           {getSchoolDayNumber(now)}
           <span className="tp-calendar-check">
-            <Check size={16} strokeWidth={3} />
+            {isHoliday && !isMarked ? (
+              <CalendarOff size={15} strokeWidth={2.5} />
+            ) : (
+              <Check size={16} strokeWidth={3} />
+            )}
           </span>
         </div>
 
@@ -359,7 +454,7 @@ const TeacherDashboard = () => {
             type="button"
             className="tp-mark-btn"
             onClick={handleMarkPresent}
-            disabled={isMarked || attendanceLoading || markingState !== "idle"}
+            disabled={isHoliday || isMarked || attendanceLoading || markingState !== "idle"}
           >
             {markingState !== "idle" ? (
               <>
@@ -371,6 +466,11 @@ const TeacherDashboard = () => {
                 <StatusIcon size={20} aria-hidden="true" />
                 <span>{todayRecord.status || "Present"}</span>
               </>
+            ) : isHoliday ? (
+              <>
+                <CalendarOff size={19} aria-hidden="true" />
+                <span>Holiday</span>
+              </>
             ) : (
               <>
                 <CheckCircle2 size={20} aria-hidden="true" />
@@ -381,7 +481,9 @@ const TeacherDashboard = () => {
           <span className="tp-checkin-note">
             {isMarked
               ? "Verified on school server"
-              : "GPS-verified personal punch"}
+              : isHoliday
+                ? "Attendance marking is disabled"
+                : "GPS-verified personal punch"}
           </span>
         </div>
       </section>

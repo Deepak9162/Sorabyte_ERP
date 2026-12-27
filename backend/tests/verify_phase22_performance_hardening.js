@@ -1,6 +1,6 @@
 /**
  * Phase 22 Performance Hardening & Production Benchmark Suite
- * Little Flower English School (LFES) School ERP
+ * Sorabyte Public School (LFES) School ERP
  * 
  * Measures response times, database query counts, payload sizes, and verifies
  * 100% business logic compatibility (0 calculation regressions).

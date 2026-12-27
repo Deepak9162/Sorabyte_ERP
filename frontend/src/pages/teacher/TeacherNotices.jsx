@@ -11,8 +11,29 @@ import {
   Search,
 } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
 import "./TeacherNotices.css";
+
+const readNoticesCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeNoticesCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 const formatNoticeTime = (value) => {
   if (!value) return "";
@@ -42,8 +63,13 @@ const normalizeNotice = (notice) => ({
 });
 
 const TeacherNotices = () => {
-  const [notices, setNotices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const userId = user?.id || user?._id || "";
+  const cacheKey = userId ? `tp_notices:${userId}` : "";
+  const cachedNotices = readNoticesCache(cacheKey);
+
+  const [notices, setNotices] = useState(() => cachedNotices || []);
+  const [loading, setLoading] = useState(() => cachedNotices === null);
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("all");
@@ -53,39 +79,34 @@ const TeacherNotices = () => {
   const scrollPositionRef = useRef(0);
   const requestRef = useRef(0);
 
-  const loadNotices = useCallback(async () => {
+  const loadNotices = useCallback(async ({ silent = false } = {}) => {
     const requestId = ++requestRef.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setLoadError("");
     try {
-      let rows = [];
-      try {
-        const response = await api.get("/announcements/feed?limit=100");
-        if (!response.data?.success) throw new Error(response.data?.message || "Unable to load notices.");
-        rows = response.data?.data?.notices;
-      } catch (feedError) {
-        // Sorabyte's current API exposes the latest announcement endpoint; keep the page useful without inventing feed/read state.
-        if (feedError.response?.status !== 404) throw feedError;
-        const latest = await api.get("/announcements/latest");
-        if (!latest.data?.success) throw new Error(latest.data?.message || "Unable to load notices.");
-        rows = latest.data?.data ? [latest.data.data] : [];
-      }
+      const response = await api.get("/announcements/feed?limit=100");
       if (requestId !== requestRef.current) return;
+      if (!response.data?.success) throw new Error(response.data?.message || "Unable to load notices.");
+      const rows = response.data?.data?.notices;
       if (!Array.isArray(rows)) throw new Error("The notice service returned an invalid response.");
-      setNotices(rows.map(normalizeNotice).filter((notice) => notice.id));
+      const normalized = rows.map(normalizeNotice).filter((notice) => notice.id);
+      setNotices(normalized);
+      writeNoticesCache(cacheKey, normalized);
     } catch (error) {
       if (requestId !== requestRef.current) return;
-      setLoadError(error.response?.data?.message || error.message || "Unable to load notices. Please try again.");
-      setNotices([]);
+      if (!silent) {
+        setLoadError(error.response?.data?.message || error.message || "Unable to load notices. Please try again.");
+        setNotices([]);
+      }
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
-    loadNotices();
+    loadNotices({ silent: readNoticesCache(cacheKey) !== null });
     return () => { requestRef.current += 1; };
-  }, [loadNotices]);
+  }, [loadNotices, cacheKey]);
 
   const categories = useMemo(() => [...new Set(notices.map((notice) => notice.category).filter(Boolean))], [notices]);
   const filters = useMemo(() => [
@@ -130,7 +151,11 @@ const TeacherNotices = () => {
     try {
       const response = await api.put(`/announcements/${encodeURIComponent(notice.id)}/read`);
       if (!response.data?.success) throw new Error(response.data?.message || "Unable to mark this notice as read.");
-      setNotices((current) => current.map((item) => item.id === notice.id ? { ...item, unread: false } : item));
+      setNotices((current) => {
+        const next = current.map((item) => item.id === notice.id ? { ...item, unread: false } : item);
+        writeNoticesCache(cacheKey, next);
+        return next;
+      });
       window.dispatchEvent(new Event("notification-updated"));
     } catch (error) {
       setReadError(error.response?.data?.message || error.message || "Could not update this notice's read status.");
@@ -166,7 +191,7 @@ const TeacherNotices = () => {
                 type="search"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); setExpandedId(""); }}
-                placeholder="Search noticesâ€¦"
+                placeholder="Search notices…"
                 autoComplete="off"
               />
             </label>
@@ -197,7 +222,7 @@ const TeacherNotices = () => {
             <AlertTriangle size={26} aria-hidden="true" />
             <h2>Notices unavailable</h2>
             <p>{loadError}</p>
-            <button type="button" onClick={loadNotices}><RefreshCw size={16} /> Retry</button>
+            <button type="button" onClick={() => loadNotices()}><RefreshCw size={16} /> Retry</button>
           </div>
         )}
 
@@ -238,11 +263,11 @@ const TeacherNotices = () => {
                       {notice.unread && <span className="tp-notices-new">New</span>}
                     </span>
                     <strong>{notice.title}</strong>
-                    <span className="tp-notices-meta">{notice.publisher}{notice.time ? ` Â· ${formatNoticeTime(notice.time)}` : ""}</span>
+                    <span className="tp-notices-meta">{notice.publisher}{notice.time ? ` · ${formatNoticeTime(notice.time)}` : ""}</span>
                   </button>
                   <div id={`notice-body-${notice.id}`} className="tp-notices-body" hidden={!expanded}>
                     <p>{notice.body}</p>
-                    {readingId === notice.id && <span className="tp-notices-read-status" role="status">Updating read statusâ€¦</span>}
+                    {readingId === notice.id && <span className="tp-notices-read-status" role="status">Updating read status…</span>}
                     {readError && expanded && <span className="tp-notices-read-error" role="alert">{readError}</span>}
                     {notice.files.length > 0 && (
                       <div className="tp-notices-attachments">

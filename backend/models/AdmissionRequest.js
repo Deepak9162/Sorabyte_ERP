@@ -359,6 +359,11 @@ const admissionRequestSchema = new mongoose.Schema(
     submittedAt: {
       type: Date
     },
+    // Actual authenticated user who submitted the request (distinct from assigned teacher).
+    submittedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
     reviewedAt: {
       type: Date
     },

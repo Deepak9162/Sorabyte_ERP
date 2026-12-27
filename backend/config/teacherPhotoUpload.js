@@ -1,39 +1,90 @@
 /**
- * Teacher profile photo upload: JPEG, PNG and WebP, maximum 5 MB.
- * Files are stored in the Sorabyte backend's own uploads directory.
+ * Teacher Photo Upload Config (Multer)
+ *
+ * Stores teacher profile photos under backend/uploads/teachers/
+ * Allows only JPEG, PNG, and WebP images up to 5 MB.
  */
+
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
 const teacherUploadDir = path.join(__dirname, '../uploads/teachers');
-if (!fs.existsSync(teacherUploadDir)) fs.mkdirSync(teacherUploadDir, { recursive: true });
 
-const allowed = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const mimeAllowed = new Set(['image/jpeg', 'image/png', 'image/webp']);
+if (!fs.existsSync(teacherUploadDir)) {
+  fs.mkdirSync(teacherUploadDir, { recursive: true });
+}
+
+const ALLOWED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, teacherUploadDir),
+  destination: (req, file, cb) => {
+    cb(null, teacherUploadDir);
+  },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = allowed.has(ext) ? ext : '.jpg';
+    const safeExt = ALLOWED_EXT.has(ext) ? ext : '.jpg';
     const userId = String(req.user?._id || 'teacher').replace(/[^a-zA-Z0-9]/g, '');
-    cb(null, `teacher-${userId}-${Date.now()}-${Math.round(Math.random() * 1e9)}${safeExt}`);
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(null, `teacher-${userId}-${uniqueSuffix}${safeExt}`);
   },
 });
-const upload = multer({
-  storage,
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    if (allowed.has(ext) && mimeAllowed.has(String(file.mimetype || '').toLowerCase())) cb(null, true);
-    else cb(new Error('Only JPEG, PNG, and WebP image files are allowed.'), false);
-  },
-  limits: { fileSize: 5 * 1024 * 1024 },
-});
-const handleTeacherPhotoUpload = (req, res, next) => upload.single('photo')(req, res, (err) => {
-  if (err) {
-    const message = err.code === 'LIMIT_FILE_SIZE' ? 'Image must be 5 MB or smaller.' : (err.message || 'Failed to process uploaded image.');
-    return res.status(400).json({ success: false, message });
+
+const fileFilter = (req, file, cb) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (ALLOWED_EXT.has(ext) && ALLOWED_MIME.has(String(file.mimetype || '').toLowerCase())) {
+    cb(null, true);
+  } else {
+    cb(new Error('Only JPEG, PNG, and WebP image files are allowed.'), false);
   }
-  next();
+};
+
+const teacherPhotoUpload = multer({
+  storage,
+  fileFilter,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB
+  },
 });
-module.exports = { teacherUploadDir, handleTeacherPhotoUpload };
+
+const handleTeacherPhotoUpload = (req, res, next) => {
+  teacherPhotoUpload.single('photo')(req, res, (err) => {
+    if (err) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Image must be 5 MB or smaller.'
+          : err.message || 'Failed to process uploaded image.';
+      return res.status(400).json({ success: false, message: msg });
+    }
+    return next();
+  });
+};
+
+const teacherPhotoMemoryUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB
+  },
+});
+
+const handleTeacherPhotoMemoryUpload = (req, res, next) => {
+  teacherPhotoMemoryUpload.single('photo')(req, res, (err) => {
+    if (err) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Image must be 5 MB or smaller.'
+          : err.message || 'Failed to process uploaded image.';
+      return res.status(400).json({ success: false, message: msg });
+    }
+    return next();
+  });
+};
+
+module.exports = {
+  teacherUploadDir,
+  ALLOWED_EXT,
+  handleTeacherPhotoUpload,
+  handleTeacherPhotoMemoryUpload,
+};

@@ -57,20 +57,77 @@ const KVRow = ({ label, value }) => {
   );
 };
 
+const readDirCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeDirCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const DirectorySkeleton = () => (
+  <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading students">
+    {Array.from({ length: 6 }).map((_, idx) => (
+      <div
+        key={`dir-sk-${idx}`}
+        className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white px-4 py-3"
+      >
+        <div className="h-10 w-10 rounded-full bg-slate-200 shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <div className="h-3.5 w-1/3 rounded bg-slate-200" />
+          <div className="h-2.5 w-1/2 rounded bg-slate-100" />
+        </div>
+        <div className="h-5 w-14 rounded-full bg-slate-100 shrink-0" />
+      </div>
+    ))}
+  </div>
+);
+
 const TeacherStudentDirectory = () => {
   const { user } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
+  const userId = user?.id || user?._id || "";
+  const classesKey = userId ? `tp_dir_classes:${userId}` : "";
+  const cachedClasses = readDirCache(classesKey);
+  const initialClassId = (() => {
+    const list = Array.isArray(cachedClasses?.classes) ? cachedClasses.classes : [];
+    const requested = location.state?.classId;
+    const found = list.find((c) => String(c.id) === String(requested));
+    return found?.id || list[0]?.id || "";
+  })();
+  const initialStudents = initialClassId
+    ? readDirCache(`tp_dir_students:${userId}:${initialClassId}`)
+    : null;
 
-  const [classes, setClasses] = useState([]);
-  const [classTeacherIds, setClassTeacherIds] = useState(new Set());
-  const [selectedClassId, setSelectedClassId] = useState("");
-  const [totalStudentsAll, setTotalStudentsAll] = useState(0);
+  const [classes, setClasses] = useState(() =>
+    Array.isArray(cachedClasses?.classes) ? cachedClasses.classes : []
+  );
+  const [classTeacherIds, setClassTeacherIds] = useState(() =>
+    new Set(Array.isArray(cachedClasses?.classTeacherIds) ? cachedClasses.classTeacherIds : [])
+  );
+  const [selectedClassId, setSelectedClassId] = useState(initialClassId);
+  const [totalStudentsAll, setTotalStudentsAll] = useState(() =>
+    Number(cachedClasses?.totalStudentsAll || 0)
+  );
 
-  const [students, setStudents] = useState([]);
-  const [loadingClasses, setLoadingClasses] = useState(true);
-  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [students, setStudents] = useState(() =>
+    Array.isArray(initialStudents) ? initialStudents : []
+  );
+  const [loadingClasses, setLoadingClasses] = useState(() => !cachedClasses);
+  const [loadingStudents, setLoadingStudents] = useState(() => !Array.isArray(initialStudents));
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | ACTIVE | INACTIVE
@@ -79,22 +136,30 @@ const TeacherStudentDirectory = () => {
   useEffect(() => {
     let active = true;
     const loadClasses = async () => {
-      setLoadingClasses(true);
+      if (!readDirCache(classesKey)) setLoadingClasses(true);
       try {
         const res = await api.get("/teachers/dashboard/stats");
         if (!active) return;
         const payload = res.data?.data || {};
-        const ctSet = new Set((payload.classTeacherOf || []).map((c) => String(c.id || c._id)));
+        const ctArr = (payload.classTeacherOf || []).map((c) => String(c.id || c._id));
+        const ctSet = new Set(ctArr);
         const list = Array.isArray(payload.assignedClasses) ? payload.assignedClasses : [];
+        const totalAll = Number(payload.totalStudents || 0);
         setClassTeacherIds(ctSet);
         setClasses(list);
-        setTotalStudentsAll(Number(payload.totalStudents || 0));
+        setTotalStudentsAll(totalAll);
+        writeDirCache(classesKey, {
+          classes: list,
+          classTeacherIds: ctArr,
+          totalStudentsAll: totalAll,
+        });
 
         const requested = location.state?.classId;
         const found = list.find((c) => String(c.id) === String(requested));
-        setSelectedClassId(found?.id || list[0]?.id || "");
+        const nextId = found?.id || list[0]?.id || "";
+        setSelectedClassId((prev) => (prev === nextId ? prev : nextId));
       } catch {
-        if (active) setClasses([]);
+        if (active && !readDirCache(classesKey)) setClasses([]);
       } finally {
         if (active) setLoadingClasses(false);
       }
@@ -103,20 +168,29 @@ const TeacherStudentDirectory = () => {
     return () => {
       active = false;
     };
-  }, [location.state?.classId]);
+  }, [location.state?.classId, classesKey]);
 
   useEffect(() => {
     if (!selectedClassId) return undefined;
     let active = true;
+    const studentsKey = userId ? `tp_dir_students:${userId}:${selectedClassId}` : "";
+    const cachedStudents = readDirCache(studentsKey);
     const loadStudents = async () => {
-      setLoadingStudents(true);
+      if (Array.isArray(cachedStudents)) {
+        setStudents(cachedStudents);
+        setLoadingStudents(false);
+      } else {
+        setLoadingStudents(true);
+      }
       try {
         const res = await api.get(`/admin/classes/${selectedClassId}/students`);
         if (active && res.data?.success) {
-          setStudents(Array.isArray(res.data.data) ? res.data.data : []);
+          const list = Array.isArray(res.data.data) ? res.data.data : [];
+          setStudents(list);
+          writeDirCache(studentsKey, list);
         }
       } catch {
-        if (active) setStudents([]);
+        if (active && !Array.isArray(cachedStudents)) setStudents([]);
       } finally {
         if (active) setLoadingStudents(false);
       }
@@ -125,7 +199,7 @@ const TeacherStudentDirectory = () => {
     return () => {
       active = false;
     };
-  }, [selectedClassId]);
+  }, [selectedClassId, userId]);
 
   const activeCount = useMemo(
     () => students.filter((s) => !s.status || s.status === "Active").length,
@@ -450,11 +524,7 @@ const TeacherStudentDirectory = () => {
           </div>
 
           {loadingStudents ? (
-            <div className="tp-panel">
-              <p className="tp-notif-copy" style={{ margin: 0 }}>
-                Loading students...
-              </p>
-            </div>
+            <DirectorySkeleton />
           ) : filteredStudents.length === 0 ? (
             <div className="tp-panel">
               <p className="tp-notif-copy" style={{ margin: 0 }}>

@@ -5,7 +5,7 @@ const User = require('../models/User');
 
 const changePassword = async () => {
   const args = process.argv.slice(2);
-  const email = args[0] || 'admin@lfes.com';
+  const email = args[0] || 'admin@sorabyte.in';
   const newPassword = args[1];
 
   if (!newPassword) {
@@ -13,7 +13,7 @@ const changePassword = async () => {
     console.log('\nUsage:');
     console.log('  node scripts/change-password.js <email> <new_password>');
     console.log('\nExample:');
-    console.log('  node scripts/change-password.js admin@lfes.com mynewsecurepassword\n');
+    console.log('  node scripts/change-password.js admin@sorabyte.in mynewsecurepassword\n');
     process.exit(1);
   }
 

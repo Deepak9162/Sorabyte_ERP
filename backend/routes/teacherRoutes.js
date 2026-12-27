@@ -18,11 +18,11 @@ const {
   updateMyPhoto,
 } = require('../controllers/teacherController');
 const { protect, authorize } = require('../middleware/auth');
-const { handleTeacherPhotoUpload } = require('../config/teacherPhotoUpload');
+const { handleTeacherPhotoMemoryUpload } = require('../config/teacherPhotoUpload');
 
-// Authenticated teacher self-service profile and photo
+// Logged-in teacher's own read-only profile & photo upload (Cloudinary when configured, local fallback otherwise)
 router.get('/me', protect, authorize('teacher'), getMyProfile);
-router.post('/me/photo', protect, authorize('teacher'), handleTeacherPhotoUpload, updateMyPhoto);
+router.post('/me/photo', protect, authorize('teacher'), handleTeacherPhotoMemoryUpload, updateMyPhoto);
 
 // Dashboard stats for the current logged-in teacher
 router.get('/dashboard/stats', protect, getTeacherDashboardStats);

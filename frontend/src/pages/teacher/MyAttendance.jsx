@@ -1,574 +1,899 @@
-import React, { useState, useEffect } from 'react';
-import { Calendar, Loader2, Plus, FileText, CheckCircle2, XCircle, Clock, AlertTriangle, X, Send } from 'lucide-react';
-import api from '../../services/api';
-import { useToast } from '../../context/ToastContext';
-import AttendanceCalendar from '../../components/AttendanceCalendar';
-import { getHolidays } from '../../services/holidayApi';
-import { isSameDay } from '../../utils/dateUtils';
-import Modal from '../../components/ui/Modal';
-import Button from '../../components/ui/Button';
-import Input from '../../components/ui/Input';
-import { cn } from '../../utils/cn';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarOff,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Loader2,
+  X,
+} from "lucide-react";
+import api from "../../services/api";
+import { getHolidays } from "../../services/holidayApi";
+import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
+import TeacherShell from "../../components/teacher-portal/TeacherShell";
+import {
+  SCHOOL_TIMEZONE,
+  formatSchoolDate,
+  getSchoolDayNumber,
+} from "../../components/teacher-portal/teacherPortalConfig";
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const isSchoolSunday = (dateKey) => {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey))) return false;
+  const [y, m, d] = String(dateKey).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+};
+const LEAVE_TYPES = ["Casual Leave", "Sick Leave", "Emergency Leave", "Other"];
+
+const getIndiaDateKey = (date = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: SCHOOL_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+
+const formatPunchTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: SCHOOL_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+};
+
+const formatDisplayDate = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: SCHOOL_TIMEZONE,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+};
+
+const readMyAttCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeMyAttCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const CalendarSkeleton = () => (
+  <div className="grid grid-cols-7 gap-2 p-2 animate-pulse" aria-busy="true" aria-label="Loading attendance calendar">
+    {Array.from({ length: 35 }).map((_, idx) => (
+      <div key={`cal-sk-${idx}`} className="h-16 sm:h-20 rounded-xl bg-slate-100 border border-slate-200/60" />
+    ))}
+  </div>
+);
 
 const MyAttendance = () => {
-  const [data, setData] = useState(null);
-  const [holidays, setHolidays] = useState([]);
-  const [myLeaves, setMyLeaves] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [markingState, setMarkingState] = useState('idle'); // idle, locating, marking
-  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
-  const [isLeaveHistoryOpen, setIsLeaveHistoryOpen] = useState(false);
-  const [submittingLeave, setSubmittingLeave] = useState(false);
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const { addToast } = useToast();
 
-  // Form State
-  const [durationType, setDurationType] = useState('single'); // 'single' | 'multiple'
+  const [now] = useState(() => new Date());
+  const todayKey = useMemo(() => getIndiaDateKey(now), [now]);
+  const userId = user?.id || user?._id || "";
+
+  const [viewMonth, setViewMonth] = useState(() => ({
+    year: now.getFullYear(),
+    month: now.getMonth(),
+  }));
+
+  const cacheKey = userId ? `tp_my_att:${userId}:${now.getFullYear()}` : "";
+  const initialCached = readMyAttCache(cacheKey);
+
+  const [data, setData] = useState(() => initialCached?.data ?? null);
+  const [holidays, setHolidays] = useState(() =>
+    Array.isArray(initialCached?.holidays) ? initialCached.holidays : []
+  );
+  const [myLeaves, setMyLeaves] = useState(() =>
+    Array.isArray(initialCached?.myLeaves) ? initialCached.myLeaves : []
+  );
+  const [loading, setLoading] = useState(() => !initialCached);
+  const [markingState, setMarkingState] = useState("idle");
+
+  // Modals
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState(null);
+
+  // Leave form
   const [leaveForm, setLeaveForm] = useState({
-    leaveType: 'Casual Leave',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
-    reason: '',
+    leaveType: "Casual Leave",
+    startDate: todayKey,
+    endDate: todayKey,
+    reason: "",
   });
+  const [formError, setFormError] = useState("");
+  const [submittingLeave, setSubmittingLeave] = useState(false);
+
+  const fetchAll = useCallback(async (targetYear) => {
+    const key = userId ? `tp_my_att:${userId}:${targetYear}` : "";
+    const cached = readMyAttCache(key);
+    if (cached) {
+      setData(cached.data ?? null);
+      setHolidays(Array.isArray(cached.holidays) ? cached.holidays : []);
+      setMyLeaves(Array.isArray(cached.myLeaves) ? cached.myLeaves : []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    const [attRes, holRes, leaveRes] = await Promise.allSettled([
+      api.get("/attendance/staff/my-analysis"),
+      getHolidays({ year: targetYear, applicableTo: "Teachers" }),
+      api.get("/leaves/my"),
+    ]);
+
+    const nextData =
+      attRes.status === "fulfilled" && attRes.value?.data?.success
+        ? attRes.value.data.data
+        : cached?.data ?? null;
+    const nextHolidays =
+      holRes.status === "fulfilled" && Array.isArray(holRes.value)
+        ? holRes.value
+        : Array.isArray(cached?.holidays)
+          ? cached.holidays
+          : [];
+    const nextLeaves =
+      leaveRes.status === "fulfilled" && leaveRes.value?.data?.success && Array.isArray(leaveRes.value.data.data)
+        ? leaveRes.value.data.data
+        : Array.isArray(cached?.myLeaves)
+          ? cached.myLeaves
+          : [];
+
+    setData(nextData);
+    setHolidays(nextHolidays);
+    setMyLeaves(nextLeaves);
+    writeMyAttCache(key, {
+      data: nextData,
+      holidays: nextHolidays,
+      myLeaves: nextLeaves,
+    });
+    setLoading(false);
+  }, [userId]);
 
   useEffect(() => {
-    fetchMyAttendance();
-    fetchMyLeaves();
-  }, []);
+    fetchAll(viewMonth.year);
+  }, [viewMonth.year, fetchAll]);
 
-  const fetchMyAttendance = async () => {
-    try {
-      setLoading(true);
-      const [attendanceRes, holidaysData] = await Promise.all([
-        api.get('/attendance/staff/my-analysis'),
-        getHolidays({ year: new Date().getFullYear(), applicableTo: 'Teachers' }).catch(() => [])
-      ]);
-      
-      if (attendanceRes.data.success) {
-        setData(attendanceRes.data.data);
-      }
-      if (holidaysData) {
-        setHolidays(holidaysData);
-      }
-    } catch (error) {
-      console.error(error);
-      addToast('Failed to load your attendance history', 'error');
-    } finally {
-      setLoading(false);
+  const records = useMemo(
+    () => (Array.isArray(data?.records) ? data.records : []),
+    [data]
+  );
+
+  const todayRecord = useMemo(
+    () => records.find((r) => r?.date && getIndiaDateKey(new Date(r.date)) === todayKey) || null,
+    [records, todayKey]
+  );
+
+  const todayHoliday = useMemo(() => {
+    const match = holidays.find((h) => {
+      if (!h?.startDate || !h?.endDate) return false;
+      const startKey = getIndiaDateKey(new Date(h.startDate));
+      const endKey = getIndiaDateKey(new Date(h.endDate));
+      return todayKey >= startKey && todayKey <= endKey;
+    });
+    if (match) {
+      return {
+        isHoliday: true,
+        reason: match.title || match.name || "Holiday",
+      };
     }
+    if (isSchoolSunday(todayKey)) {
+      return { isHoliday: true, reason: "Sunday" };
+    }
+    return { isHoliday: false, reason: "" };
+  }, [holidays, todayKey]);
+
+  const isTodayHoliday = todayHoliday.isHoliday;
+  const todayHolidayReason = todayHoliday.reason;
+
+  const overallRate = useMemo(() => {
+    const raw =
+      data?.overallAttendance?.percentage ??
+      data?.summary?.percentage ??
+      data?.summary?.attendancePercentage ??
+      data?.attendancePercentage ??
+      null;
+    if (raw === null || raw === undefined || raw === "") return null;
+    const num = Number(raw);
+    return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : null;
+  }, [data]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = viewMonth;
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const approvedLeaves = myLeaves.filter(
+      (l) => String(l.status || "").toLowerCase() === "approved"
+    );
+
+    const recordMap = new Map();
+    records.forEach((rec) => {
+      if (!rec?.date) return;
+      const d = new Date(rec.date);
+      if (Number.isNaN(d.getTime())) return;
+      recordMap.set(getIndiaDateKey(d), rec);
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i += 1) {
+      cells.push({ empty: true, key: `empty-${i}` });
+    }
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const dateObj = new Date(year, month, day);
+      const dateKey = getIndiaDateKey(dateObj);
+      const isSunday = dateObj.getDay() === 0;
+      const rec = recordMap.get(dateKey) || null;
+      const holiday = holidays.find((h) => {
+        const start = new Date(h.startDate);
+        const end = new Date(h.endDate);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        return dateObj >= start && dateObj <= end;
+      });
+      const leave = approvedLeaves.find((l) => {
+        const start = new Date(l.startDate);
+        const end = new Date(l.endDate);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        return dateObj >= start && dateObj <= end;
+      });
+
+      let status = rec?.status || "";
+      let detail = "";
+      if (status) {
+        const ts = rec?.markedAt || rec?.checkInTime || rec?.createdAt;
+        detail = ts ? formatPunchTime(ts) : "";
+      } else if (leave) {
+        status = "Leave";
+        detail = leave.leaveType || "Approved Leave";
+      } else if (holiday || isSunday) {
+        status = "Holiday";
+        detail = holiday?.title || holiday?.name || "Sunday";
+      }
+
+      cells.push({
+        empty: false,
+        key: dateKey,
+        day,
+        dateObj,
+        status,
+        detail,
+        rec,
+        leave,
+        holiday,
+        isToday: dateKey === todayKey,
+        isFuture: dateKey > todayKey,
+      });
+    }
+    return cells;
+  }, [viewMonth, records, holidays, myLeaves, todayKey]);
+
+  const monthCounts = useMemo(() => {
+    const counts = { Present: 0, Absent: 0, Leave: 0, Late: 0, Holiday: 0 };
+    calendarCells.forEach((cell) => {
+      if (cell.empty) return;
+      if (cell.status === "Present") counts.Present += 1;
+      else if (cell.status === "Absent") counts.Absent += 1;
+      else if (cell.status === "Leave") counts.Leave += 1;
+      else if (cell.status === "Late") counts.Late += 1;
+      else if (cell.status === "Holiday") counts.Holiday += 1;
+    });
+    return counts;
+  }, [calendarCells]);
+
+  const changeMonth = (delta) => {
+    setViewMonth((prev) => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
   };
 
-  const fetchMyLeaves = async () => {
-    try {
-      const res = await api.get('/leaves/my');
-      if (res.data.success) {
-        setMyLeaves(res.data.data || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch my leaves:', error);
-    }
-  };
+  const monthTitle = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(viewMonth.year, viewMonth.month, 1));
 
-  const handleMarkAttendance = () => {
+  const handleMarkPresent = () => {
+    if (isTodayHoliday || todayRecord || markingState !== "idle") return;
     if (!navigator.geolocation) {
-      addToast('Geolocation is not supported by your browser', 'error');
+      addToast("Geolocation is not supported by your browser.", "error");
       return;
     }
-
-    setMarkingState('locating');
-
+    setMarkingState("locating");
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         try {
-          setMarkingState('marking');
-          const payload = {
+          setMarkingState("marking");
+          const res = await api.post("/attendance/staff/self-mark", {
             latitude: position.coords.latitude,
-            longitude: position.coords.longitude
-          };
-          
-          const response = await api.post('/attendance/staff/self-mark', payload);
-          if (response.data.success) {
-            addToast(response.data.message, 'success');
-            fetchMyAttendance();
+            longitude: position.coords.longitude,
+          });
+          if (res.data?.success) {
+            addToast(res.data.message || "Attendance marked successfully.", "success");
+            await fetchAll(viewMonth.year);
           }
-        } catch (error) {
-          const msg = error.response?.data?.message || 'Failed to mark attendance';
-          addToast(msg, 'error');
+        } catch (err) {
+          addToast(err.response?.data?.message || "Failed to mark attendance.", "error");
         } finally {
-          setMarkingState('idle');
+          setMarkingState("idle");
         }
       },
-      (error) => {
-        setMarkingState('idle');
-        addToast('Location access denied or unavailable. Please enable GPS.', 'error');
+      () => {
+        setMarkingState("idle");
+        addToast("Location access denied or unavailable. Please enable GPS.", "error");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
-  // Calculate inclusive total days
-  const calculateTotalDays = () => {
-    if (durationType === 'single') return 1;
-    if (!leaveForm.startDate || !leaveForm.endDate) return 0;
-    const start = new Date(leaveForm.startDate);
-    const end = new Date(leaveForm.endDate);
-    if (start > end) return 0;
-    const diffMs = end.getTime() - start.getTime();
-    return Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1;
-  };
-
-  const handleApplyLeave = async (e) => {
+  const handleSubmitLeave = async (e) => {
     e.preventDefault();
-    if (!leaveForm.reason.trim()) {
-      addToast('Please provide a reason for leave', 'error');
+    setFormError("");
+    if (!leaveForm.startDate || !leaveForm.endDate) {
+      setFormError("Please select both start and end dates.");
       return;
     }
-
-    const startDate = leaveForm.startDate;
-    const endDate = durationType === 'single' ? leaveForm.startDate : leaveForm.endDate;
-
-    if (new Date(startDate) > new Date(endDate)) {
-      addToast('Start date cannot be after End date', 'error');
+    if (leaveForm.startDate > leaveForm.endDate) {
+      setFormError("Start date cannot be after end date.");
+      return;
+    }
+    if (!leaveForm.reason.trim()) {
+      setFormError("Please enter a reason for your leave request.");
       return;
     }
 
     setSubmittingLeave(true);
     try {
-      const payload = {
+      const res = await api.post("/leaves", {
         leaveType: leaveForm.leaveType,
-        startDate,
-        endDate,
+        startDate: leaveForm.startDate,
+        endDate: leaveForm.endDate,
         reason: leaveForm.reason.trim(),
-      };
-
-      const res = await api.post('/leaves', payload);
-      if (res.data.success) {
-        addToast('Leave request submitted successfully!', 'success');
+      });
+      if (res.data?.success) {
+        addToast("Leave request submitted successfully!", "success");
         window.dispatchEvent(new Event("notification-updated"));
-        setIsLeaveModalOpen(false);
+        setApplyOpen(false);
         setLeaveForm({
-          leaveType: 'Casual Leave',
-          startDate: new Date().toISOString().split('T')[0],
-          endDate: new Date().toISOString().split('T')[0],
-          reason: '',
+          leaveType: "Casual Leave",
+          startDate: todayKey,
+          endDate: todayKey,
+          reason: "",
         });
-        fetchMyLeaves();
-        fetchMyAttendance();
+        await fetchAll(viewMonth.year);
       }
-    } catch (error) {
-      console.error(error);
-      const msg = error.response?.data?.message || 'Failed to submit leave request';
-      addToast(msg, 'error');
+    } catch (err) {
+      setFormError(err.response?.data?.message || "Failed to submit leave request.");
     } finally {
       setSubmittingLeave(false);
     }
   };
 
   const handleCancelLeave = async (leaveId) => {
-    if (!window.confirm('Are you sure you want to cancel this pending leave request?')) return;
+    if (!window.confirm("Cancel this pending leave request?")) return;
     try {
-      const res = await api.put(`/leaves/${leaveId}/cancel`, { reason: 'Cancelled by teacher' });
-      if (res.data.success) {
-        addToast('Leave request cancelled', 'info');
-        window.dispatchEvent(new Event("notification-updated"));
-        fetchMyLeaves();
-        fetchMyAttendance();
+      const res = await api.put(`/leaves/${leaveId}/cancel`, {
+        reason: "Cancelled by teacher",
+      });
+      if (res.data?.success) {
+        addToast("Leave request cancelled.", "info");
+        await fetchAll(viewMonth.year);
       }
-    } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to cancel leave';
-      addToast(msg, 'error');
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to cancel leave.", "error");
     }
   };
 
-  const getAttendanceAction = () => {
-    if (!data) return null;
-    
-    const now = new Date();
-    const recordsToUse = getCalendarRecords();
-    const todayRecord = recordsToUse.find(r => isSameDay(r.date, now));
-
-    if (todayRecord) {
-      const colorClass = todayRecord.status === 'Present' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                         todayRecord.status === 'Late' ? 'bg-orange-100 text-orange-800 border-orange-200' :
-                         todayRecord.status === 'Absent' ? 'bg-red-100 text-red-800 border-red-200' :
-                         todayRecord.status === 'Holiday' ? 'bg-blue-100 text-blue-800 border-blue-200' :
-                         todayRecord.status === 'Leave' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                         'bg-yellow-100 text-yellow-800 border-yellow-200';
-                         
-      return (
-        <div className={`px-5 py-3 rounded-xl shadow-sm border text-sm font-bold flex items-center gap-2 ${colorClass}`}>
-          Today: {todayRecord.status}
-        </div>
-      );
-    }
-
-    if (now.getHours() >= 12) {
-      return (
-        <div className="px-5 py-3 rounded-xl shadow-sm border border-red-200 bg-red-100 text-red-800 text-sm font-bold flex items-center gap-2">
-          You are absent today
-        </div>
-      );
-    }
-
-    return (
-      <button 
-        onClick={handleMarkAttendance}
-        disabled={markingState !== 'idle'}
-        className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-xl shadow-sm text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-      >
-        {markingState === 'locating' ? (
-          <><Loader2 className="w-4 h-4 animate-spin" /> Locating...</>
-        ) : markingState === 'marking' ? (
-          <><Loader2 className="w-4 h-4 animate-spin" /> Marking...</>
-        ) : (
-          'Mark Present (GPS)'
-        )}
-      </button>
-    );
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+  const heroContent = (
+    <>
+      <div className="tp-profile-top">
+        <button
+          type="button"
+          className="tp-frost"
+          onClick={() => navigate("/dashboard")}
+        >
+          <ArrowLeft size={17} aria-hidden="true" />
+          <span>My Attendance &amp; Leaves</span>
+        </button>
       </div>
-    );
-  }
 
-  // Determine the final records to display in the calendar
-  const getCalendarRecords = () => {
-    if (!data || !data.records) return [];
-    const records = [...data.records];
-    
-    const now = new Date();
-    const todayRecord = records.find(r => isSameDay(r.date, now));
+      <div className="tp-att-hero">
+        <div className="tp-calendar" aria-hidden="true">
+          {getSchoolDayNumber(now)}
+          <span className="tp-calendar-check">
+            <Check size={16} strokeWidth={3} />
+          </span>
+        </div>
 
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+        <div className="tp-att-hero-info">
+          <p className="tp-att-hero-date">{formatSchoolDate(now)}</p>
+          <h1 className="tp-att-hero-status">
+            {loading && !todayRecord && !isTodayHoliday
+              ? "Checking attendance..."
+              : todayRecord
+                ? `You're ${todayRecord.status || "Present"}`
+                : isTodayHoliday
+                  ? `Holiday · ${todayHolidayReason}`
+                  : "Attendance not marked"}
+          </h1>
+        </div>
 
-    for (let i = 1; i <= daysInMonth; i++) {
-      const currDate = new Date(year, month, i);
+        <button
+          type="button"
+          className="tp-mark-btn"
+          style={{
+            background: todayRecord
+              ? "linear-gradient(#189d80, #08775d)"
+              : isTodayHoliday
+                ? "linear-gradient(#94a3b8, #64748b)"
+                : undefined,
+            boxShadow: todayRecord
+              ? "0 4px #07634e, 0 7px 14px #13856e33"
+              : isTodayHoliday
+                ? "0 4px #475569, 0 6px 12px #33415526"
+                : undefined,
+            cursor: isTodayHoliday || todayRecord ? "not-allowed" : undefined,
+            opacity: isTodayHoliday && !todayRecord ? 0.92 : undefined,
+          }}
+          disabled={isTodayHoliday || Boolean(todayRecord) || loading || markingState !== "idle"}
+          onClick={handleMarkPresent}
+          title={
+            isTodayHoliday && !todayRecord
+              ? `Attendance marking is disabled (${todayHolidayReason})`
+              : undefined
+          }
+        >
+          {markingState !== "idle" ? (
+            <>
+              <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+              <span>{markingState === "locating" ? "Locating..." : "Marking..."}</span>
+            </>
+          ) : todayRecord ? (
+            <>
+              <CheckCircle2 size={19} aria-hidden="true" />
+              <span>{todayRecord.status || "Present"}</span>
+            </>
+          ) : isTodayHoliday ? (
+            <>
+              <CalendarOff size={18} aria-hidden="true" />
+              <span>Holiday</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={19} aria-hidden="true" />
+              <span>Mark Present</span>
+            </>
+          )}
+        </button>
 
-      const isSunday = currDate.getDay() === 0;
-      
-      const isHoliday = holidays.find(h => {
-        const start = new Date(h.startDate);
-        const end = new Date(h.endDate);
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        return currDate >= start && currDate <= end;
-      });
+        <div className="tp-att-ring-wrap">
+          <div
+            className="tp-att-ring"
+            style={{ "--pct": overallRate !== null ? overallRate : 0 }}
+          >
+            <div className="tp-att-ring-inner">
+              {overallRate !== null ? `${overallRate.toFixed(1)}%` : "—"}
+            </div>
+          </div>
+          <span className="tp-att-ring-label">Overall Rate</span>
+        </div>
+      </div>
 
-      if (isSunday || isHoliday) {
-        const existingIdx = records.findIndex(r => isSameDay(r.date, currDate));
-        if (existingIdx !== -1) {
-          records.splice(existingIdx, 1);
-        }
-        
-        records.push({
-          date: currDate.toISOString(),
-          status: 'Holiday',
-          remarks: isHoliday ? isHoliday.name : 'Sunday',
-          markedAt: null
-        });
-      }
-    }
-
-    const isTodayHolidayOrSunday = records.find(r => isSameDay(r.date, now) && r.status === 'Holiday');
-    if (!todayRecord && !isTodayHolidayOrSunday && now.getHours() >= 12) {
-      const autoAbsentDate = new Date();
-      autoAbsentDate.setHours(12, 0, 0, 0);
-      
-      records.push({
-        date: new Date().toISOString(),
-        status: 'Absent',
-        remarks: 'Auto-marked absent by system (did not mark before 12:00 PM)',
-        markedAt: autoAbsentDate.toISOString()
-      });
-    }
-    
-    return records;
-  };
-
-  const pendingLeavesCount = myLeaves.filter(l => l.status === 'Pending').length;
+      <div className="tp-att-hero-actions">
+        <button
+          type="button"
+          className="tp-att-pill-btn tp-att-pill-btn--dark"
+          onClick={() => setRequestsOpen(true)}
+        >
+          <FolderOpen size={18} aria-hidden="true" />
+          <span>My Leave Requests ({myLeaves.length})</span>
+        </button>
+        <button
+          type="button"
+          className="tp-att-pill-btn tp-att-pill-btn--light"
+          onClick={() => {
+            setFormError("");
+            setApplyOpen(true);
+          }}
+        >
+          <CalendarPlus size={18} aria-hidden="true" />
+          <span>Apply For Leave</span>
+        </button>
+      </div>
+    </>
+  );
 
   return (
-    <div className="space-y-4 md:space-y-6 animate-in fade-in duration-500 max-w-[1600px] mx-auto p-2 sm:p-4">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div>
-          <h1 className="text-xl md:text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <Calendar className="text-indigo-600" size={24} />
-            My Attendance & Leaves
-          </h1>
-          <p className="text-xs font-bold text-gray-400 mt-1">
-            View daily presence, track monthly statistics, and request leaves
-          </p>
+    <TeacherShell heroContent={heroContent}>
+      {/* Month Navigator & 5 Status Counters */}
+      <section className="tp-att-month-bar" aria-label="Monthly attendance summary">
+        <div className="tp-att-month-nav">
+          <button
+            type="button"
+            className="tp-att-arrow"
+            aria-label="Previous month"
+            onClick={() => changeMonth(-1)}
+          >
+            <ChevronLeft size={19} aria-hidden="true" />
+          </button>
+          <h2>{monthTitle}</h2>
+          <button
+            type="button"
+            className="tp-att-arrow"
+            aria-label="Next month"
+            onClick={() => changeMonth(1)}
+          >
+            <ChevronRight size={19} aria-hidden="true" />
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setIsLeaveHistoryOpen(true)}
-            className="px-4 py-2.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer relative"
+        <div className="tp-att-counters">
+          <div className="tp-att-counter is-present">
+            <strong>{monthCounts.Present}</strong>
+            <span>Present</span>
+          </div>
+          <div className="tp-att-counter is-absent">
+            <strong>{monthCounts.Absent}</strong>
+            <span>Absent</span>
+          </div>
+          <div className="tp-att-counter is-leave">
+            <strong>{monthCounts.Leave}</strong>
+            <span>Leave</span>
+          </div>
+          <div className="tp-att-counter is-late">
+            <strong>{monthCounts.Late}</strong>
+            <span>Late</span>
+          </div>
+          <div className="tp-att-counter is-holiday">
+            <strong>{monthCounts.Holiday}</strong>
+            <span>Holiday</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Sunday-first Calendar Grid */}
+      <section className="tp-cal-panel" aria-label={`${monthTitle} attendance calendar`}>
+        <div className="tp-cal-weekdays">
+          {WEEKDAYS.map((day) => (
+            <div key={day}>{day}</div>
+          ))}
+        </div>
+
+        {loading ? (
+          <CalendarSkeleton />
+        ) : (
+        <div className="tp-cal-grid">
+          {calendarCells.map((cell) => {
+            if (cell.empty) {
+              return <div key={cell.key} className="tp-cal-cell is-empty" />;
+            }
+            const statusClass = cell.status
+              ? `is-${String(cell.status).toLowerCase()}`
+              : "";
+            return (
+              <button
+                key={cell.key}
+                type="button"
+                className={`tp-cal-cell ${statusClass} ${cell.isToday ? "is-today" : ""}`}
+                onClick={() => setSelectedDay(cell)}
+              >
+                <strong>{cell.day}</strong>
+                {cell.status && <span>{cell.status}</span>}
+                {cell.detail && cell.status !== "Holiday" && (
+                  <small>{cell.detail}</small>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        )}
+
+        <div className="tp-cal-legend" aria-hidden="true">
+          <span><i style={{ background: "#10ac84" }} /> Present</span>
+          <span><i style={{ background: "#e5484d" }} /> Absent</span>
+          <span><i style={{ background: "#eab308" }} /> Leave</span>
+          <span><i style={{ background: "#f97316" }} /> Late</span>
+          <span><i style={{ background: "#395ed8" }} /> Holiday</span>
+        </div>
+      </section>
+
+      {/* Day Details Modal (ID 12) */}
+      {selectedDay && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedDay(null);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-day-title"
           >
-            <FileText size={16} className="text-gray-500" />
-            My Leave Requests
-            {pendingLeavesCount > 0 && (
-              <span className="px-2 py-0.5 bg-amber-500 text-white rounded-full text-[10px] font-black animate-pulse">
-                {pendingLeavesCount}
-              </span>
+            <div className="tp-dialog-head">
+              <h2 id="tp-day-title" className="tp-dialog-title">
+                Attendance Details
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close day details"
+                onClick={() => setSelectedDay(null)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <span
+              className={`tp-leave-pill ${
+                selectedDay.status === "Present"
+                  ? "is-approved"
+                  : selectedDay.status === "Absent"
+                    ? "is-rejected"
+                    : selectedDay.status === "Leave"
+                      ? "is-pending"
+                      : "is-cancelled"
+              }`}
+            >
+              {selectedDay.status || (selectedDay.isFuture ? "Upcoming" : "No record")}
+            </span>
+            <p className="tp-notif-copy" style={{ marginTop: 10 }}>
+              <strong>{formatSchoolDate(selectedDay.dateObj)}</strong>
+            </p>
+            <p className="tp-notif-copy" style={{ marginBottom: 0 }}>
+              {selectedDay.leave
+                ? `Approved · ${selectedDay.leave.leaveType} · ${selectedDay.leave.reason || "No remarks"}`
+                : selectedDay.holiday
+                  ? selectedDay.holiday.title || selectedDay.holiday.name || "School holiday"
+                  : selectedDay.detail
+                    ? `Recorded at ${selectedDay.detail}`
+                    : selectedDay.isFuture
+                      ? "Future date — no attendance recorded yet."
+                      : "No attendance record found for this day."}
+            </p>
+          </section>
+        </div>
+      )}
+
+      {/* My Leave Requests Modal (ID 13) */}
+      {requestsOpen && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRequestsOpen(false);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-leaves-title"
+          >
+            <div className="tp-dialog-head">
+              <h2 id="tp-leaves-title" className="tp-dialog-title">
+                My Leave Requests
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close leave requests"
+                onClick={() => setRequestsOpen(false)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            {myLeaves.length === 0 ? (
+              <p className="tp-notif-copy">No leave requests submitted yet.</p>
+            ) : (
+              <div className="tp-leave-list">
+                {myLeaves.map((lv) => {
+                  const statusLower = String(lv.status || "Pending").toLowerCase();
+                  return (
+                    <article key={lv._id} className="tp-leave-card">
+                      <div className="tp-leave-card-head">
+                        <strong>{lv.leaveType || "Leave"}</strong>
+                        <span className={`tp-leave-pill is-${statusLower}`}>
+                          {lv.status || "Pending"}
+                        </span>
+                      </div>
+                      <p>
+                        {formatDisplayDate(lv.startDate)}
+                        {lv.endDate && lv.endDate !== lv.startDate
+                          ? ` – ${formatDisplayDate(lv.endDate)}`
+                          : ""}
+                      </p>
+                      <p>{lv.reason}</p>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginTop: 6,
+                        }}
+                      >
+                        <small style={{ color: "#76809f" }}>
+                          Submitted {formatDisplayDate(lv.createdAt)}
+                        </small>
+                        {statusLower === "pending" && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelLeave(lv._id)}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 800,
+                              color: "#c43642",
+                              background: "none",
+                              border: 0,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             )}
-          </button>
+          </section>
+        </div>
+      )}
 
-          <button
-            onClick={() => setIsLeaveModalOpen(true)}
-            className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-lg shadow-indigo-100 transition-all cursor-pointer"
+      {/* Apply For Leave Modal (ID 14) */}
+      {applyOpen && (
+        <div
+          className="tp-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setApplyOpen(false);
+          }}
+        >
+          <section
+            className="tp-dialog tp-dialog--narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tp-apply-title"
           >
-            <Plus size={16} />
-            Apply For Leave
-          </button>
+            <div className="tp-dialog-head">
+              <h2 id="tp-apply-title" className="tp-dialog-title">
+                Apply For Leave
+              </h2>
+              <button
+                type="button"
+                className="tp-dialog-close"
+                aria-label="Close apply for leave"
+                onClick={() => setApplyOpen(false)}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
 
-          {data && data.overallAttendance && (
-            <div className="hidden md:flex items-center gap-3">
-              {getAttendanceAction()}
-              <div className="bg-indigo-50 border border-indigo-100 px-4 py-2.5 rounded-xl flex items-center gap-3">
-                <div>
-                  <div className="text-[10px] font-black text-indigo-400 uppercase tracking-wider">Overall Rate</div>
-                  <div className="text-lg font-black text-indigo-700">{data.overallAttendance.percentage}%</div>
+            <form onSubmit={handleSubmitLeave}>
+              <div className="tp-field">
+                <label htmlFor="tp-leave-type">Leave Type</label>
+                <select
+                  id="tp-leave-type"
+                  value={leaveForm.leaveType}
+                  onChange={(e) =>
+                    setLeaveForm((prev) => ({ ...prev, leaveType: e.target.value }))
+                  }
+                >
+                  {LEAVE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="tp-field-row">
+                <div className="tp-field">
+                  <label htmlFor="tp-leave-start">From Date</label>
+                  <input
+                    id="tp-leave-start"
+                    type="date"
+                    value={leaveForm.startDate}
+                    onChange={(e) =>
+                      setLeaveForm((prev) => ({ ...prev, startDate: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+                <div className="tp-field">
+                  <label htmlFor="tp-leave-end">To Date</label>
+                  <input
+                    id="tp-leave-end"
+                    type="date"
+                    value={leaveForm.endDate}
+                    min={leaveForm.startDate}
+                    onChange={(e) =>
+                      setLeaveForm((prev) => ({ ...prev, endDate: e.target.value }))
+                    }
+                    required
+                  />
                 </div>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* Quick Summary Grid (Mobile) */}
-      {data && data.records && (
-        <div className="md:hidden grid grid-cols-2 gap-3">
-          <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Today's Status</span>
-            <div className="mt-1">{getAttendanceAction()}</div>
-          </div>
-          <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Attendance Rate</span>
-            <span className="text-lg font-black text-indigo-700 mt-1">
-              {data.overallAttendance?.percentage || "0"}%
-            </span>
-          </div>
-        </div>
-      )}
+              <div className="tp-field">
+                <label htmlFor="tp-leave-reason">Reason for Leave</label>
+                <textarea
+                  id="tp-leave-reason"
+                  rows={3}
+                  placeholder="Enter your reason"
+                  value={leaveForm.reason}
+                  onChange={(e) =>
+                    setLeaveForm((prev) => ({ ...prev, reason: e.target.value }))
+                  }
+                  required
+                />
+              </div>
 
-      {/* Main Calendar View */}
-      {data && data.records ? (
-        <AttendanceCalendar records={getCalendarRecords()} />
-      ) : (
-        <div className="bg-white p-12 rounded-2xl border border-dashed border-gray-200 text-center">
-          <p className="text-gray-500 font-medium">No attendance records found.</p>
-        </div>
-      )}
+              {formError && (
+                <p role="alert" style={{ color: "#b4232c", fontSize: 13, fontWeight: 700, margin: "0 0 10px" }}>
+                  {formError}
+                </p>
+              )}
 
-      {/* ───────────────────────────────────────────────────────── */}
-      {/* APPLY FOR LEAVE MODAL                                    */}
-      {/* ───────────────────────────────────────────────────────── */}
-      <Modal
-        isOpen={isLeaveModalOpen}
-        onClose={() => setIsLeaveModalOpen(false)}
-        title="Apply For Leave"
-        maxWidth="md"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsLeaveModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleApplyLeave} loading={submittingLeave}>
-              <Send size={14} className="mr-1.5" /> Submit Request
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleApplyLeave} className="space-y-5">
-          {/* Leave Type Selector */}
-          <div>
-            <label className="text-xs font-black text-gray-500 uppercase tracking-wider block mb-2">
-              Leave Type <span className="text-rose-500">*</span>
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {['Casual Leave', 'Sick Leave', 'Emergency Leave', 'Personal Leave', 'Other'].map((lt) => (
+              <p style={{ fontSize: 12, color: "#616985", margin: "0 0 14px" }}>
+                Submitted requests require Administrator approval.
+              </p>
+
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                 <button
-                  key={lt}
                   type="button"
-                  onClick={() => setLeaveForm({ ...leaveForm, leaveType: lt })}
-                  className={cn(
-                    "px-3 py-2.5 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer",
-                    leaveForm.leaveType === lt
-                      ? "bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-100"
-                      : "bg-gray-50 border-gray-100 text-gray-600 hover:border-indigo-200"
-                  )}
+                  className="tp-btn-soft"
+                  onClick={() => setApplyOpen(false)}
                 >
-                  {lt}
+                  Cancel
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Duration Type Switcher */}
-          <div>
-            <label className="text-xs font-black text-gray-500 uppercase tracking-wider block mb-2">
-              Duration Type
-            </label>
-            <div className="flex bg-gray-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setDurationType('single')}
-                className={cn(
-                  "flex-1 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer",
-                  durationType === 'single' ? "bg-white text-indigo-600 shadow-sm" : "text-gray-500"
-                )}
-              >
-                Single Day
-              </button>
-              <button
-                type="button"
-                onClick={() => setDurationType('multiple')}
-                className={cn(
-                  "flex-1 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer",
-                  durationType === 'multiple' ? "bg-white text-indigo-600 shadow-sm" : "text-gray-500"
-                )}
-              >
-                Multiple Days
-              </button>
-            </div>
-          </div>
-
-          {/* Date Pickers */}
-          {durationType === 'single' ? (
-            <Input
-              label="Select Date"
-              type="date"
-              value={leaveForm.startDate}
-              onChange={(e) => setLeaveForm({ ...leaveForm, startDate: e.target.value, endDate: e.target.value })}
-            />
-          ) : (
-            <div className="grid grid-cols-2 gap-4">
-              <Input
-                label="Start Date"
-                type="date"
-                value={leaveForm.startDate}
-                onChange={(e) => setLeaveForm({ ...leaveForm, startDate: e.target.value })}
-              />
-              <Input
-                label="End Date"
-                type="date"
-                value={leaveForm.endDate}
-                onChange={(e) => setLeaveForm({ ...leaveForm, endDate: e.target.value })}
-              />
-            </div>
-          )}
-
-          {/* Total Days Calculated Badge */}
-          <div className="p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between">
-            <span className="text-xs font-bold text-indigo-700">Calculated Duration:</span>
-            <span className="px-3 py-1 bg-indigo-600 text-white rounded-lg font-black text-xs">
-              {calculateTotalDays()} Day(s)
-            </span>
-          </div>
-
-          {/* Reason Text Area */}
-          <div>
-            <label className="text-xs font-black text-gray-500 uppercase tracking-wider block mb-1.5">
-              Reason For Leave <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              required
-              rows={3}
-              placeholder="Provide specific details or reason for requesting leave..."
-              value={leaveForm.reason}
-              onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 text-xs font-semibold focus:outline-none focus:border-indigo-600 transition-all"
-            />
-          </div>
-        </form>
-      </Modal>
-
-      {/* ───────────────────────────────────────────────────────── */}
-      {/* MY LEAVE REQUESTS DRAWER / MODAL                         */}
-      {/* ───────────────────────────────────────────────────────── */}
-      <Modal
-        isOpen={isLeaveHistoryOpen}
-        onClose={() => setIsLeaveHistoryOpen(false)}
-        title="My Leave Applications History"
-        maxWidth="lg"
-        footer={
-          <Button variant="secondary" onClick={() => setIsLeaveHistoryOpen(false)}>
-            Close
-          </Button>
-        }
-      >
-        <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
-          {myLeaves.length === 0 ? (
-            <div className="text-center py-10 border border-dashed border-gray-200 rounded-2xl">
-              <FileText className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-gray-500">No leave requests submitted yet.</p>
-            </div>
-          ) : (
-            myLeaves.map((leave) => {
-              const startStr = new Date(leave.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-              const endStr = new Date(leave.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
-              return (
-                <div key={leave._id} className="p-4 rounded-2xl border border-gray-100 bg-gray-50/50 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="px-3 py-1 bg-indigo-50 text-indigo-700 font-black text-[10px] uppercase rounded-lg border border-indigo-100">
-                        {leave.leaveType}
-                      </span>
-                      <span className="text-xs font-bold text-gray-500">
-                        {startStr === endStr ? startStr : `${startStr} - ${endStr}`}
-                      </span>
-                    </div>
-
-                    <span
-                      className={cn(
-                        "px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border",
-                        leave.status === "Approved" && "bg-emerald-50 text-emerald-700 border-emerald-200",
-                        leave.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-200",
-                        leave.status === "Rejected" && "bg-rose-50 text-rose-700 border-rose-200",
-                        leave.status === "Cancelled" && "bg-gray-100 text-gray-500 border-gray-200"
-                      )}
-                    >
-                      {leave.status}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-gray-700 font-semibold bg-white p-3 rounded-xl border border-gray-100">
-                    "{leave.reason}"
-                  </p>
-
-                  {leave.adminRemarks && (
-                    <div className="p-2.5 bg-amber-50/60 border border-amber-100 rounded-xl text-[11px] font-bold text-amber-800">
-                      Admin Remarks: {leave.adminRemarks}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between text-[10px] text-gray-400 font-bold pt-1">
-                    <span>Applied: {new Date(leave.appliedAt || leave.createdAt).toLocaleDateString('en-IN')}</span>
-
-                    {leave.status === 'Pending' && (
-                      <button
-                        onClick={() => handleCancelLeave(leave._id)}
-                        className="text-rose-600 hover:text-rose-700 font-black hover:underline cursor-pointer"
-                      >
-                        Cancel Request
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
+                <button
+                  type="submit"
+                  className="tp-btn-primary"
+                  disabled={submittingLeave}
+                >
+                  {submittingLeave ? "Submitting..." : "Submit Leave Request"}
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
-      </Modal>
-    </div>
+      )}
+    </TeacherShell>
   );
 };
 

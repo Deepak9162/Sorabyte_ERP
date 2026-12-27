@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, BookOpen, Clock, Coffee, Users } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import TeacherShell from "./TeacherShell";
 import { SCHOOL_TIMEZONE } from "./teacherPortalConfig";
 
@@ -70,21 +71,75 @@ const getDurationLabel = (start, end) => {
   return `${diff} minutes`;
 };
 
+const readClassesCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeClassesCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const ClassesSkeleton = () => (
+  <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading timetable">
+    {Array.from({ length: 4 }).map((_, idx) => (
+      <div key={`cls-sk-${idx}`} className="flex items-start gap-3">
+        <div className="h-10 w-10 rounded-full bg-slate-200 shrink-0 mt-1" />
+        <div className="flex-1 rounded-2xl border border-slate-100 bg-white p-4 space-y-2.5">
+          <div className="flex justify-between gap-3">
+            <div className="h-4 w-1/3 rounded bg-slate-200" />
+            <div className="h-5 w-24 rounded-full bg-slate-100" />
+          </div>
+          <div className="h-3.5 w-1/2 rounded bg-slate-100" />
+          <div className="h-3 w-1/4 rounded bg-slate-100" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
 const TeacherMyClasses = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const userId = user?.id || user?._id || "";
+  const cacheKey = userId ? `tp_my_classes:${userId}` : "";
+  const cached = readClassesCache(cacheKey);
 
   const todayKey = useMemo(() => getTodayWeekday(), []);
   const [selectedDay, setSelectedDay] = useState(todayKey);
-  const [assignedClasses, setAssignedClasses] = useState([]);
-  const [classTeacherIds, setClassTeacherIds] = useState(new Set());
-  const [totalStudents, setTotalStudents] = useState(0);
-  const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [assignedClasses, setAssignedClasses] = useState(() =>
+    Array.isArray(cached?.assignedClasses) ? cached.assignedClasses : []
+  );
+  const [classTeacherIds, setClassTeacherIds] = useState(() =>
+    new Set(Array.isArray(cached?.classTeacherIds) ? cached.classTeacherIds : [])
+  );
+  const [totalStudents, setTotalStudents] = useState(() =>
+    Number(cached?.totalStudents || 0)
+  );
+  const [entries, setEntries] = useState(() =>
+    Array.isArray(cached?.entries) ? cached.entries : []
+  );
+  const [loading, setLoading] = useState(() => !cached);
 
   useEffect(() => {
     let active = true;
     const loadData = async () => {
-      setLoading(true);
+      const existing = readClassesCache(cacheKey);
+      if (existing) {
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       const [statsRes, assignedRes] = await Promise.allSettled([
         api.get("/teachers/dashboard/stats"),
         api.get("/timetable/teacher/assigned-classes"),
@@ -94,13 +149,15 @@ const TeacherMyClasses = () => {
 
       let ctSet = new Set();
       let classList = [];
+      let nextTotalStudents = 0;
       if (statsRes.status === "fulfilled" && statsRes.value?.data?.success) {
         const payload = statsRes.value.data.data || {};
         ctSet = new Set(
           (payload.classTeacherOf || []).map((c) => String(c.id || c._id)),
         );
         setClassTeacherIds(ctSet);
-        setTotalStudents(Number(payload.totalStudents || 0));
+        nextTotalStudents = Number(payload.totalStudents || 0);
+        setTotalStudents(nextTotalStudents);
         if (Array.isArray(payload.assignedClasses))
           classList = payload.assignedClasses;
       }
@@ -198,13 +255,19 @@ const TeacherMyClasses = () => {
       });
 
       setEntries(collected);
+      writeClassesCache(cacheKey, {
+        assignedClasses: classList,
+        classTeacherIds: Array.from(ctSet),
+        totalStudents: nextTotalStudents,
+        entries: collected,
+      });
       setLoading(false);
     };
     loadData();
     return () => {
       active = false;
     };
-  }, []);
+  }, [cacheKey]);
 
   const dayTimeline = useMemo(() => {
     const matched = entries.filter(
@@ -282,11 +345,7 @@ const TeacherMyClasses = () => {
       </div>
 
       {loading ? (
-        <div className="tp-panel">
-          <p className="tp-notif-copy" style={{ margin: 0 }}>
-            Loading your timetable...
-          </p>
-        </div>
+        <ClassesSkeleton />
       ) : dayTimeline.length > 0 ? (
         <div className="tp-timeline">
           {dayTimeline.map((item, idx) => {

@@ -8,6 +8,7 @@
 
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { MIN_PASSWORD_LENGTH, validatePassword } = require('../utils/passwordPolicy');
 
 const userSchema = new mongoose.Schema(
   {
@@ -28,7 +29,11 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: [6, 'Password must be at least 6 characters'],
+      minlength: [MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`],
+      validate: {
+        validator: (value) => validatePassword(value) === null,
+        message: (props) => validatePassword(props.value) || 'Password does not meet security requirements',
+      },
       select: false, // Never return password in queries by default
     },
     role: {

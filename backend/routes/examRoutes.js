@@ -26,7 +26,7 @@ router.use(protect);
 // Filter Options & Roster Loading Routes (STATIC FIRST)
 // ──────────────────────────────────────────────
 router.get('/options', examController.getMarksEntryOptions);
-router.get('/applicability/students', isAdmin, examController.getApplicabilityStudents);
+router.get('/applicability/students', verifyExamTeacherAccess('query', null), examController.getApplicabilityStudents);
 router.get('/roster', verifyExamTeacherAccess('query', 'query'), marksheetController.getClassSubjectRoster);
 
 // ──────────────────────────────────────────────

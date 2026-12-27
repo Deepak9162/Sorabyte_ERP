@@ -11,6 +11,7 @@ import {
   Table2,
 } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import TeacherShell from "./TeacherShell";
 import TeacherExamWorkspace from "./TeacherExamWorkspaces";
 import homeworkIcon from "../../assets/teacher-portal/Homework.webp";
@@ -60,10 +61,37 @@ const getCurrentAcademicSession = () => {
   return `${startYear}-${String(startYear + 1).slice(-2)}`;
 };
 
+const readExamHubCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeExamHubCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
 const TeacherExamHub = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
-  const [sessionLabel, setSessionLabel] = useState(getCurrentAcademicSession);
-  const [examCount, setExamCount] = useState(null);
+  const userId = user?.id || user?._id || "";
+  const cacheKey = userId ? `tp_exam_hub:${userId}` : "";
+  const cached = readExamHubCache(cacheKey);
+  const [sessionLabel, setSessionLabel] = useState(
+    () => cached?.sessionLabel || getCurrentAcademicSession()
+  );
+  const [examCount, setExamCount] = useState(() =>
+    cached && typeof cached.examCount === "number" ? cached.examCount : null
+  );
   const [activeWorkspace, setActiveWorkspace] = useState(null);
 
   useEffect(() => {
@@ -73,18 +101,23 @@ const TeacherExamHub = () => {
         const res = await api.get("/exams");
         if (!active) return;
         const rows = Array.isArray(res.data?.data) ? res.data.data : [];
-        setExamCount(rows.length);
+        const nextCount = rows.length;
         const firstSession = rows.find((e) => e?.academicYear)?.academicYear;
+        setExamCount(nextCount);
         if (firstSession) setSessionLabel(firstSession);
+        writeExamHubCache(cacheKey, {
+          examCount: nextCount,
+          sessionLabel: firstSession || getCurrentAcademicSession(),
+        });
       } catch {
-        if (active) setExamCount(null);
+        if (active && !readExamHubCache(cacheKey)) setExamCount(null);
       }
     };
     loadMeta();
     return () => {
       active = false;
     };
-  }, []);
+  }, [cacheKey]);
 
   if (activeWorkspace) {
     return (
@@ -113,10 +146,16 @@ const TeacherExamHub = () => {
               <Calendar size={15} aria-hidden="true" />
               <span>{sessionLabel}</span>
             </span>
-            {examCount !== null && (
+            {examCount !== null ? (
               <span className="tp-ex-badge">
                 {examCount} {examCount === 1 ? "Exam" : "Exams"}
               </span>
+            ) : (
+              <span
+                className="tp-ex-badge animate-pulse"
+                style={{ width: 72, height: 24, opacity: 0.6 }}
+                aria-hidden="true"
+              />
             )}
           </div>
         </div>

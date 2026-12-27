@@ -29,6 +29,7 @@ import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import { cn } from "../../utils/cn";
+import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
 
 const AdmissionRequestDetails = () => {
   const { id } = useParams();
@@ -341,9 +342,9 @@ const AdmissionRequestDetails = () => {
 
   <!-- SCHOOL HEADER -->
   <div class="school-header">
-    <div class="school-name">Sorabyte</div>
-    <div class="school-tagline">Dindayalpur Siwan Bihar 841506</div>
-    <div class="school-contact"> Phone: +91 82946 80282 &nbsp;|&nbsp; Email: [EMAIL_ADDRESS]</div>
+    <div class="school-name">Sorabyte Public School</div>
+    <div class="school-tagline">School Campus, City, State</div>
+    <div class="school-contact"> Phone: +91 00000 00000 &nbsp;|&nbsp; Email: contact@sorabyte.in</div>
     <div class="form-title-box">Admission Application Form</div>
   </div>
 
@@ -462,7 +463,7 @@ const AdmissionRequestDetails = () => {
 
   <!-- FOOTER -->
   <div class="footer">
-    This form is computer-generated via Sorabyte ERP System &nbsp;|&nbsp; Application ID: ${request._id} &nbsp;|&nbsp; Printed on: ${new Date().toLocaleDateString("en-IN")}
+    This form is computer-generated via Sorabyte Public School ERP System &nbsp;|&nbsp; Application ID: ${request._id} &nbsp;|&nbsp; Printed on: ${new Date().toLocaleDateString("en-IN")}
   </div>
 
   <script>
@@ -955,6 +956,22 @@ const AdmissionRequestDetails = () => {
                   {request.createdBy?.role}
                 </span>
               </div>
+              {request.submittedAt && (
+                <>
+                  <div className="flex justify-between">
+                    <span>Submitted By:</span>
+                    <span className="font-bold text-gray-900">
+                      {request.submittedBy?.name || request.createdBy?.name || "System"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Submitter Role:</span>
+                    <span className="font-bold text-gray-900 capitalize">
+                      {request.submittedBy?.role || request.createdBy?.role || "User"}
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between">
                 <span>Created Date:</span>
                 <span className="font-bold text-gray-900">
@@ -1156,4 +1173,12 @@ const AdmissionRequestDetails = () => {
   );
 };
 
-export default AdmissionRequestDetails;
+const AdmissionRequestDetailsPage = () => {
+  const { user } = useAuth();
+  if (String(user?.role || "").toLowerCase() === "teacher") {
+    return <TeacherAdmissionPortal mode="details" />;
+  }
+  return <AdmissionRequestDetails />;
+};
+
+export default AdmissionRequestDetailsPage;

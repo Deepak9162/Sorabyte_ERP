@@ -20,6 +20,8 @@ import Input from "../../components/ui/Input";
 import { useToast } from "../../context/ToastContext";
 import { cn } from "../../utils/cn";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
+import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
 
 const STEPS = [
   { id: 1, title: "Personal Details", icon: User },
@@ -1185,4 +1187,12 @@ const AdmissionRequestForm = () => {
   );
 };
 
-export default AdmissionRequestForm;
+const AdmissionRequestFormPage = () => {
+  const { user } = useAuth();
+  if (String(user?.role || "").toLowerCase() === "teacher") {
+    return <TeacherAdmissionPortal mode="form" />;
+  }
+  return <AdmissionRequestForm />;
+};
+
+export default AdmissionRequestFormPage;

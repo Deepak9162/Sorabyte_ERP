@@ -953,6 +953,27 @@
   box-shadow: 0 4px #3730a3, 0 7px 14px #4338ca33;
 }
 
+.tp-checkin.is-holiday .tp-status {
+  color: #64748b;
+}
+
+.tp-checkin.is-holiday .tp-status::before {
+  background: #94a3b8;
+  box-shadow: 0 0 0 4px #94a3b826;
+}
+
+.tp-checkin.is-holiday .tp-calendar-check {
+  background: #64748b;
+}
+
+.tp-checkin.is-holiday .tp-mark-btn {
+  background: linear-gradient(#94a3b8, #64748b);
+  box-shadow: 0 4px #475569, 0 7px 14px #64748b2b;
+  color: #f8fafc;
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
 .tp-checkin-action {
   margin-left: auto;
   text-align: center;

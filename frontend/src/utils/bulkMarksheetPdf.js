@@ -233,7 +233,7 @@ export const generateBulkMarksheetPdf = async ({
   timings.totalMs = performance.now() - totalStart;
 
   if (import.meta.env.DEV) {
-    console.groupCollapsed('[LFES Bulk Marksheet PDF] Performance');
+    console.groupCollapsed('[Sorabyte Bulk Marksheet PDF] Performance');
     console.table({
       pages: timings.pages,
       captureScale: timings.captureScale,

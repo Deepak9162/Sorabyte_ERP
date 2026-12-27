@@ -20,8 +20,8 @@ import { formatToINR } from "../utils/format";
 import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
 
-const SCHOOL_NAME = "SORABYTE";
-const SCHOOL_ADDRESS = "Siwan, Bihar";
+const SCHOOL_NAME = "SORABYTE PUBLIC SCHOOL";
+const SCHOOL_ADDRESS = "City, State";
 const SCHOOL_TAGLINE = "Nurturing Minds, Building Futures";
 
 const formatPDFCurrency = (amount) =>

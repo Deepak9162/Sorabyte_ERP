@@ -14,6 +14,8 @@ import {
   Clock,
   UserSquare2,
   Trash2,
+  Copy,
+  Check,
 } from "lucide-react";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -49,6 +51,8 @@ const TeacherManagement = () => {
 
   const [errors, setErrors] = useState({});
   const [toast, setToast] = useState(null);
+  const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [credentialsCopied, setCredentialsCopied] = useState(false);
 
   const fetchTeachers = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -119,17 +123,20 @@ const TeacherManagement = () => {
 
   const validate = () => {
     const newErrors = {};
-    if (!formData.firstName) newErrors.firstName = "First name is required";
-    if (!formData.lastName) newErrors.lastName = "Last name is required";
-    if (!formData.email) newErrors.email = "Email is required";
-    if (!formData.subject) newErrors.subject = "Subject is required";
-    if (!formData.phone) newErrors.phone = "Phone number is required";
+    if (!formData.firstName?.trim()) newErrors.firstName = "First name is required";
+    if (!formData.lastName?.trim()) newErrors.lastName = "Last name is required";
+    if (!formData.email?.trim()) newErrors.email = "Email is required";
+    else if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) newErrors.email = "Enter a valid email address";
+    if (!formData.subject?.trim()) newErrors.subject = "Subject is required";
+    if (!formData.phone?.trim()) newErrors.phone = "Phone number is required";
+    else if (!/^\d{10}$/.test(formData.phone.trim())) newErrors.phone = "Enter a valid 10-digit phone number";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
+    if (loading) return;
     if (!validate()) return;
 
     setLoading(true);
@@ -143,23 +150,25 @@ const TeacherManagement = () => {
       } else {
         // Create new teacher and user account
         const payload = {
-          user: {
-            name: `${formData.firstName} ${formData.lastName}`,
-            email: formData.email,
-            password: "password123", // Default password
-          },
+          user: { name: `${formData.firstName} ${formData.lastName}`, email: formData.email },
           teacher: formData,
         };
         const res = await api.post("/admin/teachers", payload);
+        if (!res.data?.success || !res.data?.data?.credentials?.temporaryPassword) {
+          throw new Error(res.data?.message || "Teacher account was not created. Please try again.");
+        }
         if (res.data.success) {
-          showToast("Teacher registered successfully");
+          setCreatedCredentials({ name: `${formData.firstName} ${formData.lastName}`, email: res.data.data.credentials.email, password: res.data.data.credentials.temporaryPassword });
+          setCredentialsCopied(false);
         }
       }
-      await fetchTeachers();
       setIsModalOpen(false);
+      setErrors({});
+      // Refresh the list without blocking registration success or the modal UI.
+      void fetchTeachers(true);
     } catch (error) {
       console.error("Save error:", error);
-      const message = error.response?.data?.message || "Failed to save teacher";
+      const message = error.response?.data?.message || error.message || "Failed to save teacher";
       showToast(message, "error");
     } finally {
       setLoading(false);
@@ -515,13 +524,13 @@ const TeacherManagement = () => {
             <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSubmit} loading={loading}>
+            <Button type="button" onClick={() => handleSubmit()} loading={loading} disabled={loading}>
               {selectedTeacher ? "Save Changes" : "Complete Registration"}
             </Button>
           </>
         }
       >
-        <form className="space-y-6">
+        <form id="teacher-registration-form" onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <Input
               label="First Name"
@@ -609,6 +618,15 @@ const TeacherManagement = () => {
             </div>
           </div>
         </form>
+      </Modal>
+      <Modal isOpen={Boolean(createdCredentials)} onClose={() => setCreatedCredentials(null)} title="Teacher Account Created" maxWidth="md" footer={<Button onClick={() => setCreatedCredentials(null)}>Done</Button>}>
+        {createdCredentials && <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">Account created. Copy these credentials now and share them securely. The password will not be shown again.</div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Teacher</p><p className="font-semibold">{createdCredentials.name}</p></div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Login email</p><p className="rounded-lg bg-gray-50 p-3 font-mono text-sm break-all">{createdCredentials.email}</p></div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Temporary password</p><div className="flex items-center gap-2"><p className="min-w-0 flex-1 rounded-lg bg-gray-50 p-3 font-mono text-sm break-all">{createdCredentials.password}</p><Button type="button" variant="secondary" onClick={async () => { try { await navigator.clipboard.writeText(`Email: ${createdCredentials.email}\nTemporary password: ${createdCredentials.password}`); setCredentialsCopied(true); } catch { showToast("Clipboard access failed. Please copy manually.", "error"); } }}>{credentialsCopied ? <Check size={16} /> : <Copy size={16} />}{credentialsCopied ? "Copied" : "Copy"}</Button></div></div>
+          <p className="text-xs text-gray-500">Ask the teacher to change this password after the first login.</p>
+        </div>}
       </Modal>
     </div>
   );

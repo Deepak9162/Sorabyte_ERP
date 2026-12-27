@@ -14,39 +14,12 @@ const { successResponse, errorResponse } = require('../utils/apiResponse');
  * @route   POST /api/auth/register
  * @access  Public
  */
-const register = async (req, res, next) => {
-  try {
-    const { name, email, password, role } = req.body;
-
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return errorResponse(res, 'User with this email already exists', 409);
-    }
-
-    // Create user (password is hashed automatically via pre-save hook)
-    const user = await User.create({ name, email, password, role });
-
-    // Generate JWT
-    const token = generateToken(user);
-
-    return successResponse(
-      res,
-      {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-        },
-        token,
-      },
-      'User registered successfully',
-      201
-    );
-  } catch (error) {
-    next(error);
-  }
+const register = async (req, res) => {
+  return errorResponse(
+    res,
+    'Public registration is disabled. Contact your school administrator for an account.',
+    403
+  );
 };
 
 /**
@@ -91,12 +64,20 @@ const login = async (req, res, next) => {
     // Generate JWT
     const token = generateToken(user);
 
+    let teacherPhoto = '';
+    if (user.role === 'teacher') {
+      const Teacher = require('../models/Teacher');
+      const teacherDoc = await Teacher.findOne({ user: user._id }).select('photo').lean();
+      teacherPhoto = teacherDoc?.photo || '';
+    }
+
     return successResponse(res, {
       user: {
         id: user._id,
         name: user.name,
         email: user.email,
         role: user.role,
+        photo: teacherPhoto,
       },
       token,
     }, 'Login successful');
@@ -154,7 +135,14 @@ const getMe = async (req, res, next) => {
       return errorResponse(res, 'User not found', 404);
     }
 
-    return successResponse(res, user, 'User profile fetched');
+    const userObj = user.toObject ? user.toObject() : { ...user };
+    if (userObj.role === 'teacher') {
+      const Teacher = require('../models/Teacher');
+      const teacherDoc = await Teacher.findOne({ user: user._id }).select('photo').lean();
+      userObj.photo = teacherDoc?.photo || '';
+    }
+
+    return successResponse(res, userObj, 'User profile fetched');
   } catch (error) {
     next(error);
   }

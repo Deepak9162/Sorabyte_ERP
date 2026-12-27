@@ -62,7 +62,7 @@ async function importJsonStudents() {
               console.log("No teacher found in database. Creating a default teacher first...");
               teacher = await Teacher.create({
                 fullName: "Primary Class Teacher",
-                email: `teacher-${studentData.className}@lfes.com`,
+                email: `teacher-${studentData.className}@sorabyte.in`,
                 phone: "9876543210",
                 gender: "Other",
                 qualification: "B.Ed",

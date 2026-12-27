@@ -3,6 +3,16 @@ const router = express.Router();
 const InstituteSettings = require('../models/InstituteSettings');
 const { protect, authorize } = require('../middleware/auth');
 
+router.get('/institute-profile', protect, async (req, res) => {
+  try {
+    let settings = await InstituteSettings.findOne().select('schoolName address phone email website affiliation udiseCode registrationNo logo principalName directorName').lean();
+    if (!settings) settings = await InstituteSettings.create({});
+    res.status(200).json({ success: true, data: settings });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 router.get('/working-days', protect, async (req, res) => {
   try {
     let settings = await InstituteSettings.findOne();

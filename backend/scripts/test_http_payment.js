@@ -9,7 +9,7 @@ const run = async () => {
     const loginUrl = 'http://localhost:5000/api/auth/login';
     console.log(`Logging in at ${loginUrl}...`);
     const loginRes = await axios.post(loginUrl, {
-      email: 'admin@lfes.com',
+      email: 'admin@sorabyte.in',
       password: 'password123'
     });
 

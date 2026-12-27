@@ -17,10 +17,69 @@ import {
   X,
 } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "./TeacherShell";
 import { SCHOOL_TIMEZONE } from "./teacherPortalConfig";
 import "./TeacherAdmissionPortal.css";
+
+const readAdmissionCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeAdmissionCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const AdmissionListSkeleton = () => (
+  <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading admission requests">
+    {[0, 1, 2, 3].map((i) => (
+      <section key={i} className="tp-ar-card" style={{ display: "flex", alignItems: "center", gap: 14, padding: 16 }}>
+        <div style={{ width: 44, height: 44, borderRadius: 14, background: "#e2e8f0", flexShrink: 0 }} />
+        <div style={{ flex: 1, display: "grid", gap: 7 }}>
+          <div style={{ height: 15, width: "44%", borderRadius: 6, background: "#e2e8f0" }} />
+          <div style={{ height: 12, width: "68%", borderRadius: 6, background: "#eef2f7" }} />
+        </div>
+        <div style={{ width: 84, height: 26, borderRadius: 999, background: "#e2e8f0", flexShrink: 0 }} />
+      </section>
+    ))}
+  </div>
+);
+
+const AdmissionDetailSkeleton = () => (
+  <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading request details">
+    <section className="tp-ar-card" style={{ display: "grid", gap: 12, padding: 18 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div style={{ height: 20, width: "42%", borderRadius: 8, background: "#e2e8f0" }} />
+        <div style={{ height: 26, width: 92, borderRadius: 999, background: "#e2e8f0" }} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} style={{ display: "grid", gap: 6 }}>
+            <div style={{ height: 11, width: "45%", borderRadius: 6, background: "#eef2f7" }} />
+            <div style={{ height: 15, width: "80%", borderRadius: 6, background: "#e2e8f0" }} />
+          </div>
+        ))}
+      </div>
+    </section>
+    <section className="tp-ar-card" style={{ display: "grid", gap: 10, padding: 18 }}>
+      <div style={{ height: 16, width: "30%", borderRadius: 6, background: "#e2e8f0" }} />
+      <div style={{ height: 13, width: "72%", borderRadius: 6, background: "#eef2f7" }} />
+      <div style={{ height: 13, width: "58%", borderRadius: 6, background: "#eef2f7" }} />
+    </section>
+  </div>
+);
 
 const getIndiaDateKey = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -128,26 +187,42 @@ const HeroBadge = () => (
 );
 
 const TeacherAdmissionList = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
-  const [requests, setRequests] = useState([]);
-  const [schoolClasses, setSchoolClasses] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const userId = user?.id || user?._id || "";
+  const listCacheKey = userId ? `tp_adm_list:${userId}` : "";
+  const cachedList = readAdmissionCache(listCacheKey);
+
+  const [requests, setRequests] = useState(() =>
+    Array.isArray(cachedList?.requests) ? cachedList.requests : []
+  );
+  const [schoolClasses, setSchoolClasses] = useState(() =>
+    Array.isArray(cachedList?.schoolClasses) ? cachedList.schoolClasses : []
+  );
+  const [loading, setLoading] = useState(() => !cachedList);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
     const [reqRes, clsRes] = await Promise.allSettled([
       api.get("/admission-requests", { params: { limit: 100, sort: "latest" } }),
       api.get("/admin/classes", { params: { all: "true" } }),
     ]);
 
+    const prev = readAdmissionCache(listCacheKey) || {};
+    let nextRequests = Array.isArray(prev.requests) ? prev.requests : [];
+    let nextClasses = Array.isArray(prev.schoolClasses) ? prev.schoolClasses : [];
+
     if (reqRes.status === "fulfilled" && reqRes.value?.data?.success) {
-      setRequests(Array.isArray(reqRes.value.data.data?.requests) ? reqRes.value.data.data.requests : []);
-    } else {
+      nextRequests = Array.isArray(reqRes.value.data.data?.requests)
+        ? reqRes.value.data.data.requests
+        : [];
+      setRequests(nextRequests);
+    } else if (!silent) {
       const msg =
         reqRes.status === "rejected"
           ? reqRes.reason?.response?.data?.message || reqRes.reason?.message
@@ -158,17 +233,26 @@ const TeacherAdmissionList = () => {
 
     if (clsRes.status === "fulfilled" && clsRes.value?.data?.success) {
       const list = Array.isArray(clsRes.value.data.data) ? clsRes.value.data.data : [];
-      setSchoolClasses(list.map((c) => String(c.name || "").trim()).filter(Boolean));
+      nextClasses = list.map((c) => String(c.name || "").trim()).filter(Boolean);
+      setSchoolClasses(nextClasses);
+    }
+
+    if (reqRes.status === "fulfilled" || clsRes.status === "fulfilled") {
+      writeAdmissionCache(listCacheKey, {
+        requests: nextRequests,
+        schoolClasses: nextClasses,
+      });
     }
     setLoading(false);
-  }, []);
+  }, [listCacheKey]);
 
   useEffect(() => {
+    const hasCache = Boolean(readAdmissionCache(listCacheKey));
     const timer = setTimeout(() => {
-      loadData();
+      loadData({ silent: hasCache });
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadData]);
+  }, [loadData, listCacheKey]);
 
   const classOptions = useMemo(() => {
     const set = new Set(schoolClasses);
@@ -241,7 +325,15 @@ const TeacherAdmissionList = () => {
           <div className="tp-ar-card-head">
             <h2>My Admission Requests</h2>
             <span className="tp-ar-count">
-              {loading ? "Loading..." : `${filtered.length} request${filtered.length === 1 ? "" : "s"}`}
+              {loading ? (
+                <span
+                  className="inline-block animate-pulse"
+                  style={{ width: 68, height: 14, borderRadius: 6, background: "#e2e8f0", verticalAlign: "middle" }}
+                  aria-label="Loading count"
+                />
+              ) : (
+                `${filtered.length} request${filtered.length === 1 ? "" : "s"}`
+              )}
             </span>
           </div>
           <div className="tp-ar-filters">
@@ -294,11 +386,7 @@ const TeacherAdmissionList = () => {
         </section>
 
         {loading ? (
-          <section className="tp-ar-card">
-            <div className="tp-ar-empty">
-              <p style={{ margin: 0 }}>Loading your admission requests...</p>
-            </div>
-          </section>
+          <AdmissionListSkeleton />
         ) : error ? (
           <section className="tp-ar-card" role="alert">
             <div className="tp-ar-empty">
@@ -441,14 +529,19 @@ const TeacherAdmissionList = () => {
 };
 
 const TeacherAdmissionDetails = () => {
+  const { user } = useAuth();
   const { id } = useParams();
   const navigate = useNavigate();
-  const [request, setRequest] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const userId = user?.id || user?._id || "";
+  const detailCacheKey = userId && id ? `tp_adm_detail:${userId}:${id}` : "";
+  const cachedDetail = readAdmissionCache(detailCacheKey);
+
+  const [request, setRequest] = useState(() => cachedDetail || null);
+  const [loading, setLoading] = useState(() => !cachedDetail);
   const [error, setError] = useState("");
 
-  const loadDetails = useCallback(async () => {
-    setLoading(true);
+  const loadDetails = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const res = await api.get(`/admission-requests/${encodeURIComponent(id || "")}`);
@@ -456,21 +549,24 @@ const TeacherAdmissionDetails = () => {
         throw new Error(res.data?.message || "Admission request not found.");
       }
       setRequest(res.data.data);
+      writeAdmissionCache(detailCacheKey, res.data.data);
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          "You do not have permission to view this admission request."
-      );
-      setRequest(null);
+      if (!silent) {
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "You do not have permission to view this admission request."
+        );
+        setRequest(null);
+      }
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, detailCacheKey]);
 
   useEffect(() => {
-    loadDetails();
-  }, [loadDetails]);
+    loadDetails({ silent: Boolean(readAdmissionCache(detailCacheKey)) });
+  }, [loadDetails, detailCacheKey]);
 
   const st = getStatusMeta(request?.status);
 
@@ -502,11 +598,7 @@ const TeacherAdmissionDetails = () => {
     <TeacherShell heroContent={heroContent}>
       <div className="tp-ar-body">
         {loading ? (
-          <section className="tp-ar-card">
-            <div className="tp-ar-empty">
-              <p style={{ margin: 0 }}>Loading request details...</p>
-            </div>
-          </section>
+          <AdmissionDetailSkeleton />
         ) : error ? (
           <section className="tp-ar-card" role="alert">
             <div className="tp-ar-empty">

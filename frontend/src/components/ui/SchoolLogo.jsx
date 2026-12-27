@@ -6,7 +6,7 @@ const SchoolLogo = ({ className = "w-16 h-16", showText = false }) => {
     <div className="flex items-center gap-3 select-none">
       <img
         src={schoolLogo}
-        alt="Sorabyte Logo"
+        alt="Sorabyte Public School Logo"
         className={`${className} rounded-full object-cover border border-gray-100 shadow-sm`}
       />
       {showText && (

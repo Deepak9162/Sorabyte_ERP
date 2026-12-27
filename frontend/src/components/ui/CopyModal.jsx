@@ -16,8 +16,10 @@ const CopyModal = ({
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [overwriteMode, setOverwriteMode] = useState('merge'); // 'merge' or 'replace'
+  const [actionError, setActionError] = useState('');
 
   const handleCheckboxChange = (day) => {
+    setActionError('');
     if (destinationDays.includes(day)) {
       setDestinationDays(destinationDays.filter(d => d !== day));
     } else {
@@ -27,6 +29,7 @@ const CopyModal = ({
 
   const handlePreview = async () => {
     if (destinationDays.length === 0) return;
+    setActionError('');
     try {
       setLoading(true);
       const res = await api.post('/admin/timetable/copy/preview', {
@@ -39,12 +42,14 @@ const CopyModal = ({
       }
     } catch (error) {
       console.error('Failed to load preview:', error);
+      setActionError(error.response?.data?.message || error.message || 'Could not prepare the timetable copy preview.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleCopy = async () => {
+    setActionError('');
     try {
       setLoading(true);
       const res = await api.post('/admin/timetable/copy', {
@@ -58,6 +63,7 @@ const CopyModal = ({
       }
     } catch (error) {
       console.error('Failed to copy timetable:', error);
+      setActionError(error.response?.data?.message || error.message || 'Failed to copy timetable. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,7 @@ const CopyModal = ({
     setDestinationDays([]);
     setPreview(null);
     setOverwriteMode('merge');
+    setActionError('');
     onClose();
   };
 
@@ -186,6 +193,11 @@ const CopyModal = ({
               </div>
             )}
 
+            {actionError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+                {actionError}
+              </div>
+            )}
             <div className="flex justify-between items-center pt-4 border-t border-gray-100">
               <button 
                 onClick={() => setPreview(null)}
@@ -195,6 +207,7 @@ const CopyModal = ({
               </button>
               <Button 
                 onClick={handleCopy} 
+                loading={loading}
                 disabled={loading}
                 className="bg-indigo-600 hover:bg-indigo-700"
               >

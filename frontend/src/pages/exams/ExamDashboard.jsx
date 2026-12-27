@@ -20,8 +20,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import TeacherExamHub from '../../components/teacher-portal/TeacherExamHub';
 
-const ExamDashboard = () => {
+const AdminExamDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -436,6 +437,14 @@ const ExamDashboard = () => {
       </div>
     </div>
   );
+};
+
+const ExamDashboard = () => {
+  const { user } = useAuth();
+  if (String(user?.role || '').toLowerCase() === 'teacher') {
+    return <TeacherExamHub />;
+  }
+  return <AdminExamDashboard />;
 };
 
 export default ExamDashboard;

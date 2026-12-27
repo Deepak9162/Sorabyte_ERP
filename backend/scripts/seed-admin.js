@@ -9,17 +9,17 @@ const seedAdmin = async () => {
     console.log('Connected to MongoDB...');
     
     // Delete if already exists (cleanup)
-    await User.deleteOne({ email: 'admin@lfes.com' });
+    await User.deleteOne({ email: 'admin@sorabyte.in' });
     
     const admin = await User.create({
-      name: 'Sorabyte Administrator',
-      email: 'admin@lfes.com',
+      name: 'Sorabyte Public School Administrator',
+      email: 'admin@sorabyte.in',
       password: 'password123',
       role: 'admin',
     });
     
     console.log('Admin user created successfully!');
-    console.log('Email: admin@lfes.com');
+    console.log('Email: admin@sorabyte.in');
     console.log('Password: password123');
     
     process.exit(0);

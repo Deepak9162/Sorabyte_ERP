@@ -437,8 +437,8 @@ const AnnualResults = () => {
           <div class="report-header">
             <img class="header-logo" src="${MARKSHEET_LOGO_BASE64}" alt="Logo" />
             <div class="header-center">
-              <div class="school-title">Sorabyte</div>
-              <div class="school-subtitle">Tarwara Road, Dindayalpur - 841506</div>
+              <div class="school-title">Sorabyte Public School</div>
+              <div class="school-subtitle">Your School Campus, City</div>
               <div class="report-badge">${examName.toUpperCase()} — CLASS TABULATION SHEET</div>
             </div>
             <div class="header-meta">

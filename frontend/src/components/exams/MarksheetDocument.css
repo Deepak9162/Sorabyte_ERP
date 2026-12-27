@@ -135,7 +135,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8mm;
-  font-size: 8.8pt;
+  font-size: 12.8pt;
   line-height: 1.1;
   font-weight: 600;
   /* Extra corner-exclusion zone for the wider top ornaments. */
@@ -160,8 +160,8 @@
 }
 
 .marksheet-logo {
-  width: 27mm;
-  height: 27mm;
+  width: 35mm;
+  height: 35mm;
   object-fit: contain;
   display: block;
 }
@@ -181,14 +181,14 @@
 
 .marksheet-school-name-image {
   display: block;
-  width: min(90%, 142mm);
+  width: min(100%, 185mm);
   max-width: 100%;
   height: auto;
   object-fit: contain;
   object-position: center;
   user-select: none;
-  margin-top: -12.2mm;
-  margin-bottom: -15mm;
+  margin-top: -20mm;
+  margin-bottom: -20mm;
 }
 
 .marksheet-location {
@@ -533,10 +533,11 @@
   break-inside: avoid;
   page-break-inside: avoid;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 12mm;
   padding: 0 3mm;
   text-align: center;
+  margin-top: 20mm;
 }
 
 .signature-block {

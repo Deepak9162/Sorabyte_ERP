@@ -1,5 +1,5 @@
 /**
- * Little Flower English School ERP — Server Entry Point
+ * Sorabyte Public School ERP — Server Entry Point
  */
 
 require('dotenv').config();
@@ -38,10 +38,6 @@ const teacherRoutes = require('./routes/teacherRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const attendanceRoutes = require('./routes/attendanceRoutes');
 const feeRoutes = require('./routes/feeRoutes');
-const financeSetupRoutes = require('./routes/financeSetupRoutes');
-const feePaymentV2Routes = require('./routes/feePaymentV2Routes');
-const feeReliefV2Routes = require('./routes/feeReliefV2Routes');
-const billingAuthorityRoutes = require('./routes/billingAuthorityRoutes');
 const academicRoutes = require('./routes/academicRoutes');
 const timetableRoutes = require('./routes/timetableRoutes');
 const adminTimetableRoutes = require('./routes/adminTimetableRoutes');
@@ -53,6 +49,7 @@ const holidayRoutes = require('./routes/holidayRoutes');
 const leaveRoutes = require('./routes/leaveRoutes');
 const homeworkRoutes = require('./routes/homeworkRoutes');
 const examRoutes = require('./routes/examRoutes');
+const identityRoutes = require('./routes/identityRoutes');
 
 // Swagger
 const swaggerUi = require('swagger-ui-express');
@@ -104,7 +101,7 @@ app.use(helmet({
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", "'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      imgSrc: ["'self'", "data:", "https://api.qrserver.com", "https://res.cloudinary.com"],
+      imgSrc: ["'self'", "data:", "https://res.cloudinary.com"],
       connectSrc: cspConnectSrc,
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       objectSrc: ["'none'"],
@@ -122,12 +119,7 @@ app.use(cors({
       origin.startsWith('http://127.0.0.1:')
     );
     
-    const isVercel = origin && (
-      origin.endsWith('.vercel.app') || 
-      origin.includes('vercel.app')
-    );
-    
-    if (!origin || isLocal || isVercel || allowedOrigins.includes(origin)) {
+    if (!origin || isLocal || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS not allowed for origin: ${origin}`));
@@ -135,7 +127,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Idempotency-Key']
 }));
 
 // Rate limiting (Default to 100 requests per 15 mins to protect against brute force attacks, customizable via env)
@@ -147,6 +139,31 @@ const limiter = rateLimit({
   legacyHeaders: false,  // Disable the `X-RateLimit-*` headers
 });
 app.use('/api', limiter);
+
+// Dedicated login brute-force protection. Count failed login responses only;
+// successful logins do not consume the failure budget.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many failed login attempts. Please wait 15 minutes before trying again.',
+  },
+});
+app.use('/api/auth/login', loginLimiter);
+
+// Meta WhatsApp webhooks need the raw request body for signature verification.
+// Register before express.json() so the original payload bytes remain available.
+const whatsappWebhookController = require('./controllers/whatsappWebhookController');
+app.get('/api/webhooks/whatsapp', whatsappWebhookController.verifyWebhook);
+app.post(
+  '/api/webhooks/whatsapp',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  whatsappWebhookController.receiveWebhook
+);
 
 // ──────────────────────────────────────────────
 // Body Parsers & Logging & Compression
@@ -216,25 +233,6 @@ if (process.env.NODE_ENV === 'development') {
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ──────────────────────────────────────────────
-// URL Rewrite & API Route Normalization Middleware
-// Handles requests sent with or without '/api' prefix seamlessly
-// ──────────────────────────────────────────────
-app.use((req, res, next) => {
-  if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads') && !req.path.startsWith('/api-docs')) {
-    const apiRoutePrefixes = [
-      '/health', '/auth', '/admin', '/timetable', '/attendance', '/fees',
-      '/students', '/teachers', '/announcements', '/admission-requests',
-      '/notifications', '/settings', '/holidays', '/leaves', '/homework', '/exams', '/dashboard'
-    ];
-    const isApiMatch = apiRoutePrefixes.some(prefix => req.path === prefix || req.path.startsWith(prefix + '/'));
-    if (isApiMatch) {
-      req.url = '/api' + req.url;
-    }
-  }
-  next();
-});
-
-// ──────────────────────────────────────────────
 // API Routes
 // ──────────────────────────────────────────────
 app.use('/api/health', healthRoutes);
@@ -244,10 +242,6 @@ app.use('/api/admin/academic', academicRoutes);
 app.use('/api/admin/timetable', adminTimetableRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/attendance', attendanceRoutes);
-app.use('/api/fees/v2/relief', feeReliefV2Routes);
-app.use('/api/finance/billing-authority', billingAuthorityRoutes);
-app.use('/api/fees/v2', feePaymentV2Routes);
-app.use('/api/finance-setup', financeSetupRoutes);
 app.use('/api/fees', feeRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/teachers', teacherRoutes);
@@ -259,6 +253,7 @@ app.use('/api/holidays', holidayRoutes);
 app.use('/api/leaves', leaveRoutes); // Teacher Leave Request & Approval Routes
 app.use('/api/homework', homeworkRoutes);
 app.use('/api/exams', examRoutes);
+app.use('/api/identity', identityRoutes);
 
 // Swagger Docs
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
@@ -269,7 +264,7 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
 app.get('/api/dashboard/today-collection', protect, isAdmin, async (req, res, next) => {
   try {
     const adminService = require('./services/adminService');
-    const data = await adminService.getTodayCollection();
+    const data = await adminService.getTodayCollection(req.query.date);
     res.json({
       success: true,
       data,
@@ -314,6 +309,8 @@ app.use(errorHandler);
 const startServer = async () => {
   try {
     await connectDB();
+    // Ensure the outbox's unique payment key exists before workers begin processing.
+    await require('./models/WhatsAppOutbox').createIndexes();
     startCronJobs(); // Initialize background cron jobs
     app.listen(PORT, () => {
       logger.info(`Server running on port ${PORT}`);

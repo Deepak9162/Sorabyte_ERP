@@ -241,7 +241,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
     doc.fillColor('#0f172a')
        .fontSize(20)
        .font('Helvetica-Bold')
-       .text('SORABYTE', 40, 36, { align: 'center' });
+       .text('SORABYTE PUBLIC SCHOOL', 40, 36, { align: 'center' });
 
     // Subtitle & Contact Info
     doc.fillColor('#64748b')
@@ -252,7 +252,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
     doc.fillColor('#1e293b')
        .fontSize(8.5)
        .font('Helvetica-Bold')
-       .text('Contact: +91 9876543210 (Dir: Sorabyte Solutions pvt. Ltd.)  |  Email: [EMAIL_ADDRESS]', 40, 73, { align: 'center' });
+       .text('Contact: +91 00000 00000 (Dir: Principal)  |  Email: lfes@gmail.com', 40, 73, { align: 'center' });
 
     // Divider Line
     doc.moveTo(40, 88).lineTo(555, 88).strokeColor('#e2e8f0').lineWidth(1).stroke();
@@ -376,7 +376,7 @@ exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = 
 
   // Footer at bottom of document
   doc.fillColor('#94a3b8').fontSize(7.5).font('Helvetica-Oblique').text(
-    'This is an official computer-generated academic document. | Sorabyte',
+    'This is an official computer-generated academic document. | Sorabyte Public School',
     40, 800, { align: 'center', width: 515 }
   );
 
@@ -454,81 +454,46 @@ exports.previewCopyTimetable = async (timetableId, sourceDay, destinationDays) =
 };
 
 exports.copyTimetable = async (timetableId, sourceDay, destinationDays, overwriteMode, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  
+  // Standalone local MongoDB does not support multi-document transactions.
+  // Keep transactions on replica sets/mongos and use guarded rollback locally.
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  const supportsTransactions = Boolean(hello.setName || hello.msg === 'isdbgrid');
+  const session = supportsTransactions ? await mongoose.startSession() : null;
+  if (session) session.startTransaction();
+  let timetable; let previousVersion; let savedTimetableVersion;
   try {
-    const timetable = await Timetable.findById(timetableId).session(session);
-    if (!timetable) throw new Error('Timetable not found');
-
+    const query = Timetable.findById(timetableId); if (session) query.session(session);
+    timetable = await query; if (!timetable) throw new Error('Timetable not found');
     const sourceSchedule = timetable.weeklySchedule.find(d => d.day === sourceDay);
-    if (!sourceSchedule || !sourceSchedule.slots || sourceSchedule.slots.length === 0) {
-      throw new Error(`Source day ${sourceDay} has no periods to copy.`);
-    }
-
-    // Save previous version for Undo
-    const previousVersion = JSON.parse(JSON.stringify(timetable.weeklySchedule));
-
+    if (!sourceSchedule || !sourceSchedule.slots || sourceSchedule.slots.length === 0) throw new Error('Source day ' + sourceDay + ' has no periods to copy.');
+    if (!Array.isArray(destinationDays) || destinationDays.length === 0) throw new Error('Select at least one destination day.');
+    if (destinationDays.includes(sourceDay) || new Set(destinationDays).size !== destinationDays.length) throw new Error('Destination days must be unique and cannot include the source day.');
+    if (!['merge', 'replace'].includes(overwriteMode)) throw new Error('Invalid timetable copy mode.');
+    previousVersion = JSON.parse(JSON.stringify(timetable.weeklySchedule));
     const sourceSlots = JSON.parse(JSON.stringify(sourceSchedule.slots));
-
     for (const destDay of destinationDays) {
       let destIndex = timetable.weeklySchedule.findIndex(d => d.day === destDay);
-      if (destIndex === -1) {
-        timetable.weeklySchedule.push({ day: destDay, slots: [] });
-        destIndex = timetable.weeklySchedule.length - 1;
-      }
-
+      if (destIndex === -1) { timetable.weeklySchedule.push({ day: destDay, slots: [] }); destIndex = timetable.weeklySchedule.length - 1; }
       const destSchedule = timetable.weeklySchedule[destIndex];
-
-      if (overwriteMode === 'replace' || destSchedule.slots.length === 0) {
-        destSchedule.slots = sourceSlots.map(s => {
-          const { _id, ...rest } = s; // Remove old object IDs
-          return rest;
-        });
-      } else if (overwriteMode === 'merge') {
-        // Keep existing slots, append non-overlapping source slots
-        const slotsToAdd = [];
-        for (const sSlot of sourceSlots) {
-          const overlap = destSchedule.slots.some(dSlot => 
-            isOverlap(sSlot.startTime, sSlot.endTime, dSlot.startTime, dSlot.endTime)
-          );
-          if (!overlap) {
-            const { _id, ...rest } = sSlot;
-            slotsToAdd.push(rest);
-          }
-        }
-        destSchedule.slots = [...destSchedule.slots, ...slotsToAdd];
-        // Sort by start time
-        destSchedule.slots.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      if (overwriteMode === 'replace' || destSchedule.slots.length === 0) destSchedule.slots = sourceSlots.map(({ _id, ...rest }) => rest);
+      else {
+        const slotsToAdd = sourceSlots.filter(sourceSlot => !destSchedule.slots.some(destSlot => isOverlap(sourceSlot.startTime, sourceSlot.endTime, destSlot.startTime, destSlot.endTime))).map(({ _id, ...rest }) => rest);
+        destSchedule.slots = [...destSchedule.slots, ...slotsToAdd].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
       }
     }
-
-    await timetable.save({ session });
-
-    // Create Audit Log
-    const auditLog = new TimetableAuditLog({
-      action: 'COPY_TIMETABLE',
-      timetable: timetable._id,
-      performedBy: userId,
-      sourceDay,
-      destinationDays,
-      previousVersion,
-      newVersion: timetable.weeklySchedule,
-      details: `Copied ${sourceDay} to ${destinationDays.join(', ')} with mode ${overwriteMode}`
-    });
-    await auditLog.save({ session });
-
-    await session.commitTransaction();
-    session.endSession();
-
+    await timetable.save(session ? { session } : undefined); savedTimetableVersion = timetable.updatedAt;
+    const auditLog = new TimetableAuditLog({ action: 'COPY_TIMETABLE', timetable: timetable._id, performedBy: userId, sourceDay, destinationDays, previousVersion, newVersion: timetable.weeklySchedule, details: 'Copied ' + sourceDay + ' to ' + destinationDays.join(', ') + ' with mode ' + overwriteMode });
+    await auditLog.save(session ? { session } : undefined); if (session) await session.commitTransaction();
     return { timetable, auditLogId: auditLog._id };
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
+    if (session && session.inTransaction()) await session.abortTransaction();
+    else if (!supportsTransactions && timetable && previousVersion && savedTimetableVersion) {
+      try { await Timetable.updateOne({ _id: timetable._id, updatedAt: savedTimetableVersion }, { $set: { weeklySchedule: previousVersion } }); }
+      catch (rollbackError) { error.message += '. Automatic rollback also failed: ' + rollbackError.message; }
+    }
     throw error;
-  }
+  } finally { if (session) await session.endSession(); }
 };
-
 exports.undoCopy = async (auditLogId, userId) => {
   const auditLog = await TimetableAuditLog.findById(auditLogId);
   if (!auditLog) throw new Error('Audit log not found');

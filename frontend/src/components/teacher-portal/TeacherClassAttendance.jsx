@@ -60,6 +60,74 @@ const toDayCode = (rawStatus) => {
   return "-";
 };
 
+const readAttCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeAttCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const removeAttCache = (key) => {
+  if (!key) return;
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const RosterSkeleton = () => (
+  <div className="space-y-3 p-2 animate-pulse" aria-busy="true" aria-label="Loading class roster">
+    {Array.from({ length: 6 }).map((_, idx) => (
+      <div
+        key={`sk-row-${idx}`}
+        className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3"
+      >
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className="h-7 w-7 rounded-lg bg-slate-200 shrink-0" />
+          <div className="h-10 w-10 rounded-full bg-slate-200 shrink-0" />
+          <div className="space-y-1.5 flex-1 max-w-[200px]">
+            <div className="h-3.5 w-3/4 rounded bg-slate-200" />
+            <div className="h-2.5 w-1/2 rounded bg-slate-200/80" />
+          </div>
+        </div>
+        <div className="hidden sm:block h-6 w-20 rounded-full bg-slate-200" />
+        <div className="flex gap-1.5 shrink-0">
+          <div className="h-9 w-9 rounded-xl bg-slate-200" />
+          <div className="h-9 w-9 rounded-xl bg-slate-200" />
+          <div className="h-9 w-9 rounded-xl bg-slate-200" />
+          <div className="h-9 w-9 rounded-xl bg-slate-200" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+const HistorySkeleton = () => (
+  <div className="space-y-2.5 p-2 animate-pulse" aria-busy="true" aria-label="Loading monthly history">
+    <div className="h-9 w-full rounded-lg bg-slate-200/80" />
+    {Array.from({ length: 6 }).map((_, idx) => (
+      <div key={`sk-hist-${idx}`} className="flex items-center gap-2">
+        <div className="h-10 w-40 rounded-lg bg-slate-200 shrink-0" />
+        <div className="h-10 flex-1 rounded-lg bg-slate-100" />
+        <div className="h-10 w-24 rounded-lg bg-slate-200 shrink-0" />
+      </div>
+    ))}
+  </div>
+);
+
 const TeacherClassAttendance = () => {
   const { user } = useAuth();
   const { addToast } = useToast();
@@ -68,18 +136,44 @@ const TeacherClassAttendance = () => {
 
   const [now] = useState(() => new Date());
   const todayKey = useMemo(() => getIndiaDateKey(now), [now]);
+  const userId = user?.id || user?._id || "";
+  const classesCacheKey = userId ? `tp_att_classes:${userId}` : "";
+  const initialClasses = readAttCache(classesCacheKey);
+  const initialClassId = (() => {
+    const list = Array.isArray(initialClasses) ? initialClasses : [];
+    const requested = location.state?.classId;
+    const found = list.find((c) => String(c._id) === String(requested));
+    return found?._id || list[0]?._id || "";
+  })();
+  const initialRoster = initialClassId
+    ? readAttCache(`tp_att_roster:${userId}:${initialClassId}:${todayKey}`)
+    : null;
 
   const [activeTab, setActiveTab] = useState("daily"); // daily | history
-  const [classes, setClasses] = useState([]);
-  const [selectedClass, setSelectedClass] = useState("");
+  const [classes, setClasses] = useState(() =>
+    Array.isArray(initialClasses) ? initialClasses : []
+  );
+  const [selectedClass, setSelectedClass] = useState(initialClassId);
   const [selectedDate, setSelectedDate] = useState(todayKey);
 
-  const [students, setStudents] = useState([]);
-  const [attendanceMap, setAttendanceMap] = useState({});
-  const [savedSnapshot, setSavedSnapshot] = useState({});
-  const [isMarked, setIsMarked] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [students, setStudents] = useState(() =>
+    Array.isArray(initialRoster?.students) ? initialRoster.students : []
+  );
+  const [attendanceMap, setAttendanceMap] = useState(() =>
+    initialRoster?.attendanceMap && typeof initialRoster.attendanceMap === "object"
+      ? initialRoster.attendanceMap
+      : {}
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    initialRoster?.savedSnapshot && typeof initialRoster.savedSnapshot === "object"
+      ? initialRoster.savedSnapshot
+      : {}
+  );
+  const [isMarked, setIsMarked] = useState(() => Boolean(initialRoster?.isMarked));
+  const [isEditing, setIsEditing] = useState(() =>
+    initialRoster ? !initialRoster.isMarked : false
+  );
+  const [loading, setLoading] = useState(() => !initialRoster);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -101,18 +195,20 @@ const TeacherClassAttendance = () => {
         if (!active) return;
         const list = Array.isArray(res.data?.data) ? res.data.data : [];
         setClasses(list);
+        writeAttCache(classesCacheKey, list);
         const requested = location.state?.classId;
         const found = list.find((c) => String(c._id) === String(requested));
-        setSelectedClass(found?._id || list[0]?._id || "");
+        const nextId = found?._id || list[0]?._id || "";
+        setSelectedClass((prev) => (prev === nextId ? prev : nextId));
       } catch {
-        if (active) setClasses([]);
+        if (active && !readAttCache(classesCacheKey)) setClasses([]);
       }
     };
     loadClasses();
     return () => {
       active = false;
     };
-  }, [location.state?.classId]);
+  }, [location.state?.classId, classesCacheKey]);
 
   const loadRoster = useCallback(async (classId, dateKey) => {
     if (!classId) {
@@ -120,7 +216,24 @@ const TeacherClassAttendance = () => {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const cacheKey = userId ? `tp_att_roster:${userId}:${classId}:${dateKey}` : "";
+    const draftKey = userId ? `tp_att_draft:${userId}:${classId}:${dateKey}` : "";
+    const cached = readAttCache(cacheKey);
+    const savedDraft = readAttCache(draftKey);
+    if (cached && Array.isArray(cached.students)) {
+      setStudents(cached.students);
+      setAttendanceMap(
+        savedDraft && typeof savedDraft === "object"
+          ? { ...(cached.attendanceMap || {}), ...savedDraft }
+          : cached.attendanceMap || {}
+      );
+      setSavedSnapshot(cached.savedSnapshot || {});
+      setIsMarked(Boolean(cached.isMarked));
+      setIsEditing(savedDraft ? true : !cached.isMarked);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [studRes, attRes] = await Promise.all([
         api.get(`/admin/classes/${classId}/students?date=${encodeURIComponent(dateKey)}`),
@@ -132,6 +245,10 @@ const TeacherClassAttendance = () => {
 
       const raw = attRes.data?.data;
       const records = Array.isArray(raw) ? raw : raw?.records || [];
+      const activeDraft = readAttCache(draftKey);
+      const hasDraft = Boolean(
+        activeDraft && typeof activeDraft === "object" && Object.keys(activeDraft).length > 0
+      );
 
       if (records.length > 0) {
         const nextMap = {};
@@ -139,27 +256,43 @@ const TeacherClassAttendance = () => {
           const sid = entry?.student?._id || entry?.student;
           if (sid) nextMap[String(sid)] = String(entry.status || "present").toLowerCase();
         });
-        setAttendanceMap(nextMap);
+        const mergedMap = hasDraft ? { ...nextMap, ...activeDraft } : nextMap;
+        setAttendanceMap(mergedMap);
         setSavedSnapshot(nextMap);
         setIsMarked(true);
-        setIsEditing(false);
+        setIsEditing(hasDraft);
+        writeAttCache(cacheKey, {
+          students: fetched,
+          attendanceMap: nextMap,
+          savedSnapshot: nextMap,
+          isMarked: true,
+        });
       } else {
         const initial = {};
         fetched.forEach((s) => {
           if (s.status && s.status !== "Active") return;
           initial[String(s._id)] = "present";
         });
-        setAttendanceMap(initial);
+        const mergedMap = hasDraft ? { ...initial, ...activeDraft } : initial;
+        setAttendanceMap(mergedMap);
         setSavedSnapshot({});
         setIsMarked(false);
         setIsEditing(true);
+        writeAttCache(cacheKey, {
+          students: fetched,
+          attendanceMap: initial,
+          savedSnapshot: {},
+          isMarked: false,
+        });
       }
     } catch (err) {
-      addToast(err.response?.data?.message || "Failed to load class roster.", "error");
+      if (!cached) {
+        addToast(err.response?.data?.message || "Failed to load class roster.", "error");
+      }
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, userId]);
 
   useEffect(() => {
     if (selectedClass && activeTab === "daily") {
@@ -171,7 +304,17 @@ const TeacherClassAttendance = () => {
     if (!selectedClass || activeTab !== "history") return undefined;
     let active = true;
     const loadHistory = async () => {
-      setHistoryLoading(true);
+      const histCacheKey = userId
+        ? `tp_att_hist:${userId}:${selectedClass}:${historyYear}-${historyMonth}`
+        : "";
+      const cachedHist = readAttCache(histCacheKey);
+      if (cachedHist && Array.isArray(cachedHist.historyData)) {
+        setHistoryData(cachedHist.historyData);
+        setHistoryHolidays(Array.isArray(cachedHist.historyHolidays) ? cachedHist.historyHolidays : []);
+        setHistoryLoading(false);
+      } else {
+        setHistoryLoading(true);
+      }
       try {
         const [attRes, holData] = await Promise.allSettled([
           api.get("/attendance/student/monthly", {
@@ -184,19 +327,22 @@ const TeacherClassAttendance = () => {
           getHolidays({ year: historyYear, applicableTo: "Students" }),
         ]);
         if (!active) return;
-        if (attRes.status === "fulfilled" && attRes.value?.data?.success) {
-          const rows = attRes.value.data.data;
-          setHistoryData(Array.isArray(rows) ? rows : []);
-        } else {
-          setHistoryData([]);
-        }
-        if (holData.status === "fulfilled" && Array.isArray(holData.value)) {
-          setHistoryHolidays(holData.value);
-        } else {
-          setHistoryHolidays([]);
-        }
+        const nextRows =
+          attRes.status === "fulfilled" && attRes.value?.data?.success && Array.isArray(attRes.value.data.data)
+            ? attRes.value.data.data
+            : [];
+        const nextHolidays =
+          holData.status === "fulfilled" && Array.isArray(holData.value)
+            ? holData.value
+            : [];
+        setHistoryData(nextRows);
+        setHistoryHolidays(nextHolidays);
+        writeAttCache(histCacheKey, {
+          historyData: nextRows,
+          historyHolidays: nextHolidays,
+        });
       } catch {
-        if (active) {
+        if (active && !cachedHist) {
           setHistoryData([]);
           setHistoryHolidays([]);
         }
@@ -208,7 +354,7 @@ const TeacherClassAttendance = () => {
     return () => {
       active = false;
     };
-  }, [selectedClass, historyMonth, historyYear, activeTab]);
+  }, [selectedClass, historyMonth, historyYear, activeTab, userId]);
 
   const activeStudents = useMemo(
     () => students.filter((s) => !s.status || s.status === "Active"),
@@ -250,7 +396,13 @@ const TeacherClassAttendance = () => {
 
   const setStudentStatus = (studentId, statusKey) => {
     if (isMarked && !isEditing) return;
-    setAttendanceMap((prev) => ({ ...prev, [String(studentId)]: statusKey }));
+    setAttendanceMap((prev) => {
+      const next = { ...prev, [String(studentId)]: statusKey };
+      if (userId && selectedClass && selectedDate) {
+        writeAttCache(`tp_att_draft:${userId}:${selectedClass}:${selectedDate}`, next);
+      }
+      return next;
+    });
   };
 
   const handleMarkAllPresent = () => {
@@ -260,6 +412,9 @@ const TeacherClassAttendance = () => {
       next[String(s._id)] = "present";
     });
     setAttendanceMap(next);
+    if (userId && selectedClass && selectedDate) {
+      writeAttCache(`tp_att_draft:${userId}:${selectedClass}:${selectedDate}`, next);
+    }
   };
 
   const handleSave = async () => {
@@ -279,6 +434,15 @@ const TeacherClassAttendance = () => {
         attendanceData: payload,
       });
       if (res.data?.success) {
+        const draftKey = userId ? `tp_att_draft:${userId}:${selectedClass}:${selectedDate}` : "";
+        const cacheKey = userId ? `tp_att_roster:${userId}:${selectedClass}:${selectedDate}` : "";
+        removeAttCache(draftKey);
+        writeAttCache(cacheKey, {
+          students,
+          attendanceMap: { ...attendanceMap },
+          savedSnapshot: { ...attendanceMap },
+          isMarked: true,
+        });
         setIsMarked(true);
         setIsEditing(false);
         setSavedSnapshot({ ...attendanceMap });
@@ -341,8 +505,8 @@ const TeacherClassAttendance = () => {
       });
       return {
         id: s._id || s.studentId,
-        fullName: s.fullName || s.studentName || s.name || "â€”",
-        rollNumber: s.rollNumber || s.rollNo || "â€”",
+        fullName: s.fullName || s.studentName || s.name || "—",
+        rollNumber: s.rollNumber || s.rollNo || "—",
         admissionNumber: s.admissionNumber || s.studentId || "",
         dayCodes,
         totals: { p, a, l, t },
@@ -394,9 +558,9 @@ const TeacherClassAttendance = () => {
     const monthLabel = MONTH_NAMES[historyMonth - 1];
     const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
     doc.setFontSize(14);
-    doc.text(`Sorabyte English School â€” Monthly Attendance (${className})`, 28, 32);
+    doc.text(`Sorabyte Public School — Monthly Attendance (${className})`, 28, 32);
     doc.setFontSize(10);
-    doc.text(`${monthLabel} ${historyYear} Â· Full class register (${normalizedHistoryRows.length} students)`, 28, 48);
+    doc.text(`${monthLabel} ${historyYear} · Full class register (${normalizedHistoryRows.length} students)`, 28, 48);
 
     const startX = 28;
     let y = 70;
@@ -458,7 +622,7 @@ const TeacherClassAttendance = () => {
         <div className="tp-greet-text">
           <p className="tp-att-hero-date">{formatSchoolDate(new Date(selectedDate))}</p>
           <h1 className="tp-hero-name" style={{ fontSize: 30, margin: "2px 0 4px" }}>
-            {currentClassObj ? `My Class â€” ${currentClassObj.name}` : "Student Attendance"}
+            {currentClassObj ? `My Class — ${currentClassObj.name}` : "Student Attendance"}
           </h1>
           <p className="tp-hero-role">
             <span>{user?.name || "Teacher"}</span>
@@ -536,7 +700,7 @@ const TeacherClassAttendance = () => {
 
               <div className="tp-sa-meta-bar">
                 <span>
-                  {activeStudents.length} active Â· {inactiveCount} inactive
+                  {activeStudents.length} active · {inactiveCount} inactive
                 </span>
                 <span className="tp-sa-progress">
                   <span>
@@ -606,7 +770,7 @@ const TeacherClassAttendance = () => {
                 </div>
 
                 {loading ? (
-                  <p className="tp-notif-copy">Loading class roster...</p>
+                  <RosterSkeleton />
                 ) : filteredStudents.length === 0 ? (
                   <p className="tp-notif-copy">No students found.</p>
                 ) : (
@@ -617,7 +781,7 @@ const TeacherClassAttendance = () => {
                           <th style={{ width: 56 }}>Roll</th>
                           <th>Student</th>
                           <th style={{ width: 120 }}>Status</th>
-                          <th style={{ width: 185 }}>Present Â· Absent Â· Leave Â· Late</th>
+                          <th style={{ width: 185 }}>Present · Absent · Leave · Late</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -633,7 +797,7 @@ const TeacherClassAttendance = () => {
                             >
                               <td>
                                 <span className="tp-sa-roll">
-                                  {student.rollNumber || "â€”"}
+                                  {student.rollNumber || "—"}
                                 </span>
                               </td>
                               <td>
@@ -644,7 +808,7 @@ const TeacherClassAttendance = () => {
                                   <span>
                                     <strong>{student.fullName}</strong>
                                     <small>
-                                      {student.admissionNumber || student.studentId || "â€”"}
+                                      {student.admissionNumber || student.studentId || "—"}
                                     </small>
                                   </span>
                                 </div>
@@ -704,7 +868,7 @@ const TeacherClassAttendance = () => {
                     )}
                   </strong>
                   <span>
-                    {currentClassObj ? `Class ${currentClassObj.name}` : ""} Â·{" "}
+                    {currentClassObj ? `Class ${currentClassObj.name}` : ""} ·{" "}
                     {selectedDate}
                   </span>
                 </div>
@@ -723,6 +887,9 @@ const TeacherClassAttendance = () => {
                         type="button"
                         className="tp-btn-soft"
                         onClick={() => {
+                          if (userId && selectedClass && selectedDate) {
+                            removeAttCache(`tp_att_draft:${userId}:${selectedClass}:${selectedDate}`);
+                          }
                           setAttendanceMap({ ...savedSnapshot });
                           setIsEditing(false);
                         }}
@@ -748,7 +915,7 @@ const TeacherClassAttendance = () => {
               <div className="tp-hist-toolbar">
                 <div className="tp-hist-selectors">
                   <span className="tp-hist-class-label">
-                    {currentClassObj ? `My Class â€” ${currentClassObj.name}` : "Class"}
+                    {currentClassObj ? `My Class — ${currentClassObj.name}` : "Class"}
                   </span>
                   <select
                     aria-label="History month"
@@ -822,7 +989,7 @@ const TeacherClassAttendance = () => {
                 </div>
 
                 {historyLoading ? (
-                  <p className="tp-notif-copy">Loading monthly student history...</p>
+                  <HistorySkeleton />
                 ) : filteredHistoryRows.length === 0 ? (
                   <p className="tp-notif-copy">
                     No monthly attendance records found for this class and month.
@@ -855,7 +1022,7 @@ const TeacherClassAttendance = () => {
                               <strong>{row.fullName}</strong>
                               <small>
                                 Roll {row.rollNumber}
-                                {row.admissionNumber ? ` Â· ${row.admissionNumber}` : ""}
+                                {row.admissionNumber ? ` · ${row.admissionNumber}` : ""}
                               </small>
                             </td>
                             {row.dayCodes.map((d) => {
@@ -913,7 +1080,7 @@ const TeacherClassAttendance = () => {
                   Save Changes
                 </h2>
                 <p className="tp-dialog-sub">
-                  Class {currentClassObj?.name || ""} Â· {selectedDate}
+                  Class {currentClassObj?.name || ""} · {selectedDate}
                 </p>
               </div>
               <button
@@ -928,16 +1095,16 @@ const TeacherClassAttendance = () => {
 
             <div className="tp-sa-summary-grid">
               <div className="tp-sa-summary-cell is-present">
-                Present Â· {counts.present}
+                Present · {counts.present}
               </div>
               <div className="tp-sa-summary-cell is-absent">
-                Absent Â· {counts.absent}
+                Absent · {counts.absent}
               </div>
               <div className="tp-sa-summary-cell is-leave">
-                Leave Â· {counts.leave}
+                Leave · {counts.leave}
               </div>
               <div className="tp-sa-summary-cell is-late">
-                Late Â· {counts.late}
+                Late · {counts.late}
               </div>
             </div>
 

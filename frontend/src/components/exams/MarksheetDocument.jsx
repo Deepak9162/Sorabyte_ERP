@@ -108,11 +108,11 @@ const MarksheetDocument = forwardRef(({ data, className = '', id = 'marksheet-do
 
   const registrationNo = schoolData.registrationNo || schoolData.regdNo || '21812312026441431503';
   const udiseCode = schoolData.udiseCode || schoolData.udise || '10164102145';
-  const schoolName = schoolData.schoolName || 'Sorabyte';
-  const schoolLocation = schoolData.location || schoolData.cityLine || 'Address Here - 000000';
+  const schoolName = schoolData.schoolName || 'Sorabyte Public School';
+  const schoolLocation = schoolData.location || schoolData.cityLine || 'Your School Campus, City';
   const classTeacherName = signatures.classTeacher || '';
-  const directorName = signatures.director || schoolData.directorName || 'Sorabyte Solution';
-  const principalName = signatures.principal || schoolData.principalName || 'Sorabyte Solution';
+  const directorName = signatures.director || schoolData.directorName || 'Chandra Mohan Tiwari';
+  const principalName = signatures.principal || schoolData.principalName || 'Chandra Mohan Tiwari';
   const website = schoolData.website || 'www.sorabyte.in';
   const slogan = schoolData.slogan || 'A STEP TOWARDS A BRIGHTER FUTURE';
   const session = normalizeSession(exam.session || schoolData.academicSession);
@@ -144,7 +144,7 @@ const MarksheetDocument = forwardRef(({ data, className = '', id = 'marksheet-do
           <img
             className="marksheet-logo"
             src={MARKSHEET_LOGO_BASE64}
-            alt="Sorabyte logo"
+            alt="Sorabyte Public School logo"
             loading="eager"
             decoding="sync"
           />
@@ -308,13 +308,13 @@ const MarksheetDocument = forwardRef(({ data, className = '', id = 'marksheet-do
             </div>
           </div>
 
-          <div className="signature-block">
+          {/* <div className="signature-block">
             <div className="signature-space" />
             <div className="signature-line">
               <span className="signature-director-name">{directorName}</span>
               <span className="signature-role">Director</span>
             </div>
-          </div>
+          </div> */}
 
           <div className="signature-block">
             <div className="signature-space" />

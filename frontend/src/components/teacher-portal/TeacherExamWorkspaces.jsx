@@ -11,9 +11,104 @@ import {
   X,
 } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "./TeacherShell";
 import { SCHOOL_TIMEZONE } from "./teacherPortalConfig";
+
+const readExamCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeExamCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const ExamCardsSkeleton = () => (
+  <div className="tp-ex-card-list animate-pulse" aria-busy="true" aria-label="Loading examinations">
+    {[0, 1, 2].map((i) => (
+      <div key={i} className="tp-ex-card" style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div style={{ height: 16, width: "42%", borderRadius: 8, background: "#e2e8f0" }} />
+          <div style={{ height: 24, width: 92, borderRadius: 999, background: "#e2e8f0" }} />
+        </div>
+        <div style={{ height: 13, width: "68%", borderRadius: 6, background: "#eef2f7" }} />
+        <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
+          <div style={{ height: 34, width: 104, borderRadius: 10, background: "#eef2f7" }} />
+          <div style={{ height: 34, width: 112, borderRadius: 10, background: "#e2e8f0" }} />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+const ResultTableSkeleton = () => (
+  <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading result sheet">
+    <div style={{ height: 36, borderRadius: 10, background: "#e2e8f0" }} />
+    {[0, 1, 2, 3, 4].map((i) => (
+      <div key={i} style={{ display: "grid", gridTemplateColumns: "48px 1.6fr 1fr 1fr 1fr", gap: 10, padding: "8px 4px" }}>
+        <div style={{ height: 16, borderRadius: 6, background: "#eef2f7" }} />
+        <div style={{ height: 16, borderRadius: 6, background: "#e2e8f0" }} />
+        <div style={{ height: 16, borderRadius: 6, background: "#eef2f7" }} />
+        <div style={{ height: 16, borderRadius: 6, background: "#eef2f7" }} />
+        <div style={{ height: 16, borderRadius: 6, background: "#e2e8f0" }} />
+      </div>
+    ))}
+  </div>
+);
+
+const StudentListSkeleton = () => (
+  <div className="tp-dir-list animate-pulse" aria-busy="true" aria-label="Loading students">
+    {[0, 1, 2, 3, 4].map((i) => (
+      <div key={i} className="tp-dir-row" style={{ cursor: "default" }}>
+        <div style={{ width: 42, height: 42, borderRadius: "50%", background: "#e2e8f0", flexShrink: 0 }} />
+        <div style={{ flex: 1, display: "grid", gap: 6 }}>
+          <div style={{ height: 14, width: "45%", borderRadius: 6, background: "#e2e8f0" }} />
+          <div style={{ height: 12, width: "62%", borderRadius: 6, background: "#eef2f7" }} />
+        </div>
+        <div style={{ width: 68, height: 32, borderRadius: 11, background: "#eef2f7" }} />
+      </div>
+    ))}
+  </div>
+);
+
+const ScheduleSkeleton = () => (
+  <div className="tp-sched-list animate-pulse" aria-busy="true" aria-label="Loading examination schedule">
+    {[0, 1, 2, 3].map((i) => (
+      <div key={i} className="tp-sched-row">
+        <div style={{ flex: 1, display: "grid", gap: 6 }}>
+          <div style={{ height: 15, width: "40%", borderRadius: 6, background: "#e2e8f0" }} />
+          <div style={{ height: 12, width: "28%", borderRadius: 6, background: "#eef2f7" }} />
+        </div>
+        <div style={{ width: 108, height: 28, borderRadius: 999, background: "#e2e8f0" }} />
+      </div>
+    ))}
+  </div>
+);
+
+const MarksRosterSkeleton = () => (
+  <div className="tp-marks-list animate-pulse" aria-busy="true" aria-label="Loading student roster">
+    {[0, 1, 2, 3, 4, 5].map((i) => (
+      <div key={i} className="tp-marks-row">
+        <div style={{ width: 28, height: 24, borderRadius: 8, background: "#eef2f7" }} />
+        <div style={{ height: 14, width: "60%", borderRadius: 6, background: "#e2e8f0" }} />
+        <div style={{ width: 64, height: 34, borderRadius: 8, background: "#eef2f7" }} />
+        <div style={{ width: 42, height: 34, borderRadius: 8, background: "#eef2f7" }} />
+      </div>
+    ))}
+  </div>
+);
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -59,13 +154,24 @@ export const TeacherExamWorkspace = ({
   onBack,
   sessionLabel,
 }) => {
+  const { user } = useAuth();
   const { addToast } = useToast();
+  const userId = user?.id || user?._id || "";
+  const bootstrapCacheKey = userId ? `tp_exam_ws:${userId}` : "";
+  const cachedBootstrap = readExamCache(bootstrapCacheKey);
+  const cachedClasses = Array.isArray(cachedBootstrap?.classes) ? cachedBootstrap.classes : [];
 
-  const [exams, setExams] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [teacherSubjects, setTeacherSubjects] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [exams, setExams] = useState(() =>
+    Array.isArray(cachedBootstrap?.exams) ? cachedBootstrap.exams : []
+  );
+  const [classes, setClasses] = useState(() => cachedClasses);
+  const [teacherSubjects, setTeacherSubjects] = useState(() =>
+    Array.isArray(cachedBootstrap?.teacherSubjects) ? cachedBootstrap.teacherSubjects : []
+  );
+  const [sessions, setSessions] = useState(() =>
+    Array.isArray(cachedBootstrap?.sessions) ? cachedBootstrap.sessions : []
+  );
+  const [loading, setLoading] = useState(() => !cachedBootstrap);
 
   // Common Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -95,7 +201,7 @@ export const TeacherExamWorkspace = ({
 
   // Result Sheet state (IDs 62-64)
   const [resultTerm, setResultTerm] = useState("HALF_YEARLY");
-  const [resultClassId, setResultClassId] = useState("");
+  const [resultClassId, setResultClassId] = useState(() => cachedClasses[0]?._id || "");
   const [resultExamId, setResultExamId] = useState("");
   const [resultRows, setResultRows] = useState([]);
   const [resultSubjects, setResultSubjects] = useState([]);
@@ -104,20 +210,22 @@ export const TeacherExamWorkspace = ({
   // Admit Cards & Schedule state (IDs 65-67)
   const [docTab, setDocTab] = useState("cards"); // cards | schedule
   const [docTerm, setDocTerm] = useState("HALF_YEARLY");
-  const [docClassId, setDocClassId] = useState("");
+  const [docClassId, setDocClassId] = useState(() => cachedClasses[0]?._id || "");
   const [docStudents, setDocStudents] = useState([]);
   const [scheduleSlots, setScheduleSlots] = useState([]);
   const [docLoading, setDocLoading] = useState(false);
 
-  const loadBootstrap = useCallback(async () => {
-    setLoading(true);
+  const loadBootstrap = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     const [exRes, optRes] = await Promise.allSettled([
       api.get("/exams"),
       api.get("/exams/options"),
     ]);
 
+    let nextExams = null;
     if (exRes.status === "fulfilled" && Array.isArray(exRes.value?.data?.data)) {
-      setExams(exRes.value.data.data);
+      nextExams = exRes.value.data.data;
+      setExams(nextExams);
     }
     if (optRes.status === "fulfilled" && optRes.value?.data?.success) {
       const payload = optRes.value.data.data || {};
@@ -136,6 +244,7 @@ export const TeacherExamWorkspace = ({
       setTeacherSubjects(mappedList);
       setSessions(sessList);
       if (Array.isArray(payload.exams) && exRes.status !== "fulfilled") {
+        nextExams = payload.exams;
         setExams(payload.exams);
       }
       if (clsList.length > 0) {
@@ -143,13 +252,22 @@ export const TeacherExamWorkspace = ({
         setResultClassId((p) => p || clsList[0]._id);
         setDocClassId((p) => p || clsList[0]._id);
       }
+      writeExamCache(bootstrapCacheKey, {
+        exams: nextExams ?? (readExamCache(bootstrapCacheKey)?.exams || []),
+        classes: clsList,
+        teacherSubjects: mappedList,
+        sessions: sessList,
+      });
+    } else if (nextExams !== null) {
+      const prev = readExamCache(bootstrapCacheKey) || {};
+      writeExamCache(bootstrapCacheKey, { ...prev, exams: nextExams });
     }
     setLoading(false);
-  }, []);
+  }, [bootstrapCacheKey]);
 
   useEffect(() => {
-    loadBootstrap();
-  }, [loadBootstrap]);
+    loadBootstrap({ silent: Boolean(readExamCache(bootstrapCacheKey)) });
+  }, [loadBootstrap, bootstrapCacheKey]);
 
   // Open marks entry sheet
   const openMarksEntry = async ({ exam, classId, subjectId, subjectName, maxMarks, locked }) => {
@@ -316,14 +434,22 @@ export const TeacherExamWorkspace = ({
     );
   }, [exams, resultTerm, resultClassId]);
 
-  const loadResults = useCallback(async () => {
+  const loadResults = useCallback(async ({ force = false } = {}) => {
     const examId = resultExamId || matchingResultExam?._id;
     if (!examId || !resultClassId) {
       setResultRows([]);
       setResultSubjects([]);
       return;
     }
-    setResultLoading(true);
+    const resKey = userId ? `tp_exam_res:${userId}:${resultClassId}:${examId}` : "";
+    const cachedRes = readExamCache(resKey);
+    if (cachedRes && !force) {
+      setResultRows(Array.isArray(cachedRes.rows) ? cachedRes.rows : []);
+      setResultSubjects(Array.isArray(cachedRes.subjects) ? cachedRes.subjects : []);
+      setResultLoading(false);
+    } else {
+      setResultLoading(true);
+    }
     try {
       const res = await api.get(`/exams/marks/class/${resultClassId}/exam/${examId}`);
       const payload = res.data?.data;
@@ -334,16 +460,19 @@ export const TeacherExamWorkspace = ({
           : Array.isArray(payload)
             ? payload
             : [];
-      setResultRows(rows);
       const subList = Array.isArray(payload?.subjects) ? payload.subjects : [];
+      setResultRows(rows);
       setResultSubjects(subList);
+      writeExamCache(resKey, { rows, subjects: subList });
     } catch {
-      setResultRows([]);
-      setResultSubjects([]);
+      if (!cachedRes || force) {
+        setResultRows([]);
+        setResultSubjects([]);
+      }
     } finally {
       setResultLoading(false);
     }
-  }, [resultExamId, matchingResultExam?._id, resultClassId]);
+  }, [resultExamId, matchingResultExam?._id, resultClassId, userId]);
 
   useEffect(() => {
     if (mode === "results") loadResults();
@@ -358,40 +487,82 @@ export const TeacherExamWorkspace = ({
     );
   }, [exams, docTerm, docClassId]);
 
-  const loadDocsAndSchedule = useCallback(async () => {
+  const loadDocsAndSchedule = useCallback(async ({ force = false } = {}) => {
     if (!docClassId) return;
-    setDocLoading(true);
+    const docsKey = userId
+      ? `tp_exam_docs:${userId}:${docClassId}:${matchingDocExam?._id || "none"}`
+      : "";
+    const cachedDocs = readExamCache(docsKey);
+    if (cachedDocs && !force) {
+      setDocStudents(Array.isArray(cachedDocs.students) ? cachedDocs.students : []);
+      setScheduleSlots(Array.isArray(cachedDocs.slots) ? cachedDocs.slots : []);
+      setDocLoading(false);
+    } else {
+      setDocLoading(true);
+    }
     const tasks = [api.get(`/admin/classes/${docClassId}/students`)];
     if (matchingDocExam?._id) {
       tasks.push(api.get(`/exams/${matchingDocExam._id}/schedule`));
     }
     const results = await Promise.allSettled(tasks);
+    let nextStudents = cachedDocs?.students || [];
+    let nextSlots = cachedDocs?.slots || [];
     if (results[0]?.status === "fulfilled" && results[0].value?.data?.success) {
-      setDocStudents(Array.isArray(results[0].value.data.data) ? results[0].value.data.data : []);
-    } else {
+      nextStudents = Array.isArray(results[0].value.data.data) ? results[0].value.data.data : [];
+      setDocStudents(nextStudents);
+    } else if (!cachedDocs || force) {
+      nextStudents = [];
       setDocStudents([]);
     }
     if (results[1]?.status === "fulfilled" && results[1].value?.data?.success) {
       const sched = results[1].value.data.data;
-      const slots = Array.isArray(sched?.slots)
+      nextSlots = Array.isArray(sched?.slots)
         ? sched.slots
         : Array.isArray(sched?.papers)
           ? sched.papers
           : Array.isArray(sched)
             ? sched
             : [];
-      setScheduleSlots(slots);
-    } else {
+      setScheduleSlots(nextSlots);
+    } else if (!cachedDocs || force) {
+      nextSlots = [];
       setScheduleSlots([]);
     }
+    writeExamCache(docsKey, { students: nextStudents, slots: nextSlots });
     setDocLoading(false);
-  }, [docClassId, matchingDocExam?._id]);
+  }, [docClassId, matchingDocExam?._id, userId]);
 
   useEffect(() => {
     if (mode === "admit-schedule") loadDocsAndSchedule();
   }, [mode, loadDocsAndSchedule]);
 
   // Filtered exams for Monthly / Half-Yearly / Annual
+  const monthOptions = useMemo(() => {
+    const typeTarget =
+      mode === "monthly" ? "MONTHLY" : mode === "half-yearly" ? "HALF_YEARLY" : "ANNUAL";
+    const keys = new Set();
+    exams.forEach((ex) => {
+      if (String(ex.examType).toUpperCase() !== typeTarget) return;
+      if (!ex.examDate) return;
+      const d = new Date(ex.examDate);
+      if (Number.isNaN(d.getTime())) return;
+      const key = d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+      if (key) keys.add(key);
+    });
+    const currentKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+    keys.add(currentKey);
+    return Array.from(keys)
+      .sort((a, b) => b.localeCompare(a))
+      .map((value) => {
+        const [yr, mo] = value.split("-");
+        const label = new Date(Number(yr), Number(mo) - 1, 1).toLocaleDateString("en-IN", {
+          month: "long",
+          year: "numeric",
+        });
+        return { value, label };
+      });
+  }, [exams, mode]);
+
   const filteredExams = useMemo(() => {
     const typeTarget =
       mode === "monthly" ? "MONTHLY" : mode === "half-yearly" ? "HALF_YEARLY" : "ANNUAL";
@@ -411,8 +582,12 @@ export const TeacherExamWorkspace = ({
         if (!hasSub) return false;
       }
       if (filterStatus && getStatusBadge(ex.status).label.toLowerCase().includes(filterStatus) === false) return false;
-      if (filterMonth && ex.examDate) {
-        if (new Date(ex.examDate).toISOString().slice(0, 7) !== filterMonth) return false;
+      if (filterMonth) {
+        if (!ex.examDate) return false;
+        const d = new Date(ex.examDate);
+        if (Number.isNaN(d.getTime())) return false;
+        const key = d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+        if (key !== filterMonth) return false;
       }
       if (q) {
         const hay = `${ex.name || ""} ${formatClassLabel(ex.class)}`.toLowerCase();
@@ -556,16 +731,24 @@ export const TeacherExamWorkspace = ({
 
             {mode === "monthly" && (
               <div className="tp-ex-filter-row">
-                <input
-                  type="month"
-                  className="tp-ex-input"
+                <select
+                  className="tp-ex-select"
                   value={filterMonth}
                   onChange={(e) => setFilterMonth(e.target.value)}
-                />
+                  aria-label="Filter by month"
+                >
+                  <option value="">All months</option>
+                  {monthOptions.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
                 <select
                   className="tp-ex-select"
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
+                  aria-label="Filter by result status"
                 >
                   <option value="">All results</option>
                   <option value="draft">Draft</option>
@@ -576,11 +759,7 @@ export const TeacherExamWorkspace = ({
           </div>
 
           {loading ? (
-            <div className="tp-panel">
-              <p className="tp-notif-copy" style={{ margin: 0 }}>
-                Loading examinations...
-              </p>
-            </div>
+            <ExamCardsSkeleton />
           ) : filteredExams.length === 0 ? (
             <div className="tp-panel">
               <p className="tp-notif-copy" style={{ margin: 0 }}>
@@ -781,9 +960,7 @@ export const TeacherExamWorkspace = ({
             </div>
 
             {resultLoading ? (
-              <p className="tp-notif-copy" style={{ margin: 0 }}>
-                Loading result sheet...
-              </p>
+              <ResultTableSkeleton />
             ) : filteredResultRows.length === 0 ? (
               <p className="tp-notif-copy" style={{ margin: 0 }}>
                 No published result sheet found for this class and term yet.
@@ -908,11 +1085,7 @@ export const TeacherExamWorkspace = ({
 
           {docTab === "cards" ? (
             docLoading ? (
-              <div className="tp-panel">
-                <p className="tp-notif-copy" style={{ margin: 0 }}>
-                  Loading students...
-                </p>
-              </div>
+              <StudentListSkeleton />
             ) : filteredDocStudents.length === 0 ? (
               <div className="tp-panel">
                 <p className="tp-notif-copy" style={{ margin: 0 }}>
@@ -980,9 +1153,7 @@ export const TeacherExamWorkspace = ({
               </div>
 
               {docLoading ? (
-                <p className="tp-notif-copy" style={{ margin: 0 }}>
-                  Loading examination schedule...
-                </p>
+                <ScheduleSkeleton />
               ) : scheduleSlots.length === 0 ? (
                 <p className="tp-notif-copy" style={{ margin: 0 }}>
                   No official examination schedule has been published for this class and term yet.
@@ -1156,7 +1327,7 @@ export const TeacherExamWorkspace = ({
             </div>
 
             {rosterLoading ? (
-              <p className="tp-notif-copy">Loading student roster...</p>
+              <MarksRosterSkeleton />
             ) : roster.length === 0 ? (
               <p className="tp-notif-copy">No students available for this subject.</p>
             ) : (

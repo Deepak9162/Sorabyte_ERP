@@ -12,13 +12,13 @@ import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { cn } from "../../utils/cn";
 import { resolveStudentPhotoUrl } from "../../utils/imageUtils";
-import { IDCardFront, IDCardBack, injectFonts } from "./StudentIDCard";
+import { IDCardFront, IDCardBack, InjectFonts } from "./StudentIDCard";
 
 // ─── School Constants ───────────────────────────────────────────────
 const SCHOOL_PHONE = "9123456789";
-const SCHOOL_ADDRESS = "Vill. Dindayalpur, P.O. Dindayalpur,\nSiwan, Bihar \u2013 841226";
-const SCHOOL_WEBSITE = "www.lfes.in/erp";
-const SCHOOL_LOCATION = "DINDAYALPUR (SIWAN)";
+const SCHOOL_ADDRESS = "School Campus Address,\nCity, State";
+const SCHOOL_WEBSITE = "www.sorabyte.in/erp";
+const SCHOOL_LOCATION = "CAMPUS";
 
 const BulkIDCards = () => {
   const navigate = useNavigate();
@@ -26,6 +26,7 @@ const BulkIDCards = () => {
   const [searchParams] = useSearchParams();
 
   const [students, setStudents] = useState([]);
+  const [qrMap, setQrMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [progressText, setProgressText] = useState("");
@@ -56,6 +57,22 @@ const BulkIDCards = () => {
         }
 
         setStudents(gatheredStudents);
+
+        // Fetch server-issued active QR PNGs in a single batch call
+        const subjectIds = gatheredStudents
+          .map((s) => s?._id || s?.personalDetails?._id)
+          .filter(Boolean);
+        if (subjectIds.length > 0) {
+          try {
+            const qrRes = await api.post("/identity/cards/batch-qr", {
+              subjectType: "student",
+              subjectIds,
+            });
+            setQrMap(qrRes?.data?.data?.qrMap || {});
+          } catch {
+            // Keep neutral pending state if unavailable
+          }
+        }
       } catch (error) {
         console.error("Bulk ID card loading failed:", error);
         addToast("Failed to load selected student records", "error");
@@ -64,7 +81,7 @@ const BulkIDCards = () => {
       }
     };
     fetchStudentsBatch();
-  }, [searchParams]);
+  }, [searchParams, addToast, navigate]);
 
   const handlePrintAll = () => window.print();
 
@@ -97,7 +114,7 @@ const BulkIDCards = () => {
         pdf.setFont("Helvetica", "bold");
         pdf.setFontSize(11);
         pdf.setTextColor(26, 44, 91);
-        pdf.text("SORABYTE — Student ID Cards", 105, 18, { align: "center" });
+        pdf.text("SORABYTE PUBLIC SCHOOL — Student ID Cards", 105, 18, { align: "center" });
         pdf.setFont("Helvetica", "normal");
         pdf.setFontSize(7);
         pdf.setTextColor(150, 150, 150);
@@ -127,52 +144,6 @@ const BulkIDCards = () => {
     }
   };
 
-  // Dynamic mathematically correct Code 39 barcode generator
-  const renderBarcode = (barcodeText) => {
-    const CODE39_MAP = {
-      '0': '101001101101', '1': '110100101011', '2': '101100101011', '3': '110110010101',
-      '4': '101001101011', '5': '110100110101', '6': '101100110101', '7': '101001011011',
-      '8': '110100101101', '9': '101100101101', 'A': '110101001011', 'B': '101101001011',
-      'C': '110110100101', 'D': '101011001011', 'E': '110101100101', 'F': '101101100101',
-      'G': '101001011011', 'H': '110101001101', 'I': '101101001101', 'J': '101011001101',
-      'K': '110101010011', 'L': '101101010011', 'M': '110110101001', 'N': '101011010011',
-      'O': '110101101001', 'P': '101101101001', 'Q': '101010110011', 'R': '110101011001',
-      'S': '101101011001', 'T': '101011011001', 'U': '110010101011', 'V': '100110101011',
-      'W': '110011010101', 'X': '100101101011', 'Y': '110010110101', 'Z': '100110110101',
-      '-': '100101011011', '.': '110010101101', ' ': '100110101101', '*': '100101101101'
-    };
-
-    const cleanText = `*${(barcodeText || "STU-XXXX").toUpperCase()}*`;
-    let fullPattern = "";
-    
-    for (let i = 0; i < cleanText.length; i++) {
-      const char = cleanText[i];
-      const pattern = CODE39_MAP[char] || CODE39_MAP['-'];
-      fullPattern += pattern + "0"; // narrow space between characters
-    }
-    
-    const rects = [];
-    let x = 0;
-    const barWidth = 1.0;
-    const height = 40;
-    
-    for (let i = 0; i < fullPattern.length; i++) {
-      const bit = fullPattern[i];
-      if (bit === '1') {
-        rects.push(
-          <rect key={i} x={x} y={0} width={barWidth} height={height} fill="black" />
-        );
-      }
-      x += barWidth;
-    }
-    
-    return (
-      <svg className="w-full h-8 shrink-0" viewBox={`0 0 ${x} ${height}`} preserveAspectRatio="none">
-        {rects}
-      </svg>
-    );
-  };
-
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-32 space-y-4">
@@ -185,7 +156,7 @@ const BulkIDCards = () => {
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-20 print:bg-white print:p-0">
       
-      {injectFonts()}
+      <InjectFonts />
       
       {/* 1. Stepper Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 print:hidden">
@@ -250,12 +221,14 @@ const BulkIDCards = () => {
       {/* Card Grid */}
       <div className="space-y-12 p-8 bg-gray-50 border border-dashed border-gray-200 rounded-[2.5rem] print:bg-white print:p-0 print:border-none">
         {students.map((student, index) => {
-          const { personalDetails, academicDetails, contactDetails } = student;
+          const { personalDetails } = student;
 
           const photoUrl = resolveStudentPhotoUrl(student, apiHost);
-
-          const qrPayload = `Name: ${personalDetails?.name || 'N/A'}\nID: ${personalDetails?.studentId || 'N/A'}\nClass: ${academicDetails?.className || ""}${academicDetails?.section ? ` (${academicDetails.section})` : ""}\nPhone: ${contactDetails?.parentMobile || contactDetails?.phone || "N/A"}\nSchool: Sorabyte`;
-          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(qrPayload)}`;
+          // Only render server-issued QR data URLs (never leak student/parent PII to third-party QR services)
+          const sid = String(student?._id || personalDetails?._id || "");
+          const rawQr = qrMap[sid] || student?.identityQrDataUrl || "";
+          const serverQrUrl =
+            rawQr && /^data:image\/png;base64,/i.test(rawQr) ? rawQr : "";
 
           return (
             <div
@@ -264,7 +237,7 @@ const BulkIDCards = () => {
             >
 
               <IDCardFront student={student} photoUrl={photoUrl} id={`front-${personalDetails?.studentId}`} />
-              <IDCardBack student={student} qrUrl={qrUrl} id={`back-${personalDetails?.studentId}`} />
+              <IDCardBack student={student} qrUrl={serverQrUrl} id={`back-${personalDetails?.studentId}`} />
             </div>
           );
         })}

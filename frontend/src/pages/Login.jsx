@@ -24,15 +24,12 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(() => {
-    const wasInactive = localStorage.getItem("inactivityLogout");
-    if (wasInactive) localStorage.removeItem("inactivityLogout");
-    return wasInactive ? "Your session has expired due to inactivity. Please log in again." : "";
-  });
+  const [error, setError] = useState("");
   const [showPageLoader, setShowPageLoader] = useState(true);
 
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const navigate = useNavigate();
+  const hasLoggedInRef = useRef(false);
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
@@ -40,7 +37,16 @@ const Login = () => {
     return () => window.clearTimeout(loaderTimeout);
   }, []);
 
+  useEffect(() => {
+    if (hasLoggedInRef.current) return;
 
+    // Check if redirected due to inactivity
+    const wasInactive = localStorage.getItem("inactivityLogout");
+    if (wasInactive) {
+      setError("Your session has expired due to inactivity. Please log in again.");
+      localStorage.removeItem("inactivityLogout");
+    }
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -51,7 +57,8 @@ const Login = () => {
     setError("");
 
     try {
-      await login(email, password);
+      const user = await login(email, password);
+      hasLoggedInRef.current = true;
       // Direct navigation to /dashboard (which handles both Admin & Teacher views)
       navigate("/dashboard", { replace: true });
     } catch (err) {
@@ -101,7 +108,7 @@ const Login = () => {
           <div className="erp-login-loader-card">
             <div className="erp-login-loader-logo"><SchoolLogo className="w-16 h-16" /></div>
             <span className="erp-login-loader-ring" aria-hidden="true" />
-            <strong>Sorabyte</strong>
+            <strong>Sorabyte Public School</strong>
             <span className="erp-login-loader-caption">Preparing your school portal</span>
           </div>
         </div>
@@ -115,7 +122,7 @@ const Login = () => {
 
       {/* Main Container */}
       <div className="erp-login-layout w-full max-w-6xl relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center my-auto">
-
+        
         {/* Mobile-Only Header Branding (Displays top on mobile only) */}
         <div className="erp-login-mobile-brand lg:hidden space-y-3.5 animate-in fade-in slide-in-from-top-4 duration-700">
           <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
@@ -129,7 +136,7 @@ const Login = () => {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
-                Sorabyte
+                Sorabyte Public School
               </h1>
               <p className="text-xs sm:text-sm font-bold bg-gradient-to-r from-[#FF6B35] to-indigo-900 bg-clip-text text-transparent mt-0.5">
                 Nurturing Knowledge, Building Character
@@ -253,7 +260,7 @@ const Login = () => {
             {/* Footer Links inside Login Box */}
             <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
               <div className="flex flex-col sm:flex-row items-center justify-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>© 2026 Sorabyte</span>
+                <span>© 2026 Sorabyte Public School</span>
               </div>
 
               {/* Sorabyte Branding */}
@@ -287,7 +294,7 @@ const Login = () => {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight leading-tight">
-                  Sorabyte
+                  Sorabyte Public School
                 </h1>
                 <p className="text-sm sm:text-base font-bold bg-gradient-to-r from-[#FF6B35] to-indigo-900 bg-clip-text text-transparent mt-0.5">
                   Nurturing Knowledge, Building Character
@@ -329,7 +336,7 @@ const Login = () => {
 
       {/* Global Page Footer Branding */}
       <div className="erp-login-global-footer w-full max-w-6xl relative z-10 text-center mt-4 sm:mt-6 text-xs font-semibold text-slate-400">
-        <span>© 2026 Sorabyte • Powered & Developed by </span>
+        <span>© 2026 Sorabyte Public School • Powered & Developed by </span>
         <a
           href="https://www.sorabyte.in"
           target="_blank"

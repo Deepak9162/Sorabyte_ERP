@@ -1,6 +1,6 @@
 /**
  * Phase 12 Master Production QA, Security, Performance & Regression Audit Script
- * Project: Little Flower English School (LFES) ERP
+ * Project: Sorabyte Public School (LFES) ERP
  * 
  * Verifies Phase 12 requirements:
  * 1. Exam Type Isolation & Normalization (MONTHLY, HALF_YEARLY, ANNUAL)

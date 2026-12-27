@@ -1,7 +1,8 @@
 /**
  * Auth Routes
  * 
- * Public:   POST /api/auth/register, POST /api/auth/login
+ * Public:   POST /api/auth/login
+ * Blocked:  POST /api/auth/register (staff accounts are admin-provisioned)
  * Private:  GET  /api/auth/me (requires JWT)
  *           POST /api/auth/logout (marks user offline)
  *           POST /api/auth/heartbeat (keeps user online)

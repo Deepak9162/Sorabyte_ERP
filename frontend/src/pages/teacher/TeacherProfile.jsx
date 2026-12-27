@@ -5,6 +5,7 @@ import {
   BookOpen,
   Camera,
   ChevronRight,
+  Download,
   GraduationCap,
   IdCard,
   Mail,
@@ -17,17 +18,78 @@ import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
-import schoolLogo from "../../assets/schoollogo.png";
+import TeacherIDCardV2 from "../../components/teacher-portal/TeacherIDCardV2";
+import html2canvas from "html2canvas-pro";
+import { jsPDF } from "jspdf";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 
+const readProfileCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeProfileCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const ProfileSkeleton = () => (
+  <div className="tp-profile-grid animate-pulse" aria-busy="true" aria-label="Loading your profile">
+    {[0, 1].map((panel) => (
+      <section key={panel} className="tp-panel" style={{ display: "grid", gap: 14 }}>
+        <div style={{ height: 20, width: "52%", borderRadius: 8, background: "#e2e8f0" }} />
+        {[0, 1, 2].slice(0, panel === 0 ? 3 : 2).map((row) => (
+          <div key={row} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 38, height: 38, borderRadius: 12, background: "#eef2f7", flexShrink: 0 }} />
+            <div style={{ flex: 1, display: "grid", gap: 6 }}>
+              <div style={{ height: 11, width: "34%", borderRadius: 6, background: "#eef2f7" }} />
+              <div style={{ height: 15, width: "68%", borderRadius: 6, background: "#e2e8f0" }} />
+            </div>
+          </div>
+        ))}
+      </section>
+    ))}
+    <section className="tp-panel tp-panel--wide" style={{ display: "grid", gap: 14 }}>
+      <div style={{ height: 20, width: "34%", borderRadius: 8, background: "#e2e8f0" }} />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+        {[0, 1, 2].map((i) => (
+          <div key={i} style={{ height: 64, borderRadius: 14, background: "#eef2f7" }} />
+        ))}
+      </div>
+    </section>
+    <section className="tp-panel tp-panel--wide" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div style={{ display: "grid", gap: 6, width: "45%" }}>
+        <div style={{ height: 18, width: "60%", borderRadius: 8, background: "#e2e8f0" }} />
+        <div style={{ height: 12, width: "90%", borderRadius: 6, background: "#eef2f7" }} />
+      </div>
+      <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ height: 40, width: 118, borderRadius: 12, background: "#eef2f7" }} />
+        <div style={{ height: 40, width: 142, borderRadius: 12, background: "#e2e8f0" }} />
+      </div>
+    </section>
+  </div>
+);
+
 const resolvePhotoUrl = (raw, size = 240) => {
   if (!raw) return "";
-  if (/^https?:\/\/res\.cloudinary\.com\//i.test(raw) && raw.includes("/upload/")) {
+  if (
+    /^https?:\/\/res\.cloudinary\.com\//i.test(raw) &&
+    raw.includes("/upload/")
+  ) {
     return raw.replace(
       "/upload/",
-      `/upload/w_${size},h_${size},c_fill,g_face,f_auto,q_auto/`
+      `/upload/w_${size},h_${size},c_fill,g_face,f_auto,q_auto/`,
     );
   }
   if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
@@ -35,25 +97,21 @@ const resolvePhotoUrl = (raw, size = 240) => {
   return `${apiBase}${raw.startsWith("/") ? "" : "/"}${raw}`;
 };
 
-const getInitials = (name = "") =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("") || "T";
-
 const TeacherProfile = () => {
   const { user, updateUser } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const userId = user?.id || user?._id || "";
+  const profileCacheKey = userId ? `tp_profile:${userId}` : "";
+  const cachedProfile = readProfileCache(profileCacheKey);
 
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState(() => cachedProfile || null);
+  const [loading, setLoading] = useState(() => !cachedProfile);
   const [error, setError] = useState("");
 
   // Photo editor modal (IDs 06 & 07)
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [idCardQrUrl, setIdCardQrUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [photoError, setPhotoError] = useState("");
@@ -66,39 +124,36 @@ const TeacherProfile = () => {
   useEffect(() => {
     let active = true;
     const loadProfile = async () => {
-      setLoading(true);
+      const hasCache = Boolean(readProfileCache(profileCacheKey));
+      if (!hasCache) setLoading(true);
       setError("");
       try {
-        let profileData;
-        try {
-          const res = await api.get("/teachers/me");
-          if (res.data?.success) profileData = res.data.data;
-        } catch (err) {
-          if (err.response?.status !== 404) throw err;
-        }
-        if (!profileData) {
-          const [meResult, statsResult] = await Promise.allSettled([
-            api.get("/auth/me"),
-            api.get("/teachers/dashboard/stats"),
-          ]);
-          const me = meResult.status === "fulfilled" ? meResult.value.data?.data : null;
-          const stats = statsResult.status === "fulfilled" ? statsResult.value.data?.data : null;
-          if (!me) throw new Error("Unable to load your account profile.");
-          profileData = {
-            ...me,
-            fullName: me.name || user?.name || "Teacher",
-            assignedClasses: stats?.assignedClasses || [],
-            classTeacherOf: stats?.classTeacherOf || [],
-          };
-        }
-        if (active) {
-          setProfile(profileData);
-          if (profileData?.photo && profileData.photo !== user?.photo && typeof updateUser === "function") {
-            updateUser({ photo: profileData.photo });
+        const res = await api.get("/teachers/me");
+        if (active && res.data?.success) {
+          setProfile(res.data.data);
+          writeProfileCache(profileCacheKey, res.data.data);
+          if (
+            res.data.data?.photo &&
+            res.data.data.photo !== user?.photo &&
+            typeof updateUser === "function"
+          ) {
+            updateUser({ photo: res.data.data.photo });
+          }
+          try {
+            const cardRes = await api.get("/identity/my-card");
+            const qrDataUrl = cardRes?.data?.data?.qrDataUrl || "";
+            if (active && qrDataUrl) setIdCardQrUrl(qrDataUrl);
+          } catch {
+            // Keep neutral pending state if teacher card not yet issued
           }
         }
       } catch (err) {
-        if (active) setError(err.response?.data?.message || err.message || "Unable to load your profile right now.");
+        if (active && !hasCache) {
+          setError(
+            err.response?.data?.message ||
+              "Unable to load your profile right now.",
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -107,7 +162,7 @@ const TeacherProfile = () => {
     return () => {
       active = false;
     };
-  }, [updateUser, user?.name, user?.photo]);
+  }, []);
 
   // Revoke temporary preview URL on change or unmount
   useEffect(() => {
@@ -167,7 +222,11 @@ const TeacherProfile = () => {
         throw new Error(res.data?.message || "Failed to save profile photo.");
       }
       const nextPhoto = res.data.data.photo;
-      setProfile((prev) => (prev ? { ...prev, photo: nextPhoto } : prev));
+      setProfile((prev) => {
+        const updated = prev ? { ...prev, photo: nextPhoto } : prev;
+        if (updated) writeProfileCache(profileCacheKey, updated);
+        return updated;
+      });
       if (typeof updateUser === "function") {
         updateUser({ photo: nextPhoto });
       }
@@ -177,7 +236,7 @@ const TeacherProfile = () => {
       setPhotoError(
         err.response?.data?.message ||
           err.message ||
-          "Sorabyte profile-photo upload is not enabled on the backend yet. Your current photo has been kept unchanged."
+          "Could not upload your photo. Your original portrait was kept unchanged.",
       );
     } finally {
       setSavingPhoto(false);
@@ -186,7 +245,7 @@ const TeacherProfile = () => {
 
   const fullName = profile?.fullName || user?.name || "Teacher";
   const savedPhoto = resolvePhotoUrl(
-    profile?.photo || user?.photo || user?.profilePicture || ""
+    profile?.photo || user?.photo || user?.profilePicture || "",
   );
   const assignedClasses = Array.isArray(profile?.assignedClasses)
     ? profile.assignedClasses
@@ -241,11 +300,7 @@ const TeacherProfile = () => {
   return (
     <TeacherShell heroContent={heroContent}>
       {loading ? (
-        <div className="tp-panel">
-          <p className="tp-notif-copy" style={{ margin: 0 }}>
-            Loading your profile...
-          </p>
-        </div>
+        <ProfileSkeleton />
       ) : error ? (
         <div className="tp-panel" role="alert">
           <p className="tp-notif-copy" style={{ color: "#b4232c", margin: 0 }}>
@@ -341,7 +396,10 @@ const TeacherProfile = () => {
             </div>
 
             {assignedClasses.length === 0 ? (
-              <p className="tp-notif-copy" style={{ marginTop: 12, marginBottom: 0 }}>
+              <p
+                className="tp-notif-copy"
+                style={{ marginTop: 12, marginBottom: 0 }}
+              >
                 No classes are currently assigned to your account.
               </p>
             ) : (
@@ -369,9 +427,17 @@ const TeacherProfile = () => {
                   <IdCard size={20} />
                 </span>
                 <div>
-                  <div style={{ fontSize: 18, fontWeight: 800 }}>Teacher ID Card</div>
-                  <div style={{ fontSize: 12.5, color: "#616985", fontWeight: 600 }}>
-                    Preview Â· Official card issuance managed by Admin
+                  <div style={{ fontSize: 18, fontWeight: 800 }}>
+                    Teacher ID Card
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: "#616985",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Preview · Official card issuance managed by Admin
                   </div>
                 </div>
               </div>
@@ -445,7 +511,9 @@ const TeacherProfile = () => {
                     <Camera size={32} strokeWidth={1.6} aria-hidden="true" />
                   )}
                 </div>
-                <small>{selectedFile ? selectedFile.name : "New photo preview"}</small>
+                <small>
+                  {selectedFile ? selectedFile.name : "New photo preview"}
+                </small>
               </div>
             </div>
 
@@ -458,16 +526,32 @@ const TeacherProfile = () => {
             />
 
             {photoError && (
-              <p role="alert" style={{ color: "#b4232c", fontSize: 13, fontWeight: 700, margin: "0 0 12px" }}>
+              <p
+                role="alert"
+                style={{
+                  color: "#b4232c",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  margin: "0 0 12px",
+                }}
+              >
                 {photoError}
               </p>
             )}
 
             <p style={{ fontSize: 12.5, color: "#616985", margin: "0 0 14px" }}>
-              JPEG, PNG, or WebP up to 5 MB. Saving replaces your current profile photo on the server.
+              JPEG, PNG, or WebP up to 5 MB. Saving replaces your current
+              profile photo on the server.
             </p>
 
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: 10,
+                justifyContent: "flex-end",
+                flexWrap: "wrap",
+              }}
+            >
               <button
                 type="button"
                 className="tp-btn-soft"
@@ -507,67 +591,88 @@ const TeacherProfile = () => {
           }}
         >
           <section
-            className="tp-dialog"
-            style={{ width: "min(100%, 540px)" }}
+            className="tp-dialog no-scrollbar"
+            style={{ width: "min(100%, 480px)", padding: "16px 20px 20px", maxHeight: "94vh", overflowY: "auto" }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="tp-idcard-title"
           >
-            <div className="tp-dialog-head">
+            <div className="tp-dialog-head" style={{ marginBottom: 12, gap: 10 }}>
               <h2 id="tp-idcard-title" className="tp-dialog-title">
                 Teacher ID Card
               </h2>
-              <button
-                type="button"
-                className="tp-dialog-close"
-                aria-label="Close ID card preview"
-                onClick={() => setIdModalOpen(false)}
-              >
-                <X size={20} aria-hidden="true" />
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  className="tp-btn-primary"
+                  style={{ height: 36, padding: "0 12px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                  onClick={async () => {
+                    const el = document.getElementById("lfes-teacher-id-card-preview");
+                    if (!el) return;
+                    try {
+                      addToast("Generating print-ready CR80 PDF (54mm × 85.6mm)...", "info");
+                      const canvas = await html2canvas(el, {
+                        scale: 4,
+                        useCORS: true,
+                        backgroundColor: "#FFFBF3",
+                        logging: false,
+                        onclone: (clonedDoc) => {
+                          const clonedCard = clonedDoc.getElementById("lfes-teacher-id-card-preview");
+                          if (clonedCard) {
+                            clonedCard.style.transform = "none";
+                          }
+                        },
+                      });
+                      const imgData = canvas.toDataURL("image/png");
+                      const pdf = new jsPDF({
+                        orientation: "portrait",
+                        unit: "mm",
+                        format: [54, 85.6],
+                      });
+                      pdf.addImage(imgData, "PNG", 0, 0, 54, 85.6);
+                      const safeName = String(fullName || "Teacher").replace(/[^a-z0-9]+/gi, "_");
+                      pdf.save(`Sorabyte_Teacher_ID_${safeName}.pdf`);
+                      addToast("Teacher ID Card PDF downloaded!", "success");
+                    } catch (err) {
+                      console.error("Teacher ID PDF export failed:", err);
+                      addToast("Unable to export PDF. Please try again.", "error");
+                    }
+                  }}
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>Download PDF</span>
+                </button>
+                <button
+                  type="button"
+                  className="tp-dialog-close"
+                  aria-label="Close ID card preview"
+                  onClick={() => setIdModalOpen(false)}
+                >
+                  <X size={20} aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
-            <div className="tp-id-card">
-              <div className="tp-id-card-head">
-                <div>
-                  <strong>Sorabyte - Staff ID</strong>
-                  <span>Sorabyte English School</span>
-                </div>
-                <img
-                  src={schoolLogo}
-                  alt="School logo"
-                  style={{ width: 38, height: 38, borderRadius: "50%", background: "#fff", objectFit: "cover" }}
-                />
-              </div>
-
-              <div className="tp-id-card-body">
-                <div className="tp-id-card-photo">
-                  {savedPhoto ? (
-                    <img src={savedPhoto} alt={fullName} />
-                  ) : (
-                    getInitials(fullName)
-                  )}
-                </div>
-                <div className="tp-id-card-meta">
-                  <h3>{fullName}</h3>
-                  <p>{roleLabel}</p>
-                  <ul>
-                    <li>Subject: {profile?.subject || "â€”"}</li>
-                    <li>
-                      Classes:{" "}
-                      {assignedClasses.length
-                        ? assignedClasses.map((c) => c.name).join(", ")
-                        : "â€”"}
-                    </li>
-                    <li>Email: {profile?.email || "â€”"}</li>
-                  </ul>
-                </div>
-              </div>
-
-              <div className="tp-id-card-foot">
-                <span>STAFF MEMBER</span>
-                <span>Sorabyte English School</span>
-              </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 2 }}>
+              <TeacherIDCardV2
+                id="lfes-teacher-id-card-preview"
+                fullName={fullName}
+                roleLabel={roleLabel}
+                photo={savedPhoto}
+                staffId={profile?.employeeId || profile?.staffId || ""}
+                subject={profile?.subject || "—"}
+                joiningDate={
+                  profile?.joiningDate || profile?.dateOfJoining || profile?.createdAt
+                    ? new Date(profile.joiningDate || profile.dateOfJoining || profile.createdAt).toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : "—"
+                }
+                email={profile?.email || "—"}
+                qrUrl={idCardQrUrl}
+              />
             </div>
 
             {/* <p style={{ fontSize: 12.5, color: "#616985", margin: "14px 0 0" }}>

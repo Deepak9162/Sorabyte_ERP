@@ -7,6 +7,7 @@
 
 const logger = require('../utils/logger');
 const { errorResponse } = require('../utils/apiResponse');
+const { redactVerificationUrl } = require('../utils/identityToken');
 
 const errorHandler = (err, req, res, next) => {
 
@@ -30,7 +31,7 @@ const errorHandler = (err, req, res, next) => {
     const fieldMap = err.keyValue || err.keyPattern || {};
     const field = Object.keys(fieldMap)[0] || 'field';
     message = field === 'rollNumber' || field === 'className'
-      ? `Roll number collision detected in destination class. Please select 'Auto Generate Roll Numbers' to assign 1, 2, 3... automatically.`
+      ? `Roll number collision detected in the destination class. Choose 'Auto Assign Next Roll Number' and retry.`
       : `Duplicate value for field: ${field}`;
   } else if (err.name === 'JsonWebTokenError') {
     statusCode = 401;
@@ -40,8 +41,8 @@ const errorHandler = (err, req, res, next) => {
     message = 'Your token has expired! Please log in again.';
   }
 
-  // Log error with context
-  logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);
+  // Log error with context (redact any verification token path segments)
+  logger.error(`${statusCode} - ${message} - ${redactVerificationUrl(req.originalUrl)} - ${req.method} - ${req.ip}`);
   if (statusCode === 500) {
       logger.error(err.stack);
   }

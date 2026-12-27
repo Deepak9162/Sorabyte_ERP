@@ -55,9 +55,9 @@ const shiftDateKey = (dateKey, deltaDays) => {
 };
 
 const formatDateShort = (val) => {
-  if (!val) return "â€”";
+  if (!val) return "—";
   const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return "â€”";
+  if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: SCHOOL_TIMEZONE,
     day: "2-digit",
@@ -67,9 +67,9 @@ const formatDateShort = (val) => {
 };
 
 const formatDateLong = (val) => {
-  if (!val) return "â€”";
+  if (!val) return "—";
   const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return "â€”";
+  if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: SCHOOL_TIMEZONE,
     day: "numeric",
@@ -92,9 +92,46 @@ const normalizeStatus = (status = "") => {
   return { key: "pending", label: "Pending", cls: "is-leave" };
 };
 
+const readHwCache = (key) => {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeHwCache = (key, value) => {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const HomeworkSkeleton = ({ rows = 4 }) => (
+  <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading homework">
+    {Array.from({ length: rows }).map((_, idx) => (
+      <div
+        key={`hw-sk-${idx}`}
+        className="rounded-2xl border border-slate-100 bg-white p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="h-4 w-1/3 rounded bg-slate-200" />
+          <div className="h-6 w-20 rounded-full bg-slate-200" />
+        </div>
+        <div className="h-3.5 w-3/4 rounded bg-slate-100" />
+        <div className="h-3 w-1/2 rounded bg-slate-100" />
+      </div>
+    ))}
+  </div>
+);
+
 const buildHomeworkMessage = (classLabel, dateVal, approvedList) => {
   const header = [
-    "*SORABYTE ENGLISH SCHOOL*",
+    "*SORABYTE PUBLIC SCHOOL*",
     "",
     `*Class:* ${classLabel}`,
     `*Date:* ${formatDateLong(dateVal)}`,
@@ -112,7 +149,7 @@ const buildHomeworkMessage = (classLabel, dateVal, approvedList) => {
   bySubject.forEach((items, subj) => {
     blocks.push(`*${subj}*`);
     items.forEach((hw) => {
-      blocks.push(`â€¢ *${hw.title || "Homework"}*`);
+      blocks.push(`• *${hw.title || "Homework"}*`);
       if (hw.description) blocks.push(hw.description.trim());
       const due = hw.submissionDate ? formatDateShort(hw.submissionDate) : "";
       if (due) blocks.push(`  _(Due: ${due})_`);
@@ -154,7 +191,14 @@ const TeacherHomeworkView = () => {
     return list;
   }, [todayKey]);
 
-  const draftStorageKey = `lbs_hw_draft_${user?._id || user?.id || "teacher"}`;
+  const userId = user?._id || user?.id || "";
+  const draftStorageKey = `lbs_hw_draft_${userId || "teacher"}`;
+  const optsCacheKey = userId ? `tp_hw_opts:${userId}` : "";
+  const mineCacheKey = userId ? `tp_hw_mine:${userId}` : "";
+  const inchargeCacheKey = userId ? `tp_hw_incharge:${userId}` : "";
+  const cachedOpts = readHwCache(optsCacheKey);
+  const cachedMine = readHwCache(mineCacheKey);
+  const cachedIncharge = readHwCache(inchargeCacheKey);
 
   // Core tabs & filters
   const [activeTab, setActiveTab] = useState("mine"); // mine | cast
@@ -170,16 +214,31 @@ const TeacherHomeworkView = () => {
   });
 
   // Catalogues & data
-  const [allClasses, setAllClasses] = useState([]);
-  const [allSubjects, setAllSubjects] = useState([]);
-  const [classSubjectMap, setClassSubjectMap] = useState({});
-  const [assignedClassTeacher, setAssignedClassTeacher] = useState([]);
-  const [myHomeworks, setMyHomeworks] = useState([]);
-  const [loadingMine, setLoadingMine] = useState(true);
+  const [allClasses, setAllClasses] = useState(() =>
+    Array.isArray(cachedOpts?.allClasses) ? cachedOpts.allClasses : []
+  );
+  const [allSubjects, setAllSubjects] = useState(() =>
+    Array.isArray(cachedOpts?.allSubjects) ? cachedOpts.allSubjects : []
+  );
+  const [classSubjectMap, setClassSubjectMap] = useState(() =>
+    cachedOpts?.classSubjectMap && typeof cachedOpts.classSubjectMap === "object"
+      ? cachedOpts.classSubjectMap
+      : {}
+  );
+  const [assignedClassTeacher, setAssignedClassTeacher] = useState(() =>
+    Array.isArray(cachedIncharge) ? cachedIncharge : []
+  );
+  const [myHomeworks, setMyHomeworks] = useState(() =>
+    Array.isArray(cachedMine) ? cachedMine : []
+  );
+  const [loadingMine, setLoadingMine] = useState(() => !Array.isArray(cachedMine));
   const [collapsedGroups, setCollapsedGroups] = useState({});
 
   // Class Broadcaster state
-  const [castClassId, setCastClassId] = useState("");
+  const [castClassId, setCastClassId] = useState(() => {
+    const first = Array.isArray(cachedIncharge) ? cachedIncharge[0] : null;
+    return first?._id || first?.id || "";
+  });
   const [castDate, setCastDate] = useState(todayKey);
   const [castData, setCastData] = useState(null);
   const [loadingCast, setLoadingCast] = useState(false);
@@ -219,9 +278,15 @@ const TeacherHomeworkView = () => {
     try {
       const res = await homeworkApi.getTeacherAssignedOptions();
       if (res?.success) {
-        setAllClasses(res.data?.allClasses || res.data?.assignedClasses || []);
-        setAllSubjects(res.data?.allSubjects || []);
-        setClassSubjectMap(res.data?.classSubjectMap || {});
+        const nextOpts = {
+          allClasses: res.data?.allClasses || res.data?.assignedClasses || [],
+          allSubjects: res.data?.allSubjects || [],
+          classSubjectMap: res.data?.classSubjectMap || {},
+        };
+        setAllClasses(nextOpts.allClasses);
+        setAllSubjects(nextOpts.allSubjects);
+        setClassSubjectMap(nextOpts.classSubjectMap);
+        writeHwCache(optsCacheKey, nextOpts);
         return;
       }
     } catch {
@@ -231,27 +296,46 @@ const TeacherHomeworkView = () => {
       api.get("/admin/classes"),
       api.get("/admin/academic/subjects"),
     ]);
-    if (clsRes.status === "fulfilled" && clsRes.value?.data?.success) {
-      setAllClasses(clsRes.value.data.data || []);
+    const nextClasses =
+      clsRes.status === "fulfilled" && clsRes.value?.data?.success
+        ? clsRes.value.data.data || []
+        : [];
+    const nextSubjects =
+      subRes.status === "fulfilled" && subRes.value?.data?.success
+        ? subRes.value.data.data || []
+        : [];
+    if (nextClasses.length > 0) setAllClasses(nextClasses);
+    if (nextSubjects.length > 0) setAllSubjects(nextSubjects);
+    if (nextClasses.length > 0 || nextSubjects.length > 0) {
+      writeHwCache(optsCacheKey, {
+        allClasses: nextClasses,
+        allSubjects: nextSubjects,
+        classSubjectMap: {},
+      });
     }
-    if (subRes.status === "fulfilled" && subRes.value?.data?.success) {
-      setAllSubjects(subRes.value.data.data || []);
-    }
-  }, []);
+  }, [optsCacheKey]);
 
   const loadMyHomeworks = useCallback(async () => {
-    setLoadingMine(true);
+    const existing = readHwCache(mineCacheKey);
+    if (Array.isArray(existing)) {
+      setMyHomeworks(existing);
+      setLoadingMine(false);
+    } else {
+      setLoadingMine(true);
+    }
     try {
       const res = await homeworkApi.getTeacherMyHomework({ limit: 100 });
       if (res?.success) {
-        setMyHomeworks(Array.isArray(res.data?.homeworks) ? res.data.homeworks : []);
+        const list = Array.isArray(res.data?.homeworks) ? res.data.homeworks : [];
+        setMyHomeworks(list);
+        writeHwCache(mineCacheKey, list);
       }
     } catch {
-      setMyHomeworks([]);
+      if (!Array.isArray(existing)) setMyHomeworks([]);
     } finally {
       setLoadingMine(false);
     }
-  }, []);
+  }, [mineCacheKey]);
 
   const loadInchargeClasses = useCallback(async () => {
     try {
@@ -259,14 +343,15 @@ const TeacherHomeworkView = () => {
       if (res?.success) {
         const list = Array.isArray(res.data?.assignedClasses) ? res.data.assignedClasses : [];
         setAssignedClassTeacher(list);
+        writeHwCache(inchargeCacheKey, list);
         if (list.length > 0) {
           setCastClassId((prev) => prev || list[0]._id || list[0].id);
         }
       }
     } catch {
-      setAssignedClassTeacher([]);
+      if (!readHwCache(inchargeCacheKey)) setAssignedClassTeacher([]);
     }
-  }, []);
+  }, [inchargeCacheKey]);
 
   useEffect(() => {
     loadOptions();
@@ -276,7 +361,14 @@ const TeacherHomeworkView = () => {
 
   const loadBroadcaster = useCallback(async (classId, dateKey) => {
     if (!classId) return;
-    setLoadingCast(true);
+    const castKey = userId ? `tp_hw_cast:${userId}:${classId}:${dateKey}` : "";
+    const cachedCast = readHwCache(castKey);
+    if (cachedCast) {
+      setCastData(cachedCast);
+      setLoadingCast(false);
+    } else {
+      setLoadingCast(true);
+    }
     try {
       const res = await homeworkApi.getClassTeacherConsolidatedHomework({
         classId,
@@ -284,16 +376,19 @@ const TeacherHomeworkView = () => {
       });
       if (res?.success) {
         setCastData(res.data);
-      } else {
+        writeHwCache(castKey, res.data);
+      } else if (!cachedCast) {
         setCastData(null);
       }
     } catch (err) {
-      setCastData(null);
-      addToast(err.response?.data?.message || "Unable to load class homework.", "error");
+      if (!cachedCast) {
+        setCastData(null);
+        addToast(err.response?.data?.message || "Unable to load class homework.", "error");
+      }
     } finally {
       setLoadingCast(false);
     }
-  }, [addToast]);
+  }, [addToast, userId]);
 
   useEffect(() => {
     if (activeTab === "cast" && castClassId) {
@@ -483,7 +578,7 @@ const TeacherHomeworkView = () => {
     setFormDirty(true);
     setForm((prev) => {
       const existing = prev.description.trim();
-      const line = `â€¢ ${tpl}: `;
+      const line = `• ${tpl}: `;
       return {
         ...prev,
         description: existing ? `${existing}\n${line}` : line,
@@ -627,10 +722,10 @@ const TeacherHomeworkView = () => {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(16);
     doc.setFont("helvetica", "bold");
-    doc.text("Sorabyte English School", 32, 30);
+    doc.text("Sorabyte Public School", 32, 30);
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Approved Homework Â· ${currentCastClassLabel} Â· ${formatDateLong(castDate)}`, 32, 49);
+    doc.text(`Approved Homework · ${currentCastClassLabel} · ${formatDateLong(castDate)}`, 32, 49);
 
     let y = 92;
     doc.setTextColor(32, 36, 64);
@@ -641,12 +736,12 @@ const TeacherHomeworkView = () => {
       }
       doc.setFont("helvetica", "bold");
       doc.setFontSize(12);
-      doc.text(`${hw.subjectName || "Subject"} â€” ${hw.title || "Homework"}`, 32, y);
+      doc.text(`${hw.subjectName || "Subject"} — ${hw.title || "Homework"}`, 32, y);
       y += 15;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9.5);
       doc.text(
-        `Teacher: ${hw.teacherName || "â€”"}  |  Due: ${formatDateShort(hw.submissionDate)}  |  ${hw.homeworkType || ""}`,
+        `Teacher: ${hw.teacherName || "—"}  |  Due: ${formatDateShort(hw.submissionDate)}  |  ${hw.homeworkType || ""}`,
         32,
         y
       );
@@ -762,11 +857,7 @@ const TeacherHomeworkView = () => {
           </div>
 
           {loadingMine ? (
-            <div className="tp-panel">
-              <p className="tp-notif-copy" style={{ margin: 0 }}>
-                Loading your homework submissions...
-              </p>
-            </div>
+            <HomeworkSkeleton rows={4} />
           ) : groupedCards.length === 0 ? (
             <div className="tp-panel">
               <h3 style={{ fontSize: 16, fontWeight: 800, margin: "0 0 6px" }}>
@@ -827,8 +918,8 @@ const TeacherHomeworkView = () => {
                     </div>
 
                     <div className="tp-hw-group-sub">
-                      {distinctSubjects.length} {distinctSubjects.length === 1 ? "subject" : "subjects"} Â·{" "}
-                      {distinctSubjects.join(", ")} Â· Due {dueLabels.join(" / ")}
+                      {distinctSubjects.length} {distinctSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
+                      {distinctSubjects.join(", ")} · Due {dueLabels.join(" / ")}
                     </div>
 
                     {!isCollapsed &&
@@ -851,7 +942,7 @@ const TeacherHomeworkView = () => {
                             <h3 className="tp-hw-title">{hw.title}</h3>
                             <p className="tp-hw-desc">{hw.description}</p>
                             <div className="tp-hw-tags">
-                              {hw.homeworkType || "Home Assignment"} Â· {hw.priority || "Normal"} priority
+                              {hw.homeworkType || "Home Assignment"} · {hw.priority || "Normal"} priority
                             </div>
                             <div className="tp-hw-row-actions">
                               <button
@@ -961,8 +1052,8 @@ const TeacherHomeworkView = () => {
                 </h2>
                 <p className="tp-notif-copy" style={{ margin: "4px 0 0" }}>
                   <strong>{castApprovedSubjects.size}</strong> approved{" "}
-                  {castApprovedSubjects.size === 1 ? "subject" : "subjects"} Â·{" "}
-                  {currentCastClassLabel} Â· {formatDateLong(castDate)}
+                  {castApprovedSubjects.size === 1 ? "subject" : "subjects"} ·{" "}
+                  {currentCastClassLabel} · {formatDateLong(castDate)}
                 </p>
 
                 <div className="tp-track-grid">
@@ -1001,9 +1092,7 @@ const TeacherHomeworkView = () => {
                     Consolidated Homework
                   </h2>
                   {loadingCast ? (
-                    <p className="tp-notif-copy" style={{ margin: 0 }}>
-                      Loading approved homework...
-                    </p>
+                    <HomeworkSkeleton rows={3} />
                   ) : castApprovedList.length === 0 ? (
                     <p className="tp-notif-copy" style={{ margin: 0 }}>
                       No approved homework available for {currentCastClassLabel} on{" "}
@@ -1035,7 +1124,7 @@ const TeacherHomeworkView = () => {
                           <h3 className="tp-hw-title">{hw.title}</h3>
                           <p className="tp-hw-desc">{hw.description}</p>
                           <div className="tp-hw-tags" style={{ marginBottom: 0 }}>
-                            {hw.homeworkType || "Home Assignment"} Â· {hw.priority || "Normal"} priority
+                            {hw.homeworkType || "Home Assignment"} · {hw.priority || "Normal"} priority
                           </div>
                         </article>
                       ))}
@@ -1601,7 +1690,7 @@ const TeacherHomeworkView = () => {
               <div>
                 <h2 className="tp-dialog-title">{detailHw.subjectName || "Homework"}</h2>
                 <p className="tp-dialog-sub">
-                  {formatClassLabel(detailHw.className, detailHw.section)} Â·{" "}
+                  {formatClassLabel(detailHw.className, detailHw.section)} ·{" "}
                   {formatDateShort(detailHw.homeworkDate)}
                 </p>
               </div>
@@ -1624,8 +1713,8 @@ const TeacherHomeworkView = () => {
               {detailHw.description}
             </p>
             <div className="tp-hw-tags" style={{ marginBottom: 0 }}>
-              Due: {formatDateShort(detailHw.submissionDate)} Â·{" "}
-              {detailHw.homeworkType || "Home Assignment"} Â·{" "}
+              Due: {formatDateShort(detailHw.submissionDate)} ·{" "}
+              {detailHw.homeworkType || "Home Assignment"} ·{" "}
               {detailHw.priority || "Normal"} priority
             </div>
           </section>
@@ -1654,7 +1743,7 @@ const TeacherHomeworkView = () => {
               </button>
             </div>
             <p className="tp-notif-copy">
-              Delete <strong>{deleteTarget.title}</strong> ({deleteTarget.subjectName} Â·{" "}
+              Delete <strong>{deleteTarget.title}</strong> ({deleteTarget.subjectName} ·{" "}
               {formatClassLabel(deleteTarget.className, deleteTarget.section)})? This cannot be undone.
             </p>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>

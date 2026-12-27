@@ -9,11 +9,11 @@ const router = express.Router();
 const { 
   getFeeDetails, 
   recordPayment,
+  getWhatsAppNotificationStatus,
   downloadReceipt,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
-  getLegacyDashboard,
   updateTransportFee,
   getFeeReport,
   addCustomFee,
@@ -21,6 +21,7 @@ const {
   getFeeWaiverStudents,
   createFeeWaiver,
   deactivateFeeWaiver,
+  reverseReceipt,
 } = require('../controllers/feeController');
 const { protect, isAdmin } = require('../middleware/auth');
 
@@ -34,13 +35,13 @@ router.get('/reports', getFeeReport);
 router.get('/student/:studentId', getStudentFeesByMonth);
 
 router.get('/receipt/:transactionId', downloadReceipt);
+router.get('/whatsapp-status/:transactionId', getWhatsAppNotificationStatus);
 
 router.get('/pending-students', getPendingFeesStudents);
 
 router.get('/monthly-summary', getMonthlyFinancialSummary);
 
 router.use(isAdmin); // Restrict to admin role for direct financial edits
-router.get('/legacy-dashboard', getLegacyDashboard);
 router.get('/waivers', getFeeWaiverStudents);
 router.post('/waivers', createFeeWaiver);
 router.patch('/waivers/:waiverId/deactivate', deactivateFeeWaiver);
@@ -54,6 +55,9 @@ router.get('/:classId/:rollNumber', getFeeDetails);
 
 // Post a new payment
 router.post('/pay', recordPayment);
+
+// Atomic receipt reversal (Admin restricted, preserves immutable audit record)
+router.post('/receipt/:transactionId/reverse', reverseReceipt);
 
 // Update student transport fee
 router.put('/student/:studentId/transport-fee', updateTransportFee);

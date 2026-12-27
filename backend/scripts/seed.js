@@ -27,15 +27,15 @@ const seedData = async () => {
     // 3. Create Users (Admin and Teachers)
     const adminUser = await User.create({
       name: 'Super Admin',
-      email: 'admin@lfes.com',
+      email: 'admin@sorabyte.in',
       password: 'password123',
       role: 'admin',
     });
 
     const teacherUsers = await User.create([
-      { name: 'Dr. Ramesh Kumar', email: 'ramesh@lfes.com', password: 'password123', role: 'teacher' },
-      { name: 'Dr. Sunita Sharma', email: 'sunita@lfes.com', password: 'password123', role: 'teacher' },
-      { name: 'Mr. Arvind Singh', email: 'arvind@lfes.com', password: 'password123', role: 'teacher' },
+      { name: 'Dr. Ramesh Kumar', email: 'ramesh@sorabyte.in', password: 'password123', role: 'teacher' },
+      { name: 'Dr. Sunita Sharma', email: 'sunita@sorabyte.in', password: 'password123', role: 'teacher' },
+      { name: 'Mr. Arvind Singh', email: 'arvind@sorabyte.in', password: 'password123', role: 'teacher' },
     ]);
 
     // 4. Create Teachers Profiles
@@ -43,7 +43,7 @@ const seedData = async () => {
       {
         firstName: 'Ramesh',
         lastName: 'Kumar',
-        email: 'ramesh@lfes.com',
+        email: 'ramesh@sorabyte.in',
         phone: '9876543210',
         subject: 'Mathematics',
         qualification: 'PhD in Mathematics',
@@ -52,7 +52,7 @@ const seedData = async () => {
       {
         firstName: 'Sunita',
         lastName: 'Sharma',
-        email: 'sunita@lfes.com',
+        email: 'sunita@sorabyte.in',
         phone: '9876543211',
         subject: 'Physics',
         qualification: 'MSc Physics',
@@ -61,7 +61,7 @@ const seedData = async () => {
       {
         firstName: 'Arvind',
         lastName: 'Singh',
-        email: 'arvind@lfes.com',
+        email: 'arvind@sorabyte.in',
         phone: '9876543212',
         subject: 'Hindi',
         qualification: 'MA Hindi',

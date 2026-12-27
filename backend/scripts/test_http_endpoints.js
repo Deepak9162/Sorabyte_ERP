@@ -10,12 +10,12 @@ const run = async () => {
     
     // We need to bypass auth if it's protected by default, but wait!
     // The route /api/fees/:classId/:rollNumber is protected by protect and isAdmin middleware.
-    // Let's see if we can log in first as admin@lfes.com / password123 to get a token!
+    // Let's see if we can log in first as admin@sorabyte.in / password123 to get a token!
     
     const loginUrl = 'http://localhost:5000/api/auth/login';
     console.log(`Logging in at ${loginUrl}...`);
     const loginRes = await axios.post(loginUrl, {
-      email: 'admin@lfes.com',
+      email: 'admin@sorabyte.in',
       password: 'password123'
     });
 

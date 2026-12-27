@@ -73,7 +73,7 @@ const ConsolidatedHomeworkCard = ({ consolidatedData, loading }) => {
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
-      doc.text('SORABYTE', pageWidth / 2, 12, { align: 'center' });
+      doc.text('SORABYTE PUBLIC SCHOOL', pageWidth / 2, 12, { align: 'center' });
 
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
@@ -140,7 +140,7 @@ const ConsolidatedHomeworkCard = ({ consolidatedData, loading }) => {
       doc.text('Regards,', margin, yPos);
 
       yPos += 5;
-      doc.text('Sorabyte', margin, yPos);
+      doc.text('Sorabyte Public School', margin, yPos);
 
       yPos += 10;
       doc.setFont('helvetica', 'italic');

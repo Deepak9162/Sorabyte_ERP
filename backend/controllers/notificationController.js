@@ -1,17 +1,30 @@
 const Notification = require('../models/Notification');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+const getActiveCutoff = () => new Date(Date.now() - TWENTY_FOUR_HOURS_MS);
+
 exports.getNotifications = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 20;
     const skip = (page - 1) * limit;
+    const cutoff = getActiveCutoff();
 
-    // Clean up any legacy read notifications
-    await Notification.deleteMany({ recipient: req.user._id, isRead: true });
+    // Auto-delete read notifications and any notification older than 24 hours
+    await Notification.deleteMany({
+      recipient: req.user._id,
+      $or: [{ isRead: true }, { createdAt: { $lt: cutoff } }]
+    });
 
-    const count = await Notification.countDocuments({ recipient: req.user._id });
-    const notifications = await Notification.find({ recipient: req.user._id })
+    const count = await Notification.countDocuments({
+      recipient: req.user._id,
+      createdAt: { $gte: cutoff }
+    });
+    const notifications = await Notification.find({
+      recipient: req.user._id,
+      createdAt: { $gte: cutoff }
+    })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit);
@@ -31,11 +44,16 @@ exports.getNotifications = async (req, res, next) => {
 
 exports.getUnreadCount = async (req, res, next) => {
   try {
-    // Delete any marked read ones
-    await Notification.deleteMany({ recipient: req.user._id, isRead: true });
+    const cutoff = getActiveCutoff();
+    // Auto-delete read notifications and any notification older than 24 hours
+    await Notification.deleteMany({
+      recipient: req.user._id,
+      $or: [{ isRead: true }, { createdAt: { $lt: cutoff } }]
+    });
 
     const unreadCount = await Notification.countDocuments({
-      recipient: req.user._id
+      recipient: req.user._id,
+      createdAt: { $gte: cutoff }
     });
     return successResponse(res, { unreadCount }, 'Unread count fetched successfully');
   } catch (error) {

@@ -7,7 +7,7 @@
  * 2. Successful publication: Allows publishing when all student mark records are 100% complete.
  * 3. Lock on Finalized & Published status: Rejects mark entry modifications with HTTP 403 Forbidden.
  * 4. Reopen published result: Reverts status to Ongoing when mandatory reason is provided and logs audit trail.
- * 5. PDF Filename Header Formatting: Formats Content-Disposition as LFES_ExamType_Marksheet_StudentName_Session.pdf.
+ * 5. PDF Filename Header Formatting: Formats Content-Disposition as Sorabyte_ExamType_Marksheet_StudentName_Session.pdf.
  * 6. Non-breakage of existing ERP Student & Class models.
  */
 

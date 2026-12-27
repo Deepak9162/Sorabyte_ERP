@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
-import TeacherPortalDashboard from "../components/teacher-portal/TeacherDashboard";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Users,
@@ -48,17 +47,107 @@ import { formatToINR } from "../utils/format";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import TeacherDashboard from "../components/teacher-portal/TeacherDashboard";
+import CollectionWidget from "../components/collection/CollectionWidget";
+import CollectionPanel from "../components/collection/CollectionPanel";
+import { getSchoolDateKey, resolveTotalPaise } from "../components/collection/collectionUtils";
+
+const getAdminDateKey = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+const readAdminDashCache = (userId) => {
+  if (!userId) return null;
+  try {
+    const raw = sessionStorage.getItem(`admin_dash_cache:${userId}:${getAdminDateKey()}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeAdminDashCache = (userId, patch) => {
+  if (!userId) return;
+  try {
+    const key = `admin_dash_cache:${userId}:${getAdminDateKey()}`;
+    const prev = readAdminDashCache(userId) || {};
+    sessionStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const buildAdminStatsArray = (data = {}) => {
+  const totalStudents = data.totalStudents ?? 0;
+  const totalTeachers = data.totalTeachers ?? 0;
+  const totalClasses = data.totalClasses ?? 0;
+  const todayColl = data.todayCollection ?? 0;
+  const txCount = data.todayTransactionCount ?? 0;
+
+  return [
+    {
+      label: "Total Students",
+      value: totalStudents.toString(),
+      icon: Users,
+      color: "indigo",
+      change: "Live",
+      route: "/students",
+      hint: "View Student Directory",
+    },
+    {
+      label: "Total Teachers",
+      value: totalTeachers.toString(),
+      icon: UserSquare2,
+      color: "emerald",
+      change: "Live",
+      route: "/teachers",
+      hint: "View Staff List",
+    },
+    {
+      label: "Total Classes",
+      value: totalClasses.toString(),
+      icon: BookOpen,
+      color: "amber",
+      change: "Live",
+      route: "/classes",
+      hint: "View Class Groups",
+    },
+    {
+      label: "Today's Collection",
+      value: formatToINR(todayColl),
+      icon: CreditCard,
+      color: "rose",
+      change: "Live",
+      subtitle: `${txCount} ${txCount === 1 ? "Payment Today" : "Payments Today"}`,
+      route: "/fees",
+      hint: "View Fee Console",
+    },
+  ];
+};
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addToast } = useToast();
+  const userId = user?.id || user?._id || "";
+  const initialCache = useMemo(() => readAdminDashCache(userId), [userId]);
 
-  const [announcement, setAnnouncement] = useState({
-    title: "School Announcement",
-    content: "Loading announcement...",
-  });
-  const [announcementLoading, setAnnouncementLoading] = useState(true);
+  const [announcement, setAnnouncement] = useState(
+    () =>
+      initialCache?.announcement || {
+        title: "School Announcement",
+        content: "Loading announcement...",
+      }
+  );
+  const [announcementLoading, setAnnouncementLoading] = useState(
+    () => !initialCache?.announcement
+  );
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
   const [announcementForm, setAnnouncementForm] = useState({
     title: "",
@@ -68,7 +157,9 @@ const AdminDashboard = () => {
     useState(false);
   const [announcementError, setAnnouncementError] = useState("");
 
-  const [attendanceAnalytics, setAttendanceAnalytics] = useState(null);
+  const [attendanceAnalytics, setAttendanceAnalytics] = useState(
+    () => initialCache?.attendanceAnalytics || null
+  );
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceErrorState, setAttendanceErrorState] = useState(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
@@ -76,55 +167,45 @@ const AdminDashboard = () => {
     useState(false);
   const [isAbsentTeachersModalOpen, setIsAbsentTeachersModalOpen] =
     useState(false);
+  const [isTeacherAttendanceModalOpen, setIsTeacherAttendanceModalOpen] =
+    useState(false);
 
-  const [pendingStudents, setPendingStudents] = useState([]);
+  const [pendingStudents, setPendingStudents] = useState(
+    () => (Array.isArray(initialCache?.pendingStudents) ? initialCache.pendingStudents : [])
+  );
   const [isPendingStudentsModalOpen, setIsPendingStudentsModalOpen] =
     useState(false);
 
-  const [financialData, setFinancialData] = useState([]);
-  const [financialLoading, setFinancialLoading] = useState(true);
+  const [financialData, setFinancialData] = useState(
+    () => (Array.isArray(initialCache?.financialData) ? initialCache.financialData : [])
+  );
+  const [financialLoading, setFinancialLoading] = useState(
+    () => !Array.isArray(initialCache?.financialData) || initialCache.financialData.length === 0
+  );
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState(null);
+  const [todayCollectionData, setTodayCollectionData] = useState(
+    () =>
+      initialCache?.todayCollectionData || {
+        totalPaise: 0,
+        todayCollection: 0,
+        transactionCount: 0,
+        payments: [],
+        selectedDate: getSchoolDateKey(),
+        todayDate: getSchoolDateKey(),
+        timezone: "Asia/Kolkata",
+      }
+  );
+  const [todayCollectionLoading, setTodayCollectionLoading] = useState(false);
+  const [todayCollectionHasLoaded, setTodayCollectionHasLoaded] = useState(
+    () => Boolean(initialCache?.todayCollectionData)
+  );
+  const [todayCollectionError, setTodayCollectionError] = useState("");
+  const [todayCollectionIsLive, setTodayCollectionIsLive] = useState(false);
+  const [isTodayCollectionModalOpen, setIsTodayCollectionModalOpen] = useState(false);
+  const openPaymentsBtnRef = useRef(null);
 
-  const [stats, setStats] = useState([
-    {
-      label: "Total Students",
-      value: "0",
-      icon: Users,
-      color: "indigo",
-      change: "Live",
-      route: "/students",
-      hint: "View Student Directory",
-    },
-    {
-      label: "Total Teachers",
-      value: "0",
-      icon: UserSquare2,
-      color: "emerald",
-      change: "Live",
-      route: "/teachers",
-      hint: "View Staff List",
-    },
-    {
-      label: "Total Classes",
-      value: "0",
-      icon: BookOpen,
-      color: "amber",
-      change: "Live",
-      route: "/classes",
-      hint: "View Class Groups",
-    },
-    {
-      label: "Today's Collection",
-      value: "₹0.00",
-      icon: CreditCard,
-      color: "rose",
-      change: "Live",
-      subtitle: "0 Payments Today",
-      route: "/fees",
-      hint: "View Fee Console",
-    },
-  ]);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState(() => buildAdminStatsArray(initialCache?.statsRaw));
+  const [loading, setLoading] = useState(() => !initialCache?.statsRaw);
 
   // Time & Greeting
   const currentHour = new Date().getHours();
@@ -142,48 +223,56 @@ const AdminDashboard = () => {
     day: "numeric",
   });
 
-  const fetchAttendanceAnalytics = async () => {
-    setAttendanceLoading(true);
+  const fetchAttendanceAnalytics = async (isBackground = false) => {
+    if (!isBackground) setAttendanceLoading(true);
     setAttendanceErrorState(null);
     try {
       const res = await api.get("/admin/attendance-analytics");
       if (res?.data?.success && res?.data?.data) {
         setAttendanceAnalytics(res.data.data);
-      } else {
+        writeAdminDashCache(userId, { attendanceAnalytics: res.data.data });
+      } else if (!isBackground) {
         setAttendanceErrorState("Failed to fetch analytics data");
       }
     } catch (error) {
       console.error("Error fetching attendance analytics:", error);
-      setAttendanceErrorState(
-        error?.response?.data?.message || "Failed to load real-time analytics",
-      );
+      if (!isBackground) {
+        setAttendanceErrorState(
+          error?.response?.data?.message || "Failed to load real-time analytics",
+        );
+      }
     } finally {
-      setAttendanceLoading(false);
+      if (!isBackground) setAttendanceLoading(false);
     }
   };
 
-  const fetchAnnouncement = async () => {
-    setAnnouncementLoading(true);
+  const fetchAnnouncement = async (isBackground = false) => {
+    if (!isBackground) setAnnouncementLoading(true);
     try {
       const res = await api.get("/holidays/upcoming");
       if (res?.data?.success && res?.data?.data) {
         setAnnouncement(res.data.data);
+        writeAdminDashCache(userId, { announcement: res.data.data });
       } else {
+        const emptyAnn = {
+          title: "No Upcoming Holidays",
+          content: "There are currently no upcoming holidays scheduled.",
+          createdBy: { name: "System" },
+        };
+        setAnnouncement(emptyAnn);
+        writeAdminDashCache(userId, { announcement: emptyAnn });
+      }
+    } catch (error) {
+      console.error("Fetch upcoming holiday error:", error);
+      if (!isBackground) {
         setAnnouncement({
           title: "No Upcoming Holidays",
           content: "There are currently no upcoming holidays scheduled.",
           createdBy: { name: "System" },
         });
       }
-    } catch (error) {
-      console.error("Fetch upcoming holiday error:", error);
-      setAnnouncement({
-        title: "No Upcoming Holidays",
-        content: "There are currently no upcoming holidays scheduled.",
-        createdBy: { name: "System" },
-      });
     } finally {
-      setAnnouncementLoading(false);
+      if (!isBackground) setAnnouncementLoading(false);
     }
   };
 
@@ -192,27 +281,31 @@ const AdminDashboard = () => {
       const res = await api.get("/fees/pending-students");
       if (res?.data?.success && Array.isArray(res?.data?.data)) {
         setPendingStudents(res.data.data);
+        writeAdminDashCache(userId, { pendingStudents: res.data.data });
       }
     } catch (error) {
       console.error("Error fetching pending students:", error);
     }
   };
 
-  const [extendedAbsenceData, setExtendedAbsenceData] = useState(null);
+  const [extendedAbsenceData, setExtendedAbsenceData] = useState(
+    () => initialCache?.statsRaw?.extendedAbsenceAlerts || null
+  );
   const [isExtendedAbsenceModalOpen, setIsExtendedAbsenceModalOpen] =
     useState(false);
 
-  const fetchFinancialSummary = async () => {
-    setFinancialLoading(true);
+  const fetchFinancialSummary = async (isBackground = false) => {
+    if (!isBackground) setFinancialLoading(true);
     try {
       const res = await api.get("/fees/monthly-summary");
       if (res?.data?.success && res?.data?.data?.monthlyData) {
         setFinancialData(res.data.data.monthlyData);
+        writeAdminDashCache(userId, { financialData: res.data.data.monthlyData });
       }
     } catch (error) {
       console.error("Error fetching monthly summary:", error);
     } finally {
-      setFinancialLoading(false);
+      if (!isBackground) setFinancialLoading(false);
     }
   };
 
@@ -226,51 +319,17 @@ const AdminDashboard = () => {
         setExtendedAbsenceData(data.extendedAbsenceAlerts);
       }
 
-      const totalStudents = data.totalStudents ?? 0;
-      const totalTeachers = data.totalTeachers ?? 0;
-      const totalClasses = data.totalClasses ?? 0;
-      const todayColl = data.todayCollection ?? 0;
-      const txCount = data.todayTransactionCount ?? 0;
-
-      setStats([
-        {
-          label: "Total Students",
-          value: totalStudents.toString(),
-          icon: Users,
-          color: "indigo",
-          change: "Live",
-          route: "/students",
-          hint: "View Student Directory",
+      setStats(buildAdminStatsArray(data));
+      writeAdminDashCache(userId, {
+        statsRaw: {
+          totalStudents: data.totalStudents ?? 0,
+          totalTeachers: data.totalTeachers ?? 0,
+          totalClasses: data.totalClasses ?? 0,
+          todayCollection: data.todayCollection ?? 0,
+          todayTransactionCount: data.todayTransactionCount ?? 0,
+          extendedAbsenceAlerts: data.extendedAbsenceAlerts || null,
         },
-        {
-          label: "Total Teachers",
-          value: totalTeachers.toString(),
-          icon: UserSquare2,
-          color: "emerald",
-          change: "Live",
-          route: "/teachers",
-          hint: "View Staff List",
-        },
-        {
-          label: "Total Classes",
-          value: totalClasses.toString(),
-          icon: BookOpen,
-          color: "amber",
-          change: "Live",
-          route: "/classes",
-          hint: "View Class Groups",
-        },
-        {
-          label: "Today's Collection",
-          value: formatToINR(todayColl),
-          icon: CreditCard,
-          color: "rose",
-          change: "Live",
-          subtitle: `${txCount} ${txCount === 1 ? "Payment Today" : "Payments Today"}`,
-          route: "/fees",
-          hint: "View Fee Console",
-        },
-      ]);
+      });
     } catch (error) {
       console.error("Dashboard error:", error);
     } finally {
@@ -278,34 +337,93 @@ const AdminDashboard = () => {
     }
   };
 
+  const fetchTodayCollection = async (isBackground = false) => {
+    if (!isBackground) setTodayCollectionLoading(true);
+    setTodayCollectionError("");
+    try {
+      const res = await api.get(`/dashboard/today-collection?t=${Date.now()}`);
+      if (res?.data?.success && res?.data?.data) {
+        const d = res.data.data;
+        const totalPaise = resolveTotalPaise(d);
+        const nextCollection = {
+          totalPaise,
+          todayCollection: totalPaise / 100,
+          transactionCount: Number(d.transactionCount || 0),
+          payments: Array.isArray(d.payments) ? d.payments : [],
+          selectedDate: d.selectedDate || getSchoolDateKey(),
+          todayDate: d.todayDate || getSchoolDateKey(),
+          timezone: d.timezone || "Asia/Kolkata",
+        };
+        setTodayCollectionData(nextCollection);
+        setTodayCollectionHasLoaded(true);
+        setTodayCollectionIsLive(true);
+        writeAdminDashCache(userId, { todayCollectionData: nextCollection });
+      } else {
+        throw new Error(res?.data?.message || "Invalid response");
+      }
+    } catch (error) {
+      console.error("Today's collection details error:", error);
+      setTodayCollectionIsLive(false);
+      setTodayCollectionError(
+        error?.response?.data?.message || "Failed to load today's collection."
+      );
+    } finally {
+      if (!isBackground) setTodayCollectionLoading(false);
+    }
+  };
+
   useEffect(() => {
-    // Launch all 5 initial Admin Dashboard API requests concurrently in parallel
+    const hasStatsCache = Boolean(initialCache?.statsRaw);
+    const hasCollectionCache = Boolean(initialCache?.todayCollectionData);
+    const hasAttendanceCache = Boolean(initialCache?.attendanceAnalytics);
+    const hasAnnouncementCache = Boolean(initialCache?.announcement);
+    const hasFinancialCache =
+      Array.isArray(initialCache?.financialData) && initialCache.financialData.length > 0;
+
+    // Launch all initial Admin Dashboard API requests concurrently in parallel
+    // Cached sections render immediately (0ms) and revalidate silently in background
     Promise.allSettled([
-      fetchStats(),
-      fetchAttendanceAnalytics(),
-      fetchAnnouncement(),
+      fetchStats(hasStatsCache),
+      fetchTodayCollection(hasCollectionCache),
+      fetchAttendanceAnalytics(hasAttendanceCache),
+      fetchAnnouncement(hasAnnouncementCache),
       fetchPendingStudents(),
-      fetchFinancialSummary(),
+      fetchFinancialSummary(hasFinancialCache),
     ]);
 
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         fetchStats(true);
+        fetchTodayCollection();
         fetchAttendanceAnalytics();
       }
     }, 30000);
 
     const handleLiveUpdate = () => {
       fetchStats(true);
+      fetchTodayCollection();
       fetchAttendanceAnalytics();
     };
 
     window.addEventListener("fee-payment-completed", handleLiveUpdate);
     window.addEventListener("focus", handleLiveUpdate);
+    window.addEventListener("online", handleLiveUpdate);
+
+    // Refresh automatically at school-local (Asia/Kolkata) midnight rollover
+    let lastDateKey = getSchoolDateKey();
+    const midnightTimer = setInterval(() => {
+      const nextKey = getSchoolDateKey();
+      if (nextKey !== lastDateKey) {
+        lastDateKey = nextKey;
+        fetchStats(true);
+        fetchTodayCollection(false);
+      }
+    }, 30_000);
 
     const handleStorageChange = (e) => {
       if (e.key === "last_fee_payment_timestamp") {
         fetchStats(true);
+        fetchTodayCollection(true);
       }
     };
     window.addEventListener("storage", handleStorageChange);
@@ -313,15 +431,18 @@ const AdminDashboard = () => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         fetchStats(true);
-        fetchAttendanceAnalytics();
+        fetchTodayCollection(true);
+        fetchAttendanceAnalytics(true);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       clearInterval(interval);
+      clearInterval(midnightTimer);
       window.removeEventListener("fee-payment-completed", handleLiveUpdate);
       window.removeEventListener("focus", handleLiveUpdate);
+      window.removeEventListener("online", handleLiveUpdate);
       window.removeEventListener("storage", handleStorageChange);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
@@ -394,7 +515,7 @@ const AdminDashboard = () => {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-gray-300 font-medium max-w-2xl">
-              Welcome back to Sorabyte ERP. Here is your real-time
+              Welcome back to Sorabyte Public School ERP. Here is your real-time
               performance summary and campus command metrics.
             </p>
           </div>
@@ -428,21 +549,61 @@ const AdminDashboard = () => {
       {/* ─────────────────────────────────────────────────────────────────
           SECTION 2 — KPI STATS CARDS GRID (4 CARDS)
       ───────────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {stats.map((stat, idx) => (
-          <AppStatCard
-            key={idx}
-            title={stat.label}
-            value={stat.value}
-            icon={stat.icon}
-            iconColor={stat.color}
-            badgeText={stat.change}
-            trendLabel={stat.subtitle || stat.hint}
-            loading={loading}
-            onClick={() => navigate(stat.route)}
-            className="cursor-pointer hover-lift"
-          />
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 items-start">
+        {stats.map((stat, idx) =>
+          stat.label === "Today's Collection" ? (
+            <CollectionWidget
+              key="todays-collection-widget"
+              openButtonRef={openPaymentsBtnRef}
+              totalPaise={resolveTotalPaise(todayCollectionData)}
+              transactionCount={todayCollectionData.transactionCount}
+              hasLoaded={todayCollectionHasLoaded}
+              loading={todayCollectionLoading}
+              isLive={todayCollectionIsLive}
+              error={todayCollectionError}
+              onRetry={() => fetchTodayCollection(false)}
+              onOpenPayments={() => {
+                setIsTodayCollectionModalOpen(true);
+              }}
+            />
+          ) : (
+            <div key={idx} className="sb-coll sb-coll-widget">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate(stat.route)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    navigate(stat.route);
+                  }
+                }}
+                className="sb-coll-card sb-coll-card-link"
+              >
+                <span
+                  className={cn("sb-coll-icon-badge", `is-${stat.color}`)}
+                  aria-hidden="true"
+                >
+                  <stat.icon className="sb-ui-icon" strokeWidth={1.75} />
+                </span>
+                <b className="sb-coll-label">{stat.label}</b>
+                {loading ? (
+                  <span
+                    className="sb-coll-skeleton"
+                    style={{ width: 72 }}
+                    aria-label={`Loading ${stat.label}`}
+                  />
+                ) : (
+                  <strong className="sb-coll-amount">{stat.value}</strong>
+                )}
+                <footer className="sb-coll-card-footer">
+                  <span>{stat.subtitle || stat.hint}</span>
+                  <span className="sb-coll-live">{stat.change}</span>
+                </footer>
+              </div>
+            </div>
+          )
+        )}
       </div>
 
       {/* ─────────────────────────────────────────────────────────────────
@@ -641,6 +802,12 @@ const AdminDashboard = () => {
                     >
                       Absent: {attendanceAnalytics?.teacherAbsent || 0}
                     </button>
+                    <span className="text-xs text-emerald-700 font-bold">
+                      Marked: {attendanceAnalytics?.teacherMarkedCount ?? attendanceAnalytics?.teacherPresent ?? 0}
+                    </span>
+                    <span className="text-xs text-amber-700 font-bold">
+                      Not Marked: {attendanceAnalytics?.teacherNotMarkedCount ?? 0}
+                    </span>
                     <span className="text-xs text-gray-400 font-semibold">
                       Total: {attendanceAnalytics?.totalTeachers || 0}
                     </span>
@@ -671,10 +838,10 @@ const AdminDashboard = () => {
                   className="text-indigo-600 font-bold hover:underline cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsAbsentTeachersModalOpen(true);
+                    setIsTeacherAttendanceModalOpen(true);
                   }}
                 >
-                  Staff Absent →
+                  View Teacher Status →
                 </span>
               </div>
             </AppCard>
@@ -855,14 +1022,25 @@ const AdminDashboard = () => {
             <div className="space-y-4">
               <div className="h-56 flex items-end justify-between gap-2 pt-6 px-2 border-b border-gray-100">
                 {financialData.map((item, idx) => {
+                  // API responses historically used `collected`; support both
+                  // names so the chart never calculates a NaN bar height.
+                  const collectedAmount = Math.max(
+                    0,
+                    Number(item?.totalCollected ?? item?.collected ?? 0) || 0,
+                  );
                   const maxAmt = Math.max(
-                    ...financialData.map((d) => d.totalCollected || 1),
                     1,
+                    ...financialData.map((entry) =>
+                      Math.max(
+                        0,
+                        Number(entry?.totalCollected ?? entry?.collected ?? 0) || 0,
+                      ),
+                    ),
                   );
-                  const heightPct = Math.max(
-                    10,
-                    Math.min(100, (item.totalCollected / maxAmt) * 100),
-                  );
+                  const heightPct =
+                    collectedAmount > 0
+                      ? Math.max(4, Math.min(100, (collectedAmount / maxAmt) * 100))
+                      : 0;
                   const isHovered = hoveredMonthIdx === idx;
 
                   return (
@@ -875,7 +1053,7 @@ const AdminDashboard = () => {
                       {/* Tooltip Hover */}
                       {isHovered && (
                         <div className="absolute -top-10 bg-gray-900 text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-lg whitespace-nowrap z-20 animate-in fade-in duration-150">
-                          {item.month}: {formatToINR(item.totalCollected)}
+                          {item.month}: {formatToINR(collectedAmount)}
                         </div>
                       )}
 
@@ -1028,6 +1206,13 @@ const AdminDashboard = () => {
       {/* ─────────────────────────────────────────────────────────────────
           MODALS SECTION (Intact logic, design system styling)
       ───────────────────────────────────────────────────────────────── */}
+
+      {/* Today's Fee Collection Details Panel (Phase 02) */}
+      <CollectionPanel
+        isOpen={isTodayCollectionModalOpen}
+        onClose={() => setIsTodayCollectionModalOpen(false)}
+        returnFocusRef={openPaymentsBtnRef}
+      />
 
       {/* Post Announcement Modal */}
       <AppModal
@@ -1205,6 +1390,49 @@ const AdminDashboard = () => {
         />
       </AppModal>
 
+      {/* Complete Teacher Attendance Status Modal */}
+      <AppModal
+        isOpen={isTeacherAttendanceModalOpen}
+        onClose={() => setIsTeacherAttendanceModalOpen(false)}
+        title="Today's Teacher Attendance Status"
+        subtitle="Live status of every active teacher. Not Marked Yet is not treated as Absent before 12:00 PM."
+        size="lg"
+      >
+        <AppTable
+          columns={[
+            { key: "fullName", header: "Teacher Name", sortable: true },
+            { key: "subject", header: "Subject / Dept" },
+            {
+              key: "status",
+              header: "Attendance Status",
+              render: (value) => (
+                <span className={cn(
+                  "inline-flex px-2.5 py-1 rounded-full text-[11px] font-extrabold",
+                  value === "Present" ? "bg-emerald-50 text-emerald-700" :
+                  value === "Late" ? "bg-amber-50 text-amber-700" :
+                  value === "Absent" ? "bg-rose-50 text-rose-700" :
+                  value === "Leave" ? "bg-sky-50 text-sky-700" :
+                  "bg-gray-100 text-gray-600"
+                )}>
+                  {value === "Not Marked" ? "Not Marked Yet" : value}
+                </span>
+              ),
+            },
+            {
+              key: "markedAt",
+              header: "Marked At",
+              render: (value) => value
+                ? new Date(value).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
+                : "—",
+            },
+          ]}
+          data={attendanceAnalytics?.teacherAttendanceList || []}
+          rowKey="teacherId"
+          emptyTitle="No Active Teachers"
+          emptyDescription="There are no active teachers to display."
+        />
+      </AppModal>
+
       {/* Absent Teachers Modal */}
       <AppModal
         isOpen={isAbsentTeachersModalOpen}
@@ -1283,370 +1511,6 @@ const AdminDashboard = () => {
   );
 };
 
-const TeacherDashboard = () => {
-  const navigate = useNavigate();
-  const { user } = useAuth();
-  const [stats, setStats] = useState([
-    { label: "My Classes", value: "0", icon: BookOpen, color: "indigo" },
-    { label: "My Students", value: "0", icon: Users, color: "emerald" },
-    {
-      label: "Classes Assigned",
-      value: "0",
-      icon: ArrowUpRight,
-      color: "amber",
-    },
-  ]);
-  const [attendance, setAttendance] = useState({
-    present: 0,
-    absent: 0,
-    total: 0,
-  });
-  const [assignedClasses, setAssignedClasses] = useState([]);
-  const [classTeacherOf, setClassTeacherOf] = useState([]);
-  const [teacherExtendedAbsenceData, setTeacherExtendedAbsenceData] = useState(null);
-  const [isTeacherModalOpen, setIsTeacherModalOpen] = useState(false);
-
-  const [announcement, setAnnouncement] = useState({
-    title: "School Announcement",
-    content: "Loading announcement...",
-  });
-  const [announcementLoading, setAnnouncementLoading] = useState(true);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadTeacherDashboardData = async () => {
-      setAnnouncementLoading(true);
-      try {
-        const [holidayRes, statsRes] = await Promise.allSettled([
-          api.get("/holidays/upcoming"),
-          api.get("/teachers/dashboard/stats"),
-        ]);
-
-        if (!isMounted) return;
-
-        // Process Announcement/Holiday response
-        if (holidayRes.status === "fulfilled" && holidayRes.value?.data?.success && holidayRes.value?.data?.data) {
-          setAnnouncement(holidayRes.value.data.data);
-        } else {
-          setAnnouncement({
-            title: "No Upcoming Holidays",
-            content: "There are currently no upcoming holidays scheduled.",
-            createdBy: { name: "System" },
-          });
-        }
-
-        // Process Teacher Stats response
-        if (statsRes.status === "fulfilled" && statsRes.value?.data?.success) {
-          const data = statsRes.value.data.data || {};
-
-          if (data.extendedAbsenceAlerts) {
-            setTeacherExtendedAbsenceData(data.extendedAbsenceAlerts);
-          }
-
-          const totalClasses = data.totalClasses ?? 0;
-          const totalStudents = data.totalStudents ?? 0;
-          const assigned = data.assignedClasses || [];
-          const att = data.attendanceSummary || {
-            present: 0,
-            absent: 0,
-            totalMarked: 0,
-          };
-
-          setStats([
-            {
-              label: "My Classes",
-              value: totalClasses.toString(),
-              icon: BookOpen,
-              color: "indigo",
-            },
-            {
-              label: "My Students",
-              value: totalStudents.toString(),
-              icon: Users,
-              color: "emerald",
-            },
-            {
-              label: "Classes Assigned",
-              value: assigned.length.toString(),
-              icon: ArrowUpRight,
-              color: "amber",
-            },
-          ]);
-
-          setAttendance({
-            present: att.present || 0,
-            absent: att.absent || 0,
-            total: att.totalMarked || 0,
-          });
-
-          setAssignedClasses(assigned);
-          setClassTeacherOf(data.classTeacherOf || []);
-        }
-      } catch (error) {
-        console.error("Teacher Dashboard load error:", error);
-      } finally {
-        if (isMounted) setAnnouncementLoading(false);
-      }
-    };
-
-    loadTeacherDashboardData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  return (
-    <AppPage className="animate-in fade-in duration-300 space-y-6">
-      {/* Teacher Welcome Header Banner */}
-      <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-indigo-700 space-y-2">
-        <AppBadge
-          variant="primary"
-          className="bg-indigo-500/20 text-indigo-200 border-indigo-400/30"
-        >
-          Teacher Console
-        </AppBadge>
-        <h1 className="text-2xl sm:text-3xl font-black text-white">
-          Welcome, {user?.name || "Teacher"}
-        </h1>
-        <p className="text-xs sm:text-sm text-indigo-200 font-medium">
-          Manage your assigned classes, take student attendance, and check your
-          schedule.
-        </p>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {stats.map((st, i) => (
-          <AppStatCard
-            key={i}
-            title={st.label}
-            value={st.value}
-            icon={st.icon}
-            iconColor={st.color}
-          />
-        ))}
-      </div>
-
-      {/* ─────────────────────────────────────────────────────────────────
-          TEACHER PROMINENT EXTENDED ABSENCE EARLY WARNING BANNER
-      ───────────────────────────────────────────────────────────────── */}
-      <div 
-        onClick={() => setIsTeacherModalOpen(true)}
-        className={cn(
-          "cursor-pointer rounded-2xl p-3.5 sm:p-5 border transition-all shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4",
-          (teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-            ? "bg-amber-50 border-amber-300 hover:bg-amber-100/80"
-            : "bg-emerald-50 border-emerald-200 hover:bg-emerald-100/60"
-        )}
-      >
-        <div className="flex items-start sm:items-center gap-3">
-          <div className={cn(
-            "w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center font-black shrink-0 text-base sm:text-lg shadow-2xs mt-0.5 sm:mt-0",
-            (teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-              ? "bg-amber-500 text-white"
-              : "bg-emerald-600 text-white"
-          )}>
-            {(teacherExtendedAbsenceData?.totalAlertCount || 0) > 0 ? "⚠" : "✓"}
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-xs sm:text-sm font-black uppercase tracking-tight text-gray-900 leading-tight">
-                Class Extended Absence Warning (&gt;7 Working Days)
-              </span>
-              <span className={cn(
-                "px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider shrink-0",
-                (teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-                  ? "bg-amber-200 text-amber-900 border border-amber-300"
-                  : "bg-emerald-200 text-emerald-900 border border-emerald-300"
-              )}>
-                {(teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-                  ? `${teacherExtendedAbsenceData.totalAlertCount} Student Alert`
-                  : "All Clear"}
-              </span>
-            </div>
-            <p className="text-[11px] sm:text-xs font-semibold text-gray-700 leading-normal">
-              {(teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-                ? `${teacherExtendedAbsenceData.totalAlertCount} student(s) in your assigned classes absent for 8+ working days.`
-                : "No active extended absence warnings in your assigned classes."}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-200/50">
-          <AppButton
-            size="xs"
-            className={cn(
-              "w-full sm:w-auto text-xs py-2 sm:py-1.5 font-bold",
-              (teacherExtendedAbsenceData?.totalAlertCount || 0) > 0
-                ? "bg-amber-600 hover:bg-amber-700 text-white"
-                : "bg-emerald-700 hover:bg-emerald-800 text-white"
-            )}
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsTeacherModalOpen(true);
-            }}
-          >
-            View Absence Report →
-          </AppButton>
-        </div>
-      </div>
-
-      {/* Class Teacher Prominent Card */}
-      {classTeacherOf.length > 0 && (
-        <AppSection title="My Class (Class Teacher)">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {classTeacherOf.map((cls) => (
-              <AppCard
-                key={cls.id}
-                className="space-y-4 border-2 border-indigo-200"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <AppBadge variant="primary">Class Teacher</AppBadge>
-                    <h3 className="text-2xl font-black text-gray-900 uppercase mt-1">
-                      Class {cls.name}
-                    </h3>
-                    <p className="text-xs text-gray-500 font-semibold mt-0.5">
-                      Enrolled: {cls.studentCount} Students
-                    </p>
-                  </div>
-
-                  <div className="text-right space-y-1">
-                    <AppStatusPill
-                      status={attendance.total > 0 ? "success" : "warning"}
-                      label={attendance.total > 0 ? "Marked Today" : "Pending"}
-                      size="sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 pt-2 border-t border-gray-100">
-                  <AppButton
-                    fullWidth
-                    size="sm"
-                    onClick={() =>
-                      navigate("/attendance", { state: { classId: cls.id } })
-                    }
-                  >
-                    Mark Attendance
-                  </AppButton>
-                  <AppButton
-                    fullWidth
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      navigate("/teacher/timetable", {
-                        state: { classId: cls.id },
-                      })
-                    }
-                  >
-                    Schedule
-                  </AppButton>
-                </div>
-              </AppCard>
-            ))}
-          </div>
-        </AppSection>
-      )}
-
-      {/* Assigned Classes */}
-      <AppSection title="All Assigned Classes">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {assignedClasses.map((cls) => {
-            const isCT = classTeacherOf.some(
-              (ct) => ct.id.toString() === cls.id.toString(),
-            );
-            return (
-              <AppCard key={cls.id} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <AppBadge variant={isCT ? "primary" : "neutral"}>
-                    {isCT ? "Class Teacher" : "Subject Teacher"}
-                  </AppBadge>
-                  <span className="text-xs text-gray-400 font-bold">
-                    {cls.studentCount} Students
-                  </span>
-                </div>
-
-                <h4 className="text-xl font-black text-gray-900 uppercase">
-                  Class {cls.name}
-                </h4>
-
-                <div className="pt-2 border-t border-gray-100">
-                  <AppButton
-                    size="xs"
-                    variant="secondary"
-                    fullWidth
-                    onClick={() =>
-                      navigate("/teacher/timetable", {
-                        state: { classId: cls.id },
-                      })
-                    }
-                  >
-                    View Class Schedule
-                  </AppButton>
-                </div>
-              </AppCard>
-            );
-          })}
-        </div>
-      </AppSection>
-
-      {/* Teacher Extended Absence Detailed Modal */}
-      <AppModal
-        isOpen={isTeacherModalOpen}
-        onClose={() => setIsTeacherModalOpen(false)}
-        title="⚠ Extended Absence Warning (>7 Working Days)"
-        size="lg"
-      >
-        <div className="space-y-4">
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold flex items-center justify-between">
-            <span>Students in your assigned classes marked absent for 8+ consecutive working days.</span>
-            <span className="font-extrabold">{teacherExtendedAbsenceData?.totalAlertCount || 0} Affected Students</span>
-          </div>
-
-          <div className="max-h-96 overflow-y-auto space-y-2">
-            {(teacherExtendedAbsenceData?.students || []).map((st, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 bg-white border border-gray-100 rounded-xl flex items-center justify-between shadow-2xs hover:bg-gray-50 transition-colors"
-              >
-                <div>
-                  <div className="font-bold text-gray-900 text-sm">{st.studentName}</div>
-                  <div className="text-xs text-gray-500 font-medium">
-                    Class: <span className="font-semibold text-gray-700">{st.className}</span> • Roll No: <span className="font-semibold text-gray-700">{st.rollNo}</span>
-                  </div>
-                  <div className="text-[11px] text-gray-400 mt-0.5">
-                    Last Present Date: <span className="font-semibold text-gray-600">{st.lastPresentDate}</span>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span className={cn(
-                    "px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider block",
-                    st.severity === "critical"
-                      ? "bg-rose-100 text-rose-700 border border-rose-200"
-                      : "bg-amber-100 text-amber-800 border border-amber-200"
-                  )}>
-                    {st.absenceStreak} Days Absent
-                  </span>
-                </div>
-              </div>
-            ))}
-
-            {(!teacherExtendedAbsenceData?.students || teacherExtendedAbsenceData.students.length === 0) && (
-              <div className="p-8 text-center text-gray-500 font-medium">
-                No students currently have extended consecutive absences in your assigned classes.
-              </div>
-            )}
-          </div>
-        </div>
-      </AppModal>
-    </AppPage>
-  );
-};
-
 const Dashboard = () => {
   const { user, loading } = useAuth();
 
@@ -1660,7 +1524,7 @@ const Dashboard = () => {
 
   const role = String(user?.role || user?.user?.role || "admin").toLowerCase();
 
-  return role === "admin" ? <AdminDashboard /> : <TeacherPortalDashboard />;
+  return role === "admin" ? <AdminDashboard /> : <TeacherDashboard />;
 };
 
 export default Dashboard;

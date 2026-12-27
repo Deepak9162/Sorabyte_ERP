@@ -415,7 +415,7 @@ const MarksheetPreview = ({ studentId, examId, initialData = null, onClose = nul
               <div className="min-w-0">
                 <h2 className="text-xs sm:text-sm font-black text-white tracking-wide uppercase truncate">
                   <span className="sm:hidden">Sorabyte • Marksheet Preview</span>
-                  <span className="hidden sm:inline">SORABYTE • MARKSHEET PREVIEW</span>
+                  <span className="hidden sm:inline">SORABYTE PUBLIC SCHOOL • MARKSHEET PREVIEW</span>
                 </h2>
                 <p className="text-[10px] sm:text-[11px] text-slate-300 font-medium truncate">
                   Official Report Card • Session {activeData?.exam?.session || '2026-2027'}

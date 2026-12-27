@@ -24,9 +24,9 @@ import schoolLogoImg from "../../assets/schoollogo.png";
 
 // ─── Constants ─────────────────────────────────────────────────────────
 const SCHOOL_NAME = "SORABYTE";
-const SCHOOL_SUBTITLE = "";
+const SCHOOL_SUBTITLE = "ENGLISH SCHOOL";
 const SCHOOL_PHONE = "82946 80282";
-const SCHOOL_ADDRESS = "DINDAYALPUR, SIWAN, BIHAR – 841506";
+const SCHOOL_ADDRESS = "SCHOOL CAMPUS, CITY, STATE";
 const PRINCIPAL_SIGNATURE_IMG = "/assets/official/principal-signature.png";
 
 // ─── Fonts Injection ───────────────────────────────────────────────────
@@ -41,8 +41,6 @@ export const InjectFonts = () => (
     }
   `}</style>
 );
-
-export const injectFonts = InjectFonts;
 
 // ─── Front Card (Exact Match to User Reference Screenshot) ──────────────
 export const IDCardFront = ({
@@ -68,8 +66,6 @@ export const IDCardFront = ({
   personalDetails?.studentId ||
   personalDetails?._id ||
   "6";
-  const bloodGroup =
-    contactDetails?.bloodGroup || personalDetails?.bloodGroup || "Unknown";
   const phone =
     contactDetails?.primaryPhone ||
     contactDetails?.parentMobile ||
@@ -96,7 +92,9 @@ export const IDCardFront = ({
         const yyyy = d.getFullYear();
         dobFormatted = `${dd}-${mm}-${yyyy}`;
       }
-    } catch (e) {}
+    } catch {
+      // Keep the fallback date when the stored date cannot be parsed.
+    }
   }
 
   return (
@@ -338,11 +336,30 @@ export const IDCardFront = ({
                 referrerPolicy="no-referrer"
                 crossOrigin="anonymous"
                 onError={(e) => {
-                  if (photoUrl && photoUrl.includes("googleusercontent.com")) {
+                  const img = e.currentTarget;
+                  if (photoUrl && photoUrl.includes("googleusercontent.com") && !img.dataset.triedDrive) {
                     const fileId = photoUrl.split("/").pop();
                     if (fileId) {
-                      e.target.src = `https://drive.google.com/thumbnail?id=${fileId}&sz=w800`;
+                      img.dataset.triedDrive = "1";
+                      img.src = `https://drive.google.com/thumbnail?id=${fileId}&sz=w800`;
+                      return;
                     }
+                  }
+                  img.style.display = "none";
+                  if (img.parentElement && !img.parentElement.querySelector("[data-photo-fallback]")) {
+                    const fb = document.createElement("div");
+                    fb.setAttribute("data-photo-fallback", "1");
+                    fb.textContent =
+                      String(studentName || "S")
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0])
+                        .join("")
+                        .toUpperCase() || "S";
+                    fb.style.cssText =
+                      "width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#061A30;font-size:28px;font-weight:800;background:#F1F5F9;";
+                    img.parentElement.appendChild(fb);
                   }
                 }}
               />
@@ -446,7 +463,10 @@ export const IDCardFront = ({
             }}
           ></div>
           <span>
-            CLASS {className} - {section}
+            {/^class\s+/i.test(String(className || "").trim())
+              ? String(className).trim()
+              : `CLASS ${className}`}
+            {section ? ` - ${section}` : ""}
           </span>
           <div
             style={{
@@ -846,7 +866,8 @@ export const IDCardFront = ({
 };
 
 // ─── Back Card (Matching Reference Theme) ──────────────────────────────
-export const IDCardBack = ({ student, logoUrl, id = "idcard-back" }) => {
+export const IDCardBack = ({ student, logoUrl, qrUrl = "", id = "idcard-back" }) => {
+  const safeQrUrl = qrUrl && /^data:image\/png;base64,/i.test(qrUrl) ? qrUrl : "";
   const { personalDetails = {}, contactDetails = {} } = student || {};
 
   const parentName =
@@ -859,7 +880,7 @@ export const IDCardBack = ({ student, logoUrl, id = "idcard-back" }) => {
   const bloodGroup =
     contactDetails?.bloodGroup || personalDetails?.bloodGroup || "Unknown";
   const transportMode = personalDetails?.transportMode || "School Bus";
-  const address = contactDetails?.address || "Dindayalpur, Siwan";
+  const address = contactDetails?.address || "School Campus, City";
 
   return (
     <div
@@ -1311,46 +1332,106 @@ export const IDCardBack = ({ student, logoUrl, id = "idcard-back" }) => {
           </div>
         </div>
 
-        {/* Section 3: Principal Signature */}
+        {/* Section 3: Server-Issued QR Verification & Principal Signature */}
         <div
           style={{
             marginTop: "auto",
             display: "flex",
-            flexDirection: "column",
             alignItems: "flex-end",
-            paddingRight: "10px",
+            justifyContent: "space-between",
+            padding: "0 8px",
+            gap: "12px",
           }}
         >
-          <img
-            src={PRINCIPAL_SIGNATURE_IMG}
-            alt="Principal Signature"
-            style={{
-              height: "30px",
-              maxWidth: "110px",
-              objectFit: "contain",
-              marginBottom: "2px",
-            }}
-            crossOrigin="anonymous"
-          />
-          <div
-            style={{
-              borderTop: "2px solid #F5B51B",
-              width: "120px",
-              paddingTop: "3px",
-              textAlign: "center",
-            }}
-          >
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "3px" }}>
+            <div
+              style={{
+                width: "66px",
+                height: "66px",
+                padding: "3px",
+                background: "#FFFFFF",
+                borderRadius: "8px",
+                border: "1.5px solid #061A30",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {safeQrUrl ? (
+                <img
+                  src={safeQrUrl}
+                  alt="Scan to verify student ID"
+                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                />
+              ) : (
+                <span
+                  style={{
+                    fontSize: "7px",
+                    fontWeight: 800,
+                    color: "#475569",
+                    textAlign: "center",
+                    lineHeight: 1.25,
+                  }}
+                >
+                  QR
+                  <br />
+                  PENDING
+                  <br />
+                  ISSUE
+                </span>
+              )}
+            </div>
             <span
               style={{
-                fontSize: "11px",
+                fontSize: "7.5px",
                 fontWeight: 800,
                 color: "#061A30",
-                letterSpacing: "0.5px",
+                letterSpacing: "0.4px",
                 textTransform: "uppercase",
               }}
             >
-              Principal
+              Scan to Verify
             </span>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+            }}
+          >
+            <img
+              src={PRINCIPAL_SIGNATURE_IMG}
+              alt="Principal Signature"
+              style={{
+                height: "30px",
+                maxWidth: "110px",
+                objectFit: "contain",
+                marginBottom: "2px",
+              }}
+              crossOrigin="anonymous"
+            />
+            <div
+              style={{
+                borderTop: "2px solid #F5B51B",
+                width: "120px",
+                paddingTop: "3px",
+                textAlign: "center",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 800,
+                  color: "#061A30",
+                  letterSpacing: "0.5px",
+                  textTransform: "uppercase",
+                }}
+              >
+                Principal
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -1430,6 +1511,8 @@ const StudentIDCard = () => {
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("front");
+  const [issuedQrUrl, setIssuedQrUrl] = useState("");
+  const [issuingQr, setIssuingQr] = useState(false);
 
   const [photoUrl, setPhotoUrl] = useState(null);
 
@@ -1449,6 +1532,20 @@ const StudentIDCard = () => {
           if (pUrl) {
             setPhotoUrl(pUrl);
           }
+
+          // Auto-load already-issued server QR (no manual click needed after bulk issue)
+          const resolvedId = st?._id || st?.personalDetails?._id || studentId;
+          if (resolvedId) {
+            try {
+              const qrRes = await api.get("/identity/cards/active-qr", {
+                params: { subjectType: "student", subjectId: resolvedId },
+              });
+              const qrDataUrl = qrRes?.data?.data?.qrDataUrl || "";
+              if (qrDataUrl) setIssuedQrUrl(qrDataUrl);
+            } catch {
+              // Keep neutral pending state if not yet issued or older card lacks encrypted copy
+            }
+          }
         }
       } catch (error) {
         console.error(error);
@@ -1458,14 +1555,12 @@ const StudentIDCard = () => {
       }
     };
     fetchStudent();
-  }, [studentId, apiHost]);
+  }, [studentId, apiHost, addToast]);
 
   const handleExportPDF = async () => {
     if (!student) return;
     try {
       const frontEl = document.getElementById("idcard-front");
-      const backEl = document.getElementById("idcard-back");
-
       const prevTab = activeTab;
       if (activeTab === "back") setActiveTab("front");
 
@@ -1532,6 +1627,55 @@ const StudentIDCard = () => {
     window.print();
   };
 
+  const handleIssueSecureQR = async () => {
+    const resolvedId = student?._id || student?.personalDetails?._id || studentId;
+    if (!resolvedId) return;
+
+    setIssuingQr(true);
+    try {
+      const res = await api.post("/identity/cards", {
+        subjectType: "student",
+        subjectId: resolvedId,
+      });
+      const qrDataUrl = res?.data?.data?.qrDataUrl || "";
+      if (qrDataUrl) {
+        setIssuedQrUrl(qrDataUrl);
+        setActiveTab("back");
+        addToast("Secure QR issued! Ready to scan, print or export PDF.", "success");
+      }
+    } catch (err) {
+      if (err?.response?.status === 409) {
+        try {
+          const listRes = await api.get("/identity/cards", {
+            params: { subjectType: "student", status: "active", limit: 100 },
+          });
+          const activeCard = (listRes?.data?.data?.items || []).find(
+            (c) => String(c.subjectId) === String(resolvedId),
+          );
+          if (!activeCard) {
+            addToast("Active card exists. Open ID Cards & QR page to reissue.", "error");
+            return;
+          }
+          const reissueRes = await api.post(`/identity/cards/${activeCard._id}/reissue`, {
+            reason: "Reissued from Student ID Card Console",
+          });
+          const qrDataUrl = reissueRes?.data?.data?.qrDataUrl || "";
+          if (qrDataUrl) {
+            setIssuedQrUrl(qrDataUrl);
+            setActiveTab("back");
+            addToast("QR reissued! Previous QR is now REPLACED.", "success");
+          }
+        } catch (reissueErr) {
+          addToast(reissueErr?.response?.data?.message || "Failed to reissue QR", "error");
+        }
+      } else {
+        addToast(err?.response?.data?.message || "Failed to issue secure QR", "error");
+      }
+    } finally {
+      setIssuingQr(false);
+    }
+  };
+
   if (loading || !student) {
     return (
       <div className="flex justify-center items-center h-96">
@@ -1542,7 +1686,7 @@ const StudentIDCard = () => {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-20 print:bg-white print:m-0 print:p-0 print:block">
-      {injectFonts()}
+      <InjectFonts />
 
       {/* Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
@@ -1588,6 +1732,14 @@ const StudentIDCard = () => {
             </button>
           </div>
 
+          <Button
+            variant="outline"
+            onClick={handleIssueSecureQR}
+            disabled={issuingQr}
+            className="gap-2 border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+          >
+            {issuingQr ? "Issuing..." : issuedQrUrl ? "Reissue QR" : "Issue Secure QR"}
+          </Button>
           <Button variant="outline" onClick={handleExportPDF} className="gap-2">
             <FileText size={16} /> Export PDF
           </Button>
@@ -1605,14 +1757,14 @@ const StudentIDCard = () => {
         {activeTab === "front" ? (
           <IDCardFront student={student} photoUrl={photoUrl} />
         ) : (
-          <IDCardBack student={student} />
+          <IDCardBack student={student} qrUrl={issuedQrUrl} />
         )}
       </div>
 
       {/* Print Layout (Hidden on Web) */}
       <div className="hidden print:flex flex-row justify-center items-start gap-10 mt-10">
         <IDCardFront student={student} photoUrl={photoUrl} />
-        <IDCardBack student={student} />
+        <IDCardBack student={student} qrUrl={issuedQrUrl} />
       </div>
 
       <style>{`
