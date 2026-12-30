@@ -211,6 +211,81 @@
   z-index: 1;
 }
 
+.fc-v3-metric-icon {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 6px 14px rgba(34, 38, 77, 0.08);
+}
+
+.fc-v3-metric-icon--indigo {
+  background: rgba(78, 91, 201, 0.14);
+  color: #4569ea;
+}
+
+.fc-v3-metric-icon--amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #c26a0c;
+}
+
+.fc-v3-metric-icon--green {
+  background: rgba(18, 179, 142, 0.15);
+  color: #0e8e70;
+}
+
+.fc-v3-metric-icon--purple {
+  background: rgba(130, 82, 227, 0.15);
+  color: #6d3fd1;
+}
+
+[data-theme="dark"] .fc-v3-metric-icon {
+  border-color: rgba(148, 163, 214, 0.18);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .fc-v3-metric-icon--indigo {
+  background: rgba(107, 120, 230, 0.18);
+  color: #93a3ff;
+}
+
+[data-theme="dark"] .fc-v3-metric-icon--amber {
+  background: rgba(242, 187, 90, 0.15);
+  color: #f2bb5a;
+}
+
+[data-theme="dark"] .fc-v3-metric-icon--green {
+  background: rgba(79, 209, 157, 0.15);
+  color: #4fd19d;
+}
+
+[data-theme="dark"] .fc-v3-metric-icon--purple {
+  background: rgba(167, 139, 250, 0.16);
+  color: #b794ff;
+}
+
+@media (max-width: 760px) {
+  .fc-v3-metric-icon {
+    right: 12px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .fc-v3-metric-icon svg {
+    width: 25px;
+    height: 25px;
+  }
+}
+
 .fc-v3-metric-art {
   position: absolute;
   right: 5%;
