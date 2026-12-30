@@ -517,7 +517,7 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
               <span className="text-gray-400 uppercase tracking-wider text-[9px]">
                 Payment Status
               </span>
-              <span className="bg-emerald-50 text-emerald-705 px-2 py-0.5 rounded-md text-[9px] border border-emerald-100 font-black uppercase">
+              <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[9px] border border-emerald-100 font-black uppercase">
                 {paymentStatus}
               </span>
             </div>

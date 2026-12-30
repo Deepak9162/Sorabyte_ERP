@@ -2721,19 +2721,34 @@ const FeeCollection = () => {
 
                   const rawPhone =
                     student?.phone ||
+                    student?.mobile ||
+                    student?.whatsappNumber ||
                     student?.parentPhone ||
                     student?.fatherPhone ||
                     transaction?.student?.phone ||
+                    transaction?.student?.mobile ||
+                    transaction?.phone ||
+                    transaction?.mobile ||
                     "";
                   const digits = String(rawPhone).replace(/\D/g, "");
                   const waPhone =
                     digits.length === 10
                       ? `91${digits}`
-                      : digits.length === 12 && digits.startsWith("91")
-                        ? digits
-                        : digits.length >= 10
+                      : digits.length === 11 && digits.startsWith("0")
+                        ? `91${digits.slice(1)}`
+                        : digits.length === 12 && digits.startsWith("91")
                           ? digits
-                          : "";
+                          : digits.length >= 10
+                            ? digits
+                            : "";
+                  const displayPhone =
+                    digits.length === 10
+                      ? digits
+                      : digits.length === 11 && digits.startsWith("0")
+                        ? digits.slice(1)
+                        : digits.length === 12 && digits.startsWith("91")
+                          ? digits.slice(2)
+                          : String(rawPhone).trim();
 
                   if (!waPhone) {
                     addToast("Parent WhatsApp / phone number not found for this student.", "error");
@@ -2813,6 +2828,32 @@ const FeeCollection = () => {
                     setTimeout(() => window.URL.revokeObjectURL(url), 15000);
                   };
 
+                  const copyTextToClipboard = async (text) => {
+                    try {
+                      if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(text);
+                        return true;
+                      }
+                    } catch {
+                      // Fall through to execCommand fallback
+                    }
+                    try {
+                      const ta = document.createElement("textarea");
+                      ta.value = text;
+                      ta.setAttribute("readonly", "");
+                      ta.style.position = "fixed";
+                      ta.style.top = "-9999px";
+                      ta.style.left = "-9999px";
+                      document.body.appendChild(ta);
+                      ta.select();
+                      const ok = document.execCommand("copy");
+                      ta.remove();
+                      return ok;
+                    } catch {
+                      return false;
+                    }
+                  };
+
                   const openDesktopWhatsAppFallback = (pdfBlob, fileName, preOpenedTab) => {
                     const desktopMessage = buildReceiptMessage(
                       "_(Please attach the downloaded Fee Receipt PDF.)_"
@@ -2866,6 +2907,13 @@ const FeeCollection = () => {
                     }
                   }
 
+                  const mobileMessage = buildReceiptMessage("_(Fee Receipt PDF is attached.)_");
+                  // Start clipboard copy synchronously inside the click gesture on mobile
+                  // (Android WhatsApp often drops EXTRA_TEXT when a PDF file is attached).
+                  const mobileCopyPromise = isMobileDevice
+                    ? copyTextToClipboard(mobileMessage)
+                    : Promise.resolve(false);
+
                   setSharingWhatsApp(true);
                   try {
                     const pdfResult = await receiptRef.current?.getReceiptPdfFile(desiredFileName);
@@ -2876,22 +2924,37 @@ const FeeCollection = () => {
                     }
 
                     const { file, blob, fileName } = pdfResult;
-                    const canSharePdfOnMobile =
+                    const canShareFilesAndText =
+                      isMobileDevice &&
+                      Boolean(file) &&
+                      typeof navigator.share === "function" &&
+                      typeof navigator.canShare === "function" &&
+                      navigator.canShare({
+                        files: [file],
+                        text: mobileMessage,
+                      });
+                    const canShareFilesOnly =
                       isMobileDevice &&
                       Boolean(file) &&
                       typeof navigator.share === "function" &&
                       typeof navigator.canShare === "function" &&
                       navigator.canShare({ files: [file] });
 
-                    if (canSharePdfOnMobile) {
-                      const mobileMessage = buildReceiptMessage("_(Fee Receipt PDF is attached.)_");
+                    if (canShareFilesAndText || canShareFilesOnly) {
+                      const shareTitle = fileName.replace(/\.pdf$/i, "");
+                      const sharePayload = canShareFilesAndText
+                        ? { files: [file], title: shareTitle, text: mobileMessage }
+                        : { files: [file], title: shareTitle };
+
                       try {
-                        await navigator.share({
-                          files: [file],
-                          title: fileName.replace(/\.pdf$/i, ""),
-                          text: mobileMessage,
-                        });
-                        addToast("Receipt PDF shared successfully!", "success");
+                        await navigator.share(sharePayload);
+                        const copied = await mobileCopyPromise;
+                        addToast(
+                          copied
+                            ? `Receipt PDF shared! Parent no.: ${displayPhone}. Message copied in case WhatsApp clears the caption.`
+                            : `Receipt PDF shared! Select parent no.: ${displayPhone} in WhatsApp.`,
+                          "success"
+                        );
                         return;
                       } catch (shareErr) {
                         if (shareErr?.name === "AbortError") {
