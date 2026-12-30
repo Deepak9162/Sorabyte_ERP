@@ -300,6 +300,16 @@ const Layout = ({ children }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
+  // Tag document.body while the Admin shell is mounted so document.body portals
+  // (AppModal, AppConfirmDialog, AppDrawer, AppSelect, etc.) inherit the dashboard theme.
+  useEffect(() => {
+    const isAdminShell = String(user?.role || "").toLowerCase() !== "teacher";
+    document.body.classList.toggle("lfes-admin-active", isAdminShell);
+    return () => {
+      document.body.classList.remove("lfes-admin-active");
+    };
+  }, [user?.role]);
+
   // Idle background prefetch of most-used Admin pages so clicks open instantly
   useEffect(() => {
     if (String(user?.role || "").toLowerCase() !== "admin") return;

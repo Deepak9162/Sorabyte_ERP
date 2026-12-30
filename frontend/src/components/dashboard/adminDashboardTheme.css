@@ -4,7 +4,10 @@
    Source of truth: LFES-DASHBOARD-HANDOFF/02-SHARED/{design-tokens,global-styles}.css
    ========================================================================== */
 
-.lfes-dash-shell {
+.lfes-dash-shell,
+body.lfes-admin-active > .fixed,
+body.lfes-admin-active > [role="dialog"],
+body.lfes-admin-active > [role="listbox"] {
   /* Palette */
   --lfes-bg-canvas: #e9ecf5;
   --lfes-bg-sidebar: #eef0f8;
@@ -136,12 +139,70 @@
   --color-amber-500: #b87c24;
   --color-amber-600: #9a6518;
   --color-amber-700: #7f5112;
+}
 
+.lfes-dash-shell {
   font-family: var(--lfes-font-sans);
   background-color: var(--lfes-bg-canvas);
   color: var(--lfes-text-primary);
   line-height: 1.48;
   -webkit-font-smoothing: antialiased;
+}
+
+/* ── Admin Portals (AppModal, AppConfirmDialog, AppDrawer, AppTable inside modals) ── */
+@media screen {
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) {
+    font-family: var(--lfes-font-sans);
+    color: var(--lfes-text-primary);
+    background-color: rgba(245, 247, 252, 0.98) !important;
+    border-color: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 24px 60px rgba(27, 31, 64, 0.24), 0 0 0 1px rgba(163, 173, 198, 0.24) !important;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) > .fixed.inset-0 {
+    background-color: rgba(27, 31, 64, 0.36) !important;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) > div:first-child {
+    background-color: #eef0f8 !important;
+    border-bottom-color: rgba(163, 173, 198, 0.24) !important;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) > div:last-child:not(:nth-child(2)) {
+    background-color: #eef0f8 !important;
+    border-top-color: rgba(163, 173, 198, 0.24) !important;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *),
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white\/60 {
+    background-color: #f5f7fc;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) thead tr {
+    background-color: #eef0f8 !important;
+    border-bottom-color: rgba(163, 173, 198, 0.28) !important;
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) input:not([type="checkbox"]):not([type="radio"]),
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) kbd {
+    background-color: #e4e8f2;
+    border-color: rgba(163, 173, 198, 0.32);
+    color: var(--lfes-text-primary);
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) input:not([type="checkbox"]):not([type="radio"]):focus {
+    background-color: #ffffff;
+    border-color: var(--lfes-accent-indigo);
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) kbd {
+    color: var(--lfes-text-muted);
+  }
+
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .border-dashed {
+    background-color: #eef0f8 !important;
+    border-color: #cbd2f3 !important;
+  }
 }
 
 .lfes-dash-shell *,
