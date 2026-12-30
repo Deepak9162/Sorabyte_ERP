@@ -589,8 +589,22 @@
 }
 
 [data-theme="dark"] .fc-v3 .bg-\[\#e3f8f0\],
-[data-theme="dark"] .fc-v3 .bg-\[\#dff7ef\] {
+[data-theme="dark"] .fc-v3 .bg-\[\#dff7ef\],
+[data-theme="dark"] .fc-v3 .bg-\[\#ecf8f2\],
+[data-theme="dark"] .fc-v3 .bg-\[\#d2f1e2\] {
   background-color: #163329 !important;
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .fc-v3 .border-\[\#cdeedd\] {
+  border-color: rgba(79, 209, 157, 0.28) !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#2c6b53\] {
+  color: #a7f3d0 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#0c7c59\] {
   color: #6ee7b7 !important;
 }
 
@@ -641,6 +655,7 @@
 /* ClassSelectV3 Dropdown + Hardcoded light hex colors inside Fee Collection */
 [data-theme="dark"] .fc-v3 .bg-\[\#fafbff\],
 [data-theme="dark"] .fc-v3 .bg-\[\#f8faff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f4f7fc\],
 [data-theme="dark"] .fc-v3 .bg-\[\#f3f6ff\] {
   background-color: #161b2f !important;
 }
@@ -651,6 +666,8 @@
 }
 
 [data-theme="dark"] .fc-v3 .border-\[\#dfe5f3\],
+[data-theme="dark"] .fc-v3 .border-\[\#dfe6f4\],
+[data-theme="dark"] .fc-v3 .border-\[\#e6ecf7\],
 [data-theme="dark"] .fc-v3 .border-\[\#edf1f9\],
 [data-theme="dark"] .fc-v3 .border-\[\#dbe1ef\],
 [data-theme="dark"] .fc-v3 .border-\[\#e3e9f6\],
