@@ -2706,13 +2706,13 @@ const FeeCollection = () => {
         size="xl"
         className="rounded-3xl border border-zinc-100 shadow-xl overflow-hidden"
         footer={
-          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 w-full p-2">
-            <div className="flex gap-2 sm:gap-3 flex-1 min-w-0">
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 w-full p-1 sm:p-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 sm:gap-3 flex-1 min-w-0">
               <Button
                 variant="secondary"
                 icon={Printer}
                 onClick={() => receiptRef.current?.handlePrint()}
-                className="flex-1 py-3 sm:py-3.5 rounded-2xl text-[10px] sm:text-xs font-bold text-zinc-600 border border-zinc-200 hover:bg-zinc-50 uppercase tracking-wider cursor-pointer"
+                className="w-full sm:flex-1 py-2.5 sm:py-3.5 px-2.5 sm:px-4 rounded-2xl text-[10px] sm:text-xs font-bold text-zinc-600 border border-zinc-200 hover:bg-zinc-50 uppercase tracking-wider cursor-pointer whitespace-nowrap"
               >
                 Print PDF
               </Button>
@@ -2720,7 +2720,7 @@ const FeeCollection = () => {
                 variant="primary"
                 icon={Download}
                 onClick={() => receiptRef.current?.handleDownload()}
-                className="flex-1 py-3 sm:py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-[10px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-orange-100"
+                className="w-full sm:flex-1 py-2.5 sm:py-3.5 px-2.5 sm:px-4 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-[10px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-orange-100 whitespace-nowrap"
               >
                 Download PDF
               </Button>
@@ -2805,7 +2805,7 @@ const FeeCollection = () => {
                     addToast(`WhatsApp opened for ${student?.phone || waPhone}. PDF downloaded — attach & send!`, "info");
                   }
                 }}
-                className="flex-1 py-3 sm:py-3.5 px-3 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white text-[10px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-emerald-950/20 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 sm:flex-1 py-2.5 sm:py-3.5 px-3 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white text-[11px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-emerald-950/20 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <MessageCircle size={15} className="shrink-0" />
                 <span>WhatsApp</span>
@@ -2813,7 +2813,7 @@ const FeeCollection = () => {
             </div>
             <Button
               variant="secondary"
-              className="w-full sm:w-auto sm:px-6 py-3 sm:py-3.5 rounded-2xl text-[10px] sm:text-xs font-bold text-zinc-400 border border-zinc-150 hover:bg-zinc-50 uppercase tracking-wider cursor-pointer"
+              className="w-full sm:w-auto sm:px-6 py-2.5 sm:py-3.5 rounded-2xl text-[10px] sm:text-xs font-bold text-zinc-400 border border-zinc-150 hover:bg-zinc-50 uppercase tracking-wider cursor-pointer"
               onClick={() => setIsSuccessModalOpen(false)}
             >
               Close
