@@ -2762,7 +2762,7 @@ const FeeCollection = () => {
 
                   const buildReceiptMessage = (attachmentNote) =>
                     [
-                      "*LITTLE FLOWER ENGLISH SCHOOL*",
+                      "*SORABYTE PUBLIC SCHOOL*",
                       "Fee Payment Receipt",
                       "",
                       "Dear Parent,",
@@ -2780,7 +2780,7 @@ const FeeCollection = () => {
                       "",
                       "Thank you,",
                       "Finance Department",
-                      "Little Flower English School",
+                      "Sorabyte Public School",
                     ]
                       .filter((line) => line !== null)
                       .join("\n");
