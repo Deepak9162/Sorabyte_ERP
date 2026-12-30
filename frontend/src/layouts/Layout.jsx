@@ -10,6 +10,8 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Bell,
   User as UserIcon,
   BarChart3,
@@ -299,6 +301,7 @@ const Layout = ({ children }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [openGroups, setOpenGroups] = useState({});
 
   // Tag document.body while the Admin shell is mounted so document.body portals
   // (AppModal, AppConfirmDialog, AppDrawer, AppSelect, etc.) inherit the dashboard theme.
@@ -375,48 +378,50 @@ const Layout = ({ children }) => {
       label: "Exam Dashboard",
       icon: Award,
       roles: ["admin", "teacher"],
-    },
-    {
-      id: "marks-entry",
-      path: "/academic/marks-entry",
-      label: "Marks Entry",
-      icon: BookOpen,
-      roles: ["admin", "teacher"],
-    },
-    {
-      id: "monthly-results",
-      path: "/academic/exams/monthly-results",
-      label: "Monthly Results",
-      icon: BarChart3,
-      roles: ["admin", "teacher"],
-    },
-    {
-      id: "half-yearly-results",
-      path: "/academic/exams/half-yearly-results",
-      label: "Half Yearly Results",
-      icon: Award,
-      roles: ["admin", "teacher"],
-    },
-    {
-      id: "annual-results",
-      path: "/academic/exams/annual-results",
-      label: "Annual Results",
-      icon: BookOpen,
-      roles: ["admin", "teacher"],
-    },
-    {
-      id: "schedule-admitcards",
-      path: "/academic/exams/schedule-admitcards",
-      label: "Date Sheet & Admit Cards",
-      icon: Calendar,
-      roles: ["admin", "teacher"],
-    },
-    {
-      id: "corrections",
-      path: "/academic/exams/corrections",
-      label: "Marks Correction Queue",
-      icon: HelpCircle,
-      roles: ["admin", "teacher"],
+      children: [
+        {
+          id: "marks-entry",
+          path: "/academic/marks-entry",
+          label: "Marks Entry",
+          icon: BookOpen,
+          roles: ["admin", "teacher"],
+        },
+        {
+          id: "monthly-results",
+          path: "/academic/exams/monthly-results",
+          label: "Monthly Results",
+          icon: BarChart3,
+          roles: ["admin", "teacher"],
+        },
+        {
+          id: "half-yearly-results",
+          path: "/academic/exams/half-yearly-results",
+          label: "Half Yearly Results",
+          icon: Award,
+          roles: ["admin", "teacher"],
+        },
+        {
+          id: "annual-results",
+          path: "/academic/exams/annual-results",
+          label: "Annual Results",
+          icon: BookOpen,
+          roles: ["admin", "teacher"],
+        },
+        {
+          id: "schedule-admitcards",
+          path: "/academic/exams/schedule-admitcards",
+          label: "Date Sheet & Admit Cards",
+          icon: Calendar,
+          roles: ["admin", "teacher"],
+        },
+        {
+          id: "corrections",
+          path: "/academic/exams/corrections",
+          label: "Marks Correction Queue",
+          icon: HelpCircle,
+          roles: ["admin", "teacher"],
+        },
+      ],
     },
     {
       id: "teacher-timetable",
@@ -663,6 +668,98 @@ const Layout = ({ children }) => {
 
         <nav className="lfes-sidebar-nav">
           {filteredMenu.map((item) => {
+            const visibleChildren = Array.isArray(item.children)
+              ? item.children.filter((child) => child.roles.includes(user.role))
+              : null;
+
+            if (visibleChildren && visibleChildren.length > 0) {
+              const isParentExactActive = location.pathname === item.path;
+              const isChildActive = visibleChildren.some(
+                (child) => location.pathname === child.path,
+              );
+              const isGroupActive = isParentExactActive || isChildActive;
+              const isExpanded =
+                openGroups[item.id] !== undefined
+                  ? openGroups[item.id]
+                  : isGroupActive;
+              const showExpanded = isExpanded && (isSidebarOpen || isMobileMenuOpen);
+
+              return (
+                <div
+                  key={item.id}
+                  className={cn("lfes-nav-group", showExpanded && "is-open")}
+                >
+                  <div
+                    className={cn(
+                      "lfes-nav-group-row",
+                      isGroupActive && "active",
+                      isParentExactActive && "exact-active",
+                    )}
+                  >
+                    <Link
+                      to={item.path}
+                      title={!isSidebarOpen && !isMobileMenuOpen ? item.label : undefined}
+                      onMouseEnter={() => prefetchRoute(item.path)}
+                      onFocus={() => prefetchRoute(item.path)}
+                      onTouchStart={() => prefetchRoute(item.path)}
+                      onClick={() => {
+                        setOpenGroups((prev) => ({ ...prev, [item.id]: true }));
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="lfes-nav-group-link"
+                    >
+                      <item.icon size={17} strokeWidth={1.95} />
+                      <span className="lfes-nav-label">{item.label}</span>
+                    </Link>
+
+                    {(isSidebarOpen || isMobileMenuOpen) && (
+                      <button
+                        type="button"
+                        className="lfes-nav-group-toggle"
+                        aria-label={isExpanded ? `Collapse ${item.label}` : `Expand ${item.label}`}
+                        aria-expanded={isExpanded}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenGroups((prev) => ({
+                            ...prev,
+                            [item.id]: !isExpanded,
+                          }));
+                        }}
+                      >
+                        {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+                    )}
+                  </div>
+
+                  {showExpanded && (
+                    <div className="lfes-nav-submenu" role="group" aria-label={`${item.label} submenu`}>
+                      {visibleChildren.map((child) => {
+                        const isActiveChild = location.pathname === child.path;
+                        return (
+                          <Link
+                            key={child.id}
+                            to={child.path}
+                            onMouseEnter={() => prefetchRoute(child.path)}
+                            onFocus={() => prefetchRoute(child.path)}
+                            onTouchStart={() => prefetchRoute(child.path)}
+                            onClick={() => setIsMobileMenuOpen(false)}
+                            className={cn(
+                              "lfes-nav-subitem",
+                              isActiveChild && "active",
+                            )}
+                          >
+                            <span className="lfes-nav-subdot" aria-hidden="true" />
+                            <child.icon size={15} strokeWidth={1.9} />
+                            <span className="lfes-nav-label">{child.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             const isActive = location.pathname === item.path;
             return (
               <Link
