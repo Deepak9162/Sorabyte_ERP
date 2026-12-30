@@ -192,10 +192,24 @@ const FeeCollection = () => {
   const [waiverEffectiveUntil, setWaiverEffectiveUntil] = useState("");
   const [waiverRemarks, setWaiverRemarks] = useState("");
   const [savingFeeWaiver, setSavingFeeWaiver] = useState(false);
+  const [receiptShareUrl, setReceiptShareUrl] = useState("");
 
   useEffect(() => {
-    if (!isSuccessModalOpen || !transaction?._id) return undefined;
+    if (!isSuccessModalOpen || !transaction?._id) {
+      setReceiptShareUrl("");
+      return undefined;
+    }
     let cancelled = false;
+    const loadShareLink = async () => {
+      try {
+        const res = await api.get(`/fees/receipt/${transaction._id}/share-link`);
+        if (!cancelled && res.data?.success && res.data.data?.url) {
+          setReceiptShareUrl(res.data.data.url);
+        }
+      } catch (error) {
+        console.warn("Unable to generate receipt share link:", error.message);
+      }
+    };
     const refreshWhatsAppStatus = async () => {
       try {
         const response = await api.get(`/fees/whatsapp-status/${transaction._id}`);
@@ -205,6 +219,7 @@ const FeeCollection = () => {
         console.warn("Unable to refresh WhatsApp notification status:", error.message);
       }
     };
+    loadShareLink();
     refreshWhatsAppStatus();
     const timer = setInterval(refreshWhatsAppStatus, 5000);
     return () => {
@@ -2387,10 +2402,10 @@ const FeeCollection = () => {
                         </button>
                       </div>
 
-                      {/* Desktop / Tablet Compact Table — zero horizontal clipping */}
-                      <div className="hidden sm:block overflow-x-auto custom-scrollbar">
+                      {/* Desktop / Tablet Compact Table — matches Statement breakdown height with scrollbar */}
+                      <div className="hidden sm:block max-h-72 overflow-y-auto overflow-x-auto custom-scrollbar pr-1">
                         <table className="w-full text-left border-collapse">
-                          <thead>
+                          <thead className="sticky top-0 z-10 bg-white">
                             <tr className="text-[10px] font-bold text-[#53617b] border-b border-[#e8edf7] uppercase tracking-wider">
                               <th className="py-2.5 pr-2">Receipt</th>
                               <th className="py-2.5 px-2">Fee month</th>
@@ -2407,7 +2422,7 @@ const FeeCollection = () => {
                                 </td>
                               </tr>
                             ) : (
-                              transactions.slice(0, 10).map((tx, index) => {
+                              transactions.map((tx, index) => {
                                 const receiptRef = tx.receiptNumber || (tx._id ? tx._id.toString().slice(-6).toUpperCase() : "N/A");
                                 const monthsText = Array.isArray(tx.month) ? tx.month.join(", ") : tx.month || "—";
                                 return (
@@ -2468,7 +2483,7 @@ const FeeCollection = () => {
                       </div>
 
                       {/* Mobile Card List — zero clipping */}
-                      <div className="block sm:hidden divide-y divide-[#edf1f9]">
+                      <div className="block sm:hidden max-h-72 overflow-y-auto custom-scrollbar pr-1 divide-y divide-[#edf1f9]">
                         {transactions.length === 0 ? (
                           <div className="py-6 text-center text-[12.5px] text-[#6b7a99] font-medium">
                             No receipts recorded for this student yet.
@@ -2525,151 +2540,6 @@ const FeeCollection = () => {
                       </div>
                     </div>
 
-                    {/* Fee Activity & Adjustments — Tabbed View (v3 Steps 28–30) */}
-                    <div className="bg-white rounded-[20px] border border-zinc-200 shadow-sm p-5 sm:p-6 space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8edf7] pb-3.5">
-                        <div>
-                          <h5 className="text-[14px] font-bold text-[#172342] tracking-tight">Fee activity &amp; adjustments</h5>
-                          <p className="text-[11px] font-medium text-[#6b7a99] mt-0.5">
-                            History for {student.name} · Session {academicYear}
-                          </p>
-                        </div>
-                        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#f3f6fc] border border-[#e3e9f6]" role="tablist" aria-label="Activity filter">
-                          {[
-                            { id: "PAYMENTS", label: `Payments (${transactions.length})` },
-                            {
-                              id: "WAIVERS",
-                              label: `Waived fees (${
-                                feeWaiverRows.filter(
-                                  (w) =>
-                                    String(w.admissionNumber || "") === String(student.admissionNumber || "") ||
-                                    String(w.studentId || "") === String(student.id || "")
-                                ).length
-                              })`,
-                            },
-                            { id: "ALL", label: "All activity" },
-                          ].map((tab) => (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={activityTab === tab.id}
-                              onClick={() => setActivityTab(tab.id)}
-                              className={cn(
-                                "px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap",
-                                activityTab === tab.id
-                                  ? "bg-white text-[#172342] shadow-sm ring-1 ring-[#dbe3f5]"
-                                  : "text-[#53617b] hover:text-[#172342]"
-                              )}
-                            >
-                              {tab.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto custom-scrollbar">
-                        <table className="w-full min-w-[540px] text-left border-collapse">
-                          <thead>
-                            <tr className="text-[10px] font-bold text-[#6b7a99] border-b border-[#e8edf7] uppercase tracking-wider">
-                              <th className="py-2.5 pr-3">Student</th>
-                              <th className="py-2.5 px-3">Fee month</th>
-                              <th className="py-2.5 px-3">Activity</th>
-                              <th className="py-2.5 px-3">Amount</th>
-                              <th className="py-2.5 px-3">Reason / receipt</th>
-                              <th className="py-2.5 pl-3">Recorded</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#edf1f9] text-[12px]">
-                            {(() => {
-                              const studentWaivers = feeWaiverRows.filter(
-                                (w) =>
-                                  String(w.admissionNumber || "") === String(student.admissionNumber || "") ||
-                                  String(w.studentId || "") === String(student.id || "")
-                              );
-                              const paymentEvents = transactions.map((tx, idx) => ({
-                                key: `pay-${tx._id || idx}`,
-                                kind: "PAYMENT",
-                                timestamp: new Date(tx.createdAt).getTime() || 0,
-                                month: Array.isArray(tx.month) ? tx.month.join(", ") : tx.month || "—",
-                                activity: `Payment (${tx.paymentMode || "CASH"})`,
-                                amount: tx.amount,
-                                ref: tx.receiptNumber || (tx._id ? tx._id.toString().slice(-6).toUpperCase() : "N/A"),
-                                recorded: new Date(tx.createdAt).toLocaleString("en-IN", {
-                                  timeZone: "Asia/Kolkata",
-                                  day: "2-digit",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                }),
-                              }));
-                              const waiverEvents = studentWaivers.map((w, idx) => ({
-                                key: `waiv-${w.waiverId || idx}`,
-                                kind: "WAIVER",
-                                timestamp: new Date(w.createdAt || w.effectiveFrom || Date.now()).getTime() || 0,
-                                month: w.academicYear || academicYear,
-                                activity: "Waiver (100%)",
-                                amount: w.waivedAmount || 0,
-                                ref: w.remarks || "Authorized fee waiver",
-                                recorded: w.effectiveFrom || "Active",
-                              }));
-
-                              const rows =
-                                activityTab === "PAYMENTS"
-                                  ? paymentEvents
-                                  : activityTab === "WAIVERS"
-                                    ? waiverEvents
-                                    : [...paymentEvents, ...waiverEvents].sort((a, b) => b.timestamp - a.timestamp);
-
-                              if (rows.length === 0) {
-                                return (
-                                  <tr>
-                                    <td colSpan="6" className="py-8 text-center text-[#6b7a99] font-medium">
-                                      {activityTab === "WAIVERS"
-                                        ? "No fee waivers recorded for this student."
-                                        : "No payment activity recorded for this student yet."}
-                                    </td>
-                                  </tr>
-                                );
-                              }
-
-                              return rows.map((ev) => (
-                                <tr key={ev.key} className="hover:bg-[#f7f9ff] transition-colors">
-                                  <td className="py-2.5 pr-3 font-semibold text-[#172342] whitespace-nowrap">
-                                    {student.name}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-[#394464]">
-                                    {ev.month}
-                                  </td>
-                                  <td className="py-2.5 px-3">
-                                    <span
-                                      className={cn(
-                                        "px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap",
-                                        ev.kind === "WAIVER"
-                                          ? "bg-[#eef2ff] text-[#3558d4]"
-                                          : "bg-[#e3f8f0] text-[#0d8b6b]"
-                                      )}
-                                    >
-                                      {ev.activity}
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3 font-bold text-[#172342] tabular-nums whitespace-nowrap">
-                                    {formatToINR(ev.amount)}
-                                  </td>
-                                  <td className="py-2.5 px-3 font-semibold text-[#3558d4] max-w-[200px] truncate" title={ev.ref}>
-                                    {ev.ref}
-                                  </td>
-                                  <td className="py-2.5 pl-3 text-[#53617b] tabular-nums whitespace-nowrap">
-                                    {ev.recorded}
-                                  </td>
-                                </tr>
-                              ));
-                            })()}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
                   </div>
 
                 </div>
@@ -2680,13 +2550,160 @@ const FeeCollection = () => {
 
         </div>
 
+        {/* Fee Activity & Adjustments — Full Width Below Main Grid */}
+        {currentStep === "active" && student && (
+          <div className="bg-white rounded-[20px] border border-zinc-200 shadow-sm p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8edf7] pb-3.5">
+              <div>
+                <h5 className="text-[14px] font-bold text-[#172342] tracking-tight">Fee activity &amp; adjustments</h5>
+                <p className="text-[11px] font-medium text-[#6b7a99] mt-0.5">
+                  History for {student.name} · Session {academicYear}
+                </p>
+              </div>
+              <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#f3f6fc] border border-[#e3e9f6]" role="tablist" aria-label="Activity filter">
+                {[
+                  { id: "PAYMENTS", label: `Payments (${transactions.length})` },
+                  {
+                    id: "WAIVERS",
+                    label: `Waived fees (${
+                      feeWaiverRows.filter(
+                        (w) =>
+                          String(w.admissionNumber || "") === String(student.admissionNumber || "") ||
+                          String(w.studentId || "") === String(student.id || "")
+                      ).length
+                    })`,
+                  },
+                  { id: "ALL", label: "All activity" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activityTab === tab.id}
+                    onClick={() => setActivityTab(tab.id)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap",
+                      activityTab === tab.id
+                        ? "bg-white text-[#172342] shadow-sm ring-1 ring-[#dbe3f5]"
+                        : "text-[#53617b] hover:text-[#172342]"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full min-w-[680px] text-left border-collapse">
+                <thead>
+                  <tr className="text-[10px] font-bold text-[#6b7a99] border-b border-[#e8edf7] uppercase tracking-wider">
+                    <th className="py-2.5 pr-3">Student</th>
+                    <th className="py-2.5 px-3">Fee month</th>
+                    <th className="py-2.5 px-3">Activity</th>
+                    <th className="py-2.5 px-3">Amount</th>
+                    <th className="py-2.5 px-3">Reason / receipt</th>
+                    <th className="py-2.5 pl-3">Recorded</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#edf1f9] text-[12px]">
+                  {(() => {
+                    const studentWaivers = feeWaiverRows.filter(
+                      (w) =>
+                        String(w.admissionNumber || "") === String(student.admissionNumber || "") ||
+                        String(w.studentId || "") === String(student.id || "")
+                    );
+                    const paymentEvents = transactions.map((tx, idx) => ({
+                      key: `pay-${tx._id || idx}`,
+                      kind: "PAYMENT",
+                      timestamp: new Date(tx.createdAt).getTime() || 0,
+                      month: Array.isArray(tx.month) ? tx.month.join(", ") : tx.month || "—",
+                      activity: `Payment (${tx.paymentMode || "CASH"})`,
+                      amount: tx.amount,
+                      ref: tx.receiptNumber || (tx._id ? tx._id.toString().slice(-6).toUpperCase() : "N/A"),
+                      recorded: new Date(tx.createdAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        day: "2-digit",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                    }));
+                    const waiverEvents = studentWaivers.map((w, idx) => ({
+                      key: `waiv-${w.waiverId || idx}`,
+                      kind: "WAIVER",
+                      timestamp: new Date(w.createdAt || w.effectiveFrom || Date.now()).getTime() || 0,
+                      month: w.academicYear || academicYear,
+                      activity: "Waiver (100%)",
+                      amount: w.waivedAmount || 0,
+                      ref: w.remarks || "Authorized fee waiver",
+                      recorded: w.effectiveFrom || "Active",
+                    }));
+
+                    const rows =
+                      activityTab === "PAYMENTS"
+                        ? paymentEvents
+                        : activityTab === "WAIVERS"
+                          ? waiverEvents
+                          : [...paymentEvents, ...waiverEvents].sort((a, b) => b.timestamp - a.timestamp);
+
+                    if (rows.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan="6" className="py-8 text-center text-[#6b7a99] font-medium">
+                            {activityTab === "WAIVERS"
+                              ? "No fee waivers recorded for this student."
+                              : "No payment activity recorded for this student yet."}
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return rows.map((ev) => (
+                      <tr key={ev.key} className="hover:bg-[#f7f9ff] transition-colors">
+                        <td className="py-2.5 pr-3 font-semibold text-[#172342] whitespace-nowrap">
+                          {student.name}
+                        </td>
+                        <td className="py-2.5 px-3 text-[#394464]">
+                          {ev.month}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap",
+                              ev.kind === "WAIVER"
+                                ? "bg-[#eef2ff] text-[#3558d4]"
+                                : "bg-[#e3f8f0] text-[#0d8b6b]"
+                            )}
+                          >
+                            {ev.activity}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-[#172342] tabular-nums whitespace-nowrap">
+                          {formatToINR(ev.amount)}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-[#3558d4] max-w-[260px] truncate" title={ev.ref}>
+                          {ev.ref}
+                        </td>
+                        <td className="py-2.5 pl-3 text-[#53617b] tabular-nums whitespace-nowrap">
+                          {ev.recorded}
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
       </div>
 
       {/* Success Modal */}
       <Modal
         isOpen={isSuccessModalOpen}
         onClose={() => setIsSuccessModalOpen(false)}
-        maxWidth="3xl"
+        size="xl"
         className="rounded-3xl border border-zinc-100 shadow-xl overflow-hidden"
         footer={
           <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 w-full p-2">
@@ -2707,6 +2724,92 @@ const FeeCollection = () => {
               >
                 Download PDF
               </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  const rawPhone =
+                    student?.phone ||
+                    student?.parentPhone ||
+                    student?.fatherPhone ||
+                    transaction?.student?.phone ||
+                    "";
+                  const digits = String(rawPhone).replace(/\D/g, "");
+                  const waPhone =
+                    digits.length === 10
+                      ? `91${digits}`
+                      : digits.length === 12 && digits.startsWith("91")
+                        ? digits
+                        : digits.length >= 10
+                          ? digits
+                          : "";
+
+                  if (!waPhone) {
+                    addToast("Parent WhatsApp / phone number not found for this student.", "error");
+                    return;
+                  }
+
+                  const sName = student?.name || student?.fullName || transaction?.student?.fullName || "Student";
+                  const rawClass = String(student?.class || transaction?.student?.class?.name || "").replace(/^class\s+/i, "").trim();
+                  const sRoll = student?.roll || student?.rollNumber || transaction?.student?.rollNumber || "";
+                  const receiptNo =
+                    transaction?.receiptNumber ||
+                    (transaction?._id ? String(transaction._id).slice(-6).toUpperCase() : "N/A");
+                  const monthsStr = Array.isArray(transaction?.month)
+                    ? transaction.month.join(", ")
+                    : transaction?.month || "Current Month";
+                  const paidAmt = formatToINR(transaction?.amount || 0);
+                  const mode = transaction?.paymentMode || "CASH";
+                  const paidDate = transaction?.createdAt
+                    ? new Date(transaction.createdAt).toLocaleDateString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : "";
+
+                  const message = [
+                    "*LITTLE FLOWER ENGLISH SCHOOL*",
+                    "Fee Payment Receipt",
+                    "",
+                    "Dear Parent,",
+                    `Thank you! Fee payment for *${sName}* has been received.`,
+                    "",
+                    `• Receipt No.: ${receiptNo}`,
+                    `• Student: ${sName}${rawClass ? ` (Class ${rawClass}${sRoll ? ` · Roll ${sRoll}` : ""})` : ""}`,
+                    `• Fee Month(s): ${monthsStr}`,
+                    `• Amount Paid: ${paidAmt}`,
+                    `• Payment Mode: ${mode}`,
+                    paidDate ? `• Payment Date: ${paidDate}` : null,
+                    `• Session: ${academicYear}`,
+                    "",
+                    receiptShareUrl
+                      ? `📄 *Download Official PDF Receipt:*\n${receiptShareUrl}`
+                      : "_(Please attach the downloaded Fee Receipt PDF.)_",
+                    "",
+                    "Thank you,",
+                    "Finance Department",
+                    "Little Flower English School",
+                  ]
+                    .filter((line) => line !== null)
+                    .join("\n");
+
+                  // Open parent's WhatsApp chat synchronously to avoid popup blockers
+                  const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
+                  window.open(waUrl, "_blank", "noopener,noreferrer");
+
+                  if (receiptShareUrl) {
+                    addToast(`WhatsApp opened for ${student?.phone || waPhone} with direct PDF download link!`, "success");
+                  } else {
+                    receiptRef.current?.handleDownload();
+                    addToast(`WhatsApp opened for ${student?.phone || waPhone}. PDF downloaded — attach & send!`, "info");
+                  }
+                }}
+                className="flex-1 py-3 sm:py-3.5 px-3 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white text-[10px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-emerald-950/20 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <MessageCircle size={15} className="shrink-0" />
+                <span>WhatsApp</span>
+              </button>
             </div>
             <Button
               variant="secondary"

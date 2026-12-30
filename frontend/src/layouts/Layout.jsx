@@ -32,6 +32,7 @@ import { useAuth } from "../context/AuthContext";
 import { cn } from "../utils/cn";
 import SchoolLogo from "../components/ui/SchoolLogo";
 import NotificationDropdown from "../components/NotificationDropdown";
+import ThemeSwitcher from "../components/ui/ThemeSwitcher";
 import TeacherShell from "../components/teacher-portal/TeacherShell";
 import api from "../services/api";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
@@ -906,6 +907,8 @@ const Layout = ({ children }) => {
           </div>
 
           <div className="lfes-topbar-right">
+            <ThemeSwitcher />
+
             <div className="lfes-notif-slot relative flex items-center">
               <NotificationDropdown />
             </div>

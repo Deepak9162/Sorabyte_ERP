@@ -405,3 +405,380 @@
     transform: none;
   }
 }
+
+/* ==========================================================================
+   Fee Collection v3 — Cohesive Dark Mode Overrides ([data-theme="dark"])
+   Matches LFES-THEME-SYSTEM Midnight-Indigo tokens cleanly.
+   ========================================================================== */
+[data-theme="dark"] .fc-v3 {
+  --ink: #edf0fa;
+  --muted: #b4bdd6;
+  --line: rgba(148, 163, 214, 0.22);
+  --accent: #6b78e6;
+  --shadow: 0 10px 26px rgba(5, 7, 15, 0.45);
+  background: var(--bg-canvas);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .fc-v3::before {
+  background:
+    radial-gradient(ellipse 75% 170% at 82% -58%, transparent 79%, rgba(141, 155, 234, 0.08) 79.3%, transparent 86%, rgba(164, 172, 251, 0.07) 86.3%, transparent 94%),
+    radial-gradient(ellipse 74% 150% at 79% -20%, #343d73, transparent 88%),
+    linear-gradient(120deg, #1b203b, #232a52);
+}
+
+[data-theme="dark"] .fc-v3-stat {
+  border-color: rgba(148, 163, 214, 0.20);
+  background: linear-gradient(125deg, #1e233a 15%, #252c4b 108%);
+  box-shadow: 0 8px 22px rgba(5, 7, 15, 0.42);
+}
+
+[data-theme="dark"] .fc-v3-stat::before,
+[data-theme="dark"] .fc-v3-stat::after {
+  background: rgba(107, 120, 230, 0.06);
+  border-color: rgba(148, 163, 214, 0.12);
+}
+
+[data-theme="dark"] .fc-v3-stat::before {
+  background: transparent;
+}
+
+[data-theme="dark"] .fc-v3-stat-top {
+  color: #b4bdd6;
+}
+
+[data-theme="dark"] .fc-v3-stat strong {
+  color: #f3f5fc;
+}
+
+[data-theme="dark"] .fc-v3-stat small {
+  color: #8f9ab8;
+}
+
+[data-theme="dark"] .fc-v3 .rounded-\[20px\],
+[data-theme="dark"] .fc-v3 .rounded-\[21px\],
+[data-theme="dark"] .fc-v3 .rounded-2xl.bg-white,
+[data-theme="dark"] .fc-v3 .rounded-\[2rem\].bg-white {
+  background-color: var(--bg-card);
+  border-color: var(--border-subtle) !important;
+  box-shadow: var(--shadow);
+}
+
+[data-theme="dark"] .fc-v3-soft-btn {
+  background: linear-gradient(180deg, #272e4f, #1f2542);
+  border-color: rgba(148, 163, 214, 0.28);
+  color: #edf0fa;
+  box-shadow: 0 4px 12px rgba(5, 7, 15, 0.36);
+}
+
+[data-theme="dark"] .fc-v3-soft-btn:hover {
+  border-color: rgba(124, 136, 239, 0.55);
+  color: #ffffff;
+}
+
+/* Override hardcoded light blue input/row surfaces inside Fee Collection */
+[data-theme="dark"] .fc-v3 .bg-\[\#f7f9ff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#fbfcff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f3f6fc\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f1f4fa\],
+[data-theme="dark"] .fc-v3 .bg-\[\#edf2ff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#e3ecff\] {
+  background-color: #161b2f !important;
+  border-color: rgba(148, 163, 214, 0.22) !important;
+  color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-v3 .hover\:bg-\[\#f7f9ff\]:hover {
+  background-color: rgba(107, 120, 230, 0.14) !important;
+}
+
+[data-theme="dark"] .fc-v3 .border-\[\#e6ecf7\],
+[data-theme="dark"] .fc-v3 .border-\[\#e8edf7\],
+[data-theme="dark"] .fc-v3 .border-\[\#c8d4f0\] {
+  border-color: rgba(148, 163, 214, 0.20) !important;
+}
+
+[data-theme="dark"] .fc-v3 .hover\:border-\[\#c8d4f0\]:hover {
+  border-color: rgba(124, 136, 239, 0.45) !important;
+}
+
+/* Statement breakdown active tab pill & status badges */
+[data-theme="dark"] .fc-v3 [role="tablist"] [role="tab"][aria-selected="true"] {
+  background-color: #2b335c !important;
+  color: #ffffff !important;
+  --tw-ring-color: rgba(148, 163, 214, 0.30) !important;
+}
+
+[data-theme="dark"] .fc-v3 [role="tablist"] [role="tab"][aria-selected="false"] {
+  color: #9aa6c4 !important;
+}
+
+[data-theme="dark"] .fc-v3 .bg-\[\#e3f8f0\],
+[data-theme="dark"] .fc-v3 .bg-\[\#dff7ef\] {
+  background-color: #163329 !important;
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .fc-v3 .bg-\[\#fff2d9\] {
+  background-color: #362814 !important;
+  color: #fbbf24 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#0d8b6b\],
+[data-theme="dark"] .fc-v3 .text-\[\#0f9f7b\] {
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#b4690e\] {
+  color: #fbbf24 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#c73742\] {
+  color: #f87171 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#6b7a99\] {
+  color: #9aa6c4 !important;
+}
+
+[data-theme="dark"] .fc-v3 .bg-\[\#f7f9ff\]:hover,
+[data-theme="dark"] .fc-v3 .bg-\[\#f7f9ff\]:focus {
+  background-color: #1b2139 !important;
+  border-color: var(--accent-indigo) !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#172342\],
+[data-theme="dark"] .fc-v3 .text-\[\#222d49\] {
+  color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#53617b\],
+[data-theme="dark"] .fc-v3 .text-\[\#4b5876\],
+[data-theme="dark"] .fc-v3 .text-\[\#7c89a6\] {
+  color: #9aa6c4 !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#3558d4\],
+[data-theme="dark"] .fc-v3 .text-\[\#4569ea\] {
+  color: #8b9bf7 !important;
+}
+
+/* ClassSelectV3 Dropdown + Hardcoded light hex colors inside Fee Collection */
+[data-theme="dark"] .fc-v3 .bg-\[\#fafbff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f8faff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f3f6ff\] {
+  background-color: #161b2f !important;
+}
+
+[data-theme="dark"] .fc-v3 .bg-\[\#eef2ff\],
+[data-theme="dark"] .fc-v3 .hover\:bg-\[\#eef2ff\]:hover {
+  background-color: rgba(107, 120, 230, 0.18) !important;
+}
+
+[data-theme="dark"] .fc-v3 .border-\[\#dfe5f3\],
+[data-theme="dark"] .fc-v3 .border-\[\#edf1f9\],
+[data-theme="dark"] .fc-v3 .border-\[\#dbe1ef\],
+[data-theme="dark"] .fc-v3 .border-\[\#e3e9f6\],
+[data-theme="dark"] .fc-v3 .border-\[\#dde3f2\] {
+  border-color: rgba(148, 163, 214, 0.22) !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-\[\#394464\] {
+  color: #d6ddf2 !important;
+}
+
+[data-theme="dark"] .fc-v3 .ring-\[\#dce4ff\],
+[data-theme="dark"] .fc-v3 .focus\:ring-\[\#dce4ff\]:focus {
+  --tw-ring-color: rgba(107, 120, 230, 0.28) !important;
+}
+
+[data-theme="dark"] .fc-v3 [role="listbox"] {
+  background-color: #1b2036 !important;
+  border-color: rgba(148, 163, 214, 0.24) !important;
+  box-shadow: 0 18px 42px rgba(5, 7, 15, 0.65) !important;
+}
+
+[data-theme="dark"] .fc-v3 [role="listbox"] [role="option"]:not([aria-selected="true"]) {
+  color: #dce2f4 !important;
+}
+
+[data-theme="dark"] .fc-v3 [role="listbox"] [role="option"]:not([aria-selected="true"]):hover {
+  background-color: rgba(107, 120, 230, 0.18) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .fc-v3 [role="listbox"] [role="option"] span.bg-\[\#eef2ff\] {
+  background-color: rgba(107, 120, 230, 0.22) !important;
+  color: #b4beff !important;
+}
+
+[data-theme="dark"] .fc-v3 button:focus-visible,
+[data-theme="dark"] .fc-v3 input:focus-visible,
+[data-theme="dark"] .fc-v3 select:focus-visible {
+  outline-color: var(--accent-indigo);
+}
+
+[data-theme="dark"] .fc-v3 .bg-\[\#ffebec\] {
+  background-color: #351b24;
+  color: #f395a4;
+}
+
+/* Tone down bright decorative glow blobs on dark Fee Collection empty state */
+[data-theme="dark"] .fc-v3 .blur-3xl,
+[data-theme="dark"] .fc-v3 .blur-2xl {
+  opacity: 0.14 !important;
+}
+
+[data-theme="dark"] .fc-v3 button:disabled {
+  background-color: #262d4a;
+  color: #8f9ab8;
+  border-color: rgba(148, 163, 214, 0.16);
+}
+
+[data-theme="dark"] .fc-v3 .custom-scrollbar {
+  scrollbar-color: #3c466e transparent;
+}
+
+[data-theme="dark"] .fc-v3 .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #3c466e;
+}
+
+/* ==========================================================================
+   Send Fee Reminder Modal Portal (.fc-rem-v3) — Dark Mode
+   ========================================================================== */
+[data-theme="dark"] .fc-rem-v3 {
+  background-color: rgba(6, 8, 16, 0.68) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 > div {
+  background-color: #15192b !important;
+  border-color: rgba(148, 163, 214, 0.22) !important;
+  box-shadow: 0 28px 70px rgba(4, 6, 14, 0.72) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-white,
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#f4f7fc\] {
+  background-color: #1b2036 !important;
+  border-color: rgba(148, 163, 214, 0.18) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#edf2fa\],
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#f7f9ff\],
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#f8faff\],
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#f6f9ff\] {
+  background-color: #131729 !important;
+  border-color: rgba(148, 163, 214, 0.22) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#f8f5ff\] {
+  background-color: #241d3c !important;
+  border-color: rgba(155, 116, 232, 0.45) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .border-\[\#a9c0f8\] {
+  border-color: rgba(107, 120, 230, 0.55) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .border-\[\#e8edf7\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#e3e9f6\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#e6ecf7\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#e1e8f5\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#edf1f9\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#dbe1ef\],
+[data-theme="dark"] .fc-rem-v3 .border-\[\#dfe5f3\] {
+  border-color: rgba(148, 163, 214, 0.18) !important;
+}
+
+/* Mode tabs (Fee Reminder | Due Reminder | Fee + Due Reminder) */
+[data-theme="dark"] .fc-rem-v3 [role="tablist"] [role="tab"][aria-selected="true"] {
+  background-color: #283056 !important;
+  color: #a9b8ff !important;
+  --tw-ring-color: rgba(107, 120, 230, 0.35) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 [role="tablist"] [role="tab"][aria-selected="false"] {
+  color: #9aa6c4 !important;
+}
+
+/* Text colors */
+[data-theme="dark"] .fc-rem-v3 .text-\[\#172342\] {
+  color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .text-\[\#394464\] {
+  color: #d6ddf2 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .text-\[\#53617b\],
+[data-theme="dark"] .fc-rem-v3 .text-\[\#6b7a99\] {
+  color: #9aa6c4 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .text-\[\#2354c4\] {
+  color: #8ea5ff !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .text-\[\#0f8c66\],
+[data-theme="dark"] .fc-rem-v3 .text-\[\#0c7c59\] {
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .text-\[\#6d28d9\] {
+  color: #c4b5fd !important;
+}
+
+/* Badges & Total payable box */
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#e6f6ee\],
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#dff2ea\] {
+  background-color: #163329 !important;
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#ffebec\] {
+  background-color: #351b24 !important;
+  color: #f395a4 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#fff1cc\] {
+  background-color: #362814 !important;
+  color: #fbbf24 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#ede9fe\] {
+  background-color: #271d3d !important;
+  color: #c4b5fd !important;
+}
+
+/* Close button & Footer action buttons */
+[data-theme="dark"] .fc-rem-v3 button[aria-label="Close reminder dialog"] {
+  background: #232945 !important;
+  border-color: rgba(148, 163, 214, 0.28) !important;
+  color: #dce2f4 !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .fc-v3-soft-btn {
+  background: linear-gradient(180deg, #272e4f, #1f2542);
+  border-color: rgba(148, 163, 214, 0.28);
+  color: #edf0fa;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#e6f1ff\] {
+  background-color: #1c3158 !important;
+  border-color: rgba(96, 165, 250, 0.36) !important;
+  color: #93c5fd !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 .bg-\[\#e6f1ff\]:hover:not(:disabled) {
+  background-color: #233c6a !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 textarea {
+  background-color: #111526 !important;
+  color: #edf0fa !important;
+  border-color: rgba(148, 163, 214, 0.24) !important;
+}
+
+[data-theme="dark"] .fc-rem-v3 textarea:focus {
+  background-color: #14192e !important;
+  border-color: var(--accent-indigo) !important;
+}

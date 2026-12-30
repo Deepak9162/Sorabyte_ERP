@@ -8,50 +8,50 @@
 body.lfes-admin-active > .fixed,
 body.lfes-admin-active > [role="dialog"],
 body.lfes-admin-active > [role="listbox"] {
-  /* Palette */
-  --lfes-bg-canvas: #e9ecf5;
-  --lfes-bg-sidebar: #eef0f8;
-  --lfes-bg-header: rgba(238, 240, 248, 0.92);
-  --lfes-bg-card: #f5f7fc;
-  --lfes-bg-inset: #e4e8f2;
-  --lfes-bg-surface: #eef0f8;
+  /* Palette — bound directly to global Light/Dark tokens in lfes-themes.css */
+  --lfes-bg-canvas: var(--bg-canvas);
+  --lfes-bg-sidebar: var(--bg-sidebar);
+  --lfes-bg-header: var(--bg-header);
+  --lfes-bg-card: var(--bg-card);
+  --lfes-bg-inset: var(--bg-inset);
+  --lfes-bg-surface: var(--bg-surface);
 
   /* Primary Indigo Palette */
-  --lfes-indigo-deep: #22264d;
-  --lfes-indigo-deep-end: #1b1f40;
-  --lfes-accent-indigo: #4e5bc9;
-  --lfes-accent-indigo-hover: #424eb8;
-  --lfes-accent-indigo-soft: rgba(78, 91, 201, 0.11);
+  --lfes-indigo-deep: var(--indigo-deep);
+  --lfes-indigo-deep-end: var(--indigo-deep-end);
+  --lfes-accent-indigo: var(--accent-indigo);
+  --lfes-accent-indigo-hover: var(--accent-indigo-hover);
+  --lfes-accent-indigo-soft: var(--accent-indigo-soft);
 
   /* Semantic Status Colors */
-  --lfes-green-solid: #1f7a55;
-  --lfes-green-soft: rgba(31, 122, 85, 0.10);
-  --lfes-green-border: rgba(31, 122, 85, 0.28);
+  --lfes-green-solid: var(--green-solid);
+  --lfes-green-soft: var(--green-soft);
+  --lfes-green-border: var(--green-border);
 
-  --lfes-red-solid: #b63d4d;
-  --lfes-red-soft: rgba(182, 61, 77, 0.10);
-  --lfes-red-border: rgba(182, 61, 77, 0.24);
+  --lfes-red-solid: var(--red-solid);
+  --lfes-red-soft: var(--red-soft);
+  --lfes-red-border: var(--red-border);
 
-  --lfes-amber-solid: #9a6518;
-  --lfes-amber-soft: rgba(154, 101, 24, 0.11);
-  --lfes-amber-border: rgba(154, 101, 24, 0.28);
+  --lfes-amber-solid: var(--amber-solid);
+  --lfes-amber-soft: var(--amber-soft);
+  --lfes-amber-border: var(--amber-border);
 
   /* Text Colors */
-  --lfes-text-primary: #1f2440;
-  --lfes-text-secondary: #565f7d;
-  --lfes-text-muted: #7c85a3;
+  --lfes-text-primary: var(--text-primary);
+  --lfes-text-secondary: var(--text-secondary);
+  --lfes-text-muted: var(--text-muted);
 
   /* Borders & Dual-Direction Soft Shadows */
-  --lfes-border-light: rgba(255, 255, 255, 0.90);
-  --lfes-border-subtle: rgba(163, 173, 198, 0.28);
-  --lfes-border-hairline: rgba(163, 173, 198, 0.20);
+  --lfes-border-light: var(--border-light);
+  --lfes-border-subtle: var(--border-subtle);
+  --lfes-border-hairline: var(--border-hairline);
 
-  --lfes-shadow-raised: 8px 8px 18px rgba(174, 183, 207, 0.48), -7px -7px 16px rgba(255, 255, 255, 0.92);
-  --lfes-shadow-raised-sm: 4px 4px 10px rgba(174, 183, 207, 0.40), -4px -4px 10px rgba(255, 255, 255, 0.90);
-  --lfes-shadow-inset: inset 3px 3px 7px rgba(172, 181, 204, 0.40), inset -3px -3px 7px rgba(255, 255, 255, 0.88);
-  --lfes-shadow-inset-sm: inset 2px 2px 5px rgba(172, 181, 204, 0.34), inset -2px -2px 5px rgba(255, 255, 255, 0.84);
-  --lfes-shadow-indigo: 8px 10px 24px rgba(34, 38, 77, 0.26), -4px -4px 14px rgba(255, 255, 255, 0.72);
-  --lfes-shadow-pressed: inset 2px 2px 5px rgba(154, 165, 192, 0.48), inset -2px -2px 5px rgba(255, 255, 255, 0.82);
+  --lfes-shadow-raised: var(--shadow-raised);
+  --lfes-shadow-raised-sm: var(--shadow-raised-sm);
+  --lfes-shadow-inset: var(--shadow-inset);
+  --lfes-shadow-inset-sm: var(--shadow-inset-sm);
+  --lfes-shadow-indigo: var(--shadow-indigo);
+  --lfes-shadow-pressed: var(--shadow-pressed);
 
   /* Layout */
   --lfes-sidebar-w: 245px;
@@ -154,44 +154,44 @@ body.lfes-admin-active > [role="listbox"] {
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) {
     font-family: var(--lfes-font-sans);
     color: var(--lfes-text-primary);
-    background-color: rgba(245, 247, 252, 0.98) !important;
-    border-color: rgba(255, 255, 255, 0.92) !important;
-    box-shadow: 0 24px 60px rgba(27, 31, 64, 0.24), 0 0 0 1px rgba(163, 173, 198, 0.24) !important;
+    background-color: var(--lfes-bg-card) !important;
+    border-color: var(--lfes-border-light) !important;
+    box-shadow: 0 24px 60px rgba(12, 16, 36, 0.36), 0 0 0 1px var(--lfes-border-subtle) !important;
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) > .fixed.inset-0 {
-    background-color: rgba(27, 31, 64, 0.36) !important;
+    background-color: var(--bg-backdrop) !important;
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) > div:first-child {
-    background-color: #eef0f8 !important;
-    border-bottom-color: rgba(163, 173, 198, 0.24) !important;
+    background-color: var(--lfes-bg-surface) !important;
+    border-bottom-color: var(--lfes-border-subtle) !important;
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) > div:last-child:not(:nth-child(2)) {
-    background-color: #eef0f8 !important;
-    border-top-color: rgba(163, 173, 198, 0.24) !important;
+    background-color: var(--lfes-bg-surface) !important;
+    border-top-color: var(--lfes-border-subtle) !important;
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *),
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white\/60 {
-    background-color: #f5f7fc;
+    background-color: var(--lfes-bg-card);
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) thead tr {
-    background-color: #eef0f8 !important;
-    border-bottom-color: rgba(163, 173, 198, 0.28) !important;
+    background-color: var(--lfes-bg-surface) !important;
+    border-bottom-color: var(--lfes-border-subtle) !important;
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) input:not([type="checkbox"]):not([type="radio"]),
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) kbd {
-    background-color: #e4e8f2;
-    border-color: rgba(163, 173, 198, 0.32);
+    background-color: var(--lfes-bg-inset);
+    border-color: var(--lfes-border-subtle);
     color: var(--lfes-text-primary);
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) input:not([type="checkbox"]):not([type="radio"]):focus {
-    background-color: #ffffff;
+    background-color: var(--lfes-bg-card);
     border-color: var(--lfes-accent-indigo);
   }
 
@@ -200,8 +200,8 @@ body.lfes-admin-active > [role="listbox"] {
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .border-dashed {
-    background-color: #eef0f8 !important;
-    border-color: #cbd2f3 !important;
+    background-color: var(--lfes-bg-surface) !important;
+    border-color: var(--accent-indigo-border) !important;
   }
 }
 
@@ -376,7 +376,7 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-item:hover {
-  background: rgba(245, 247, 252, 0.72);
+  background: var(--bg-hover);
   color: var(--lfes-text-primary);
 }
 
@@ -437,7 +437,7 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-group-row:hover {
-  background: rgba(245, 247, 252, 0.72);
+  background: var(--bg-hover);
 }
 
 .lfes-nav-group-row.active,
@@ -702,7 +702,7 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-topbar.is-scrolled {
-  background: rgba(238, 240, 248, 0.98);
+  background: var(--lfes-bg-header);
   box-shadow: 0 6px 18px rgba(174, 183, 207, 0.34);
 }
 
@@ -1195,7 +1195,7 @@ body.lfes-admin-active > [role="listbox"] {
   width: 84px;
   margin-top: 5px;
   border-radius: 10px;
-  background: linear-gradient(90deg, #e4e8f2 25%, #f0f3fa 50%, #e4e8f2 75%);
+  background: linear-gradient(90deg, var(--lfes-bg-inset) 25%, var(--lfes-bg-card) 50%, var(--lfes-bg-inset) 75%);
   background-size: 200% 100%;
   animation: lfes-shimmer 1.25s ease-in-out infinite;
 }
@@ -1447,7 +1447,7 @@ body.lfes-admin-active > [role="listbox"] {
 .lfes-att-skeleton {
   height: 158px;
   border-radius: 20px;
-  background: linear-gradient(90deg, #e4e8f2 25%, #f5f7fc 50%, #e4e8f2 75%);
+  background: linear-gradient(90deg, var(--lfes-bg-inset) 25%, var(--lfes-bg-card) 50%, var(--lfes-bg-inset) 75%);
   background-size: 200% 100%;
   animation: lfes-shimmer 1.25s ease-in-out infinite;
   box-shadow: var(--lfes-shadow-raised-sm);
@@ -1743,7 +1743,7 @@ button.lfes-status-pill:hover {
   flex: 1;
   border-radius: 8px;
   background: var(--lfes-bg-inset);
-  box-shadow: inset 2px 2px 4px rgba(172, 181, 204, 0.35), inset -1px -1px 3px rgba(255, 255, 255, 0.8);
+  box-shadow: var(--lfes-shadow-inset-sm);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -2268,5 +2268,362 @@ button.lfes-status-pill:hover {
   .lfes-holiday-top-actions {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+/* ==========================================================================
+   LFES Admin Shell — Dark Theme Overrides ([data-theme="dark"])
+   Natural Midnight-Indigo surfaces matching LFES-THEME-SYSTEM/lfes-themes.css
+
+   IMPORTANT ROOT ARCHITECTURE:
+   - Light surface stops (50/100/200/300) map to deep slate/indigo surfaces
+     so cards, table headers, chips, and borders turn naturally dark.
+   - Dark solid stops (800/900/950) stay genuine DEEP MIDNIGHT INDIGO so
+     `bg-slate-900 text-white` buttons (Search, Create Exam), dark banners
+     (Marks Entry header), and `bg-slate-900/50` modal backdrops NEVER invert
+     to bright white!
+   - Text classes (`text-*-600/700/800/900`) are explicitly mapped to crisp
+     light ink on screen (excluding print documents).
+   ========================================================================== */
+[data-theme="dark"] .lfes-dash-shell,
+[data-theme="dark"] body.lfes-admin-active > .fixed,
+[data-theme="dark"] body.lfes-admin-active > [role="dialog"],
+[data-theme="dark"] body.lfes-admin-active > [role="listbox"] {
+  --color-indigo-50: #1b2140;
+  --color-indigo-100: #252c52;
+  --color-indigo-200: #333c6d;
+  --color-indigo-300: #4c5896;
+  --color-indigo-400: #7f8cf0;
+  --color-indigo-500: #6b78e6;
+  --color-indigo-600: #6b78e6;
+  --color-indigo-700: #7c88ef;
+  --color-indigo-800: #2c3368;
+  --color-indigo-900: #222854;
+  --color-indigo-950: #181c3a;
+
+  --color-brand-50: #1b2140;
+  --color-brand-100: #252c52;
+  --color-brand-200: #333c6d;
+  --color-brand-500: #6b78e6;
+  --color-brand-600: #6b78e6;
+  --color-brand-700: #7c88ef;
+  --color-brand-800: #2c3368;
+  --color-brand-900: #222854;
+
+  --color-orange-50: #1b2140;
+  --color-orange-100: #252c52;
+  --color-orange-200: #333c6d;
+  --color-orange-500: #6b78e6;
+  --color-orange-600: #6b78e6;
+  --color-orange-700: #7c88ef;
+  --color-orange-800: #2c3368;
+  --color-orange-900: #222854;
+
+  --color-gray-50: #161a2c;
+  --color-gray-100: #1b2036;
+  --color-gray-200: #28304d;
+  --color-gray-300: #364063;
+  --color-gray-400: #7c87a6;
+  --color-gray-500: #99a3c2;
+  --color-gray-600: #475275;
+  --color-gray-700: #323b59;
+  --color-gray-800: #252c4b;
+  --color-gray-900: #1e2442;
+  --color-gray-950: #13172a;
+
+  --color-slate-50: #161a2c;
+  --color-slate-100: #1b2036;
+  --color-slate-200: #28304d;
+  --color-slate-300: #364063;
+  --color-slate-400: #7c87a6;
+  --color-slate-500: #99a3c2;
+  --color-slate-600: #475275;
+  --color-slate-700: #323b59;
+  --color-slate-800: #252c4b;
+  --color-slate-900: #1e2442;
+  --color-slate-950: #13172a;
+
+  --color-zinc-50: #161a2c;
+  --color-zinc-100: #1b2036;
+  --color-zinc-200: #28304d;
+  --color-zinc-300: #364063;
+  --color-zinc-400: #7c87a6;
+  --color-zinc-500: #99a3c2;
+  --color-zinc-600: #475275;
+  --color-zinc-700: #323b59;
+  --color-zinc-800: #252c4b;
+  --color-zinc-900: #1e2442;
+  --color-zinc-950: #13172a;
+
+  --color-neutral-50: #161a2c;
+  --color-neutral-100: #1b2036;
+  --color-neutral-200: #28304d;
+  --color-neutral-300: #364063;
+  --color-neutral-400: #7c87a6;
+  --color-neutral-500: #99a3c2;
+  --color-neutral-800: #252c4b;
+  --color-neutral-900: #1e2442;
+
+  --color-emerald-50: #162f28;
+  --color-emerald-100: #1d3f35;
+  --color-emerald-500: #4fd19d;
+  --color-emerald-600: #4fd19d;
+  --color-emerald-700: #74dbb2;
+
+  --color-rose-50: #351b24;
+  --color-rose-100: #482431;
+  --color-rose-500: #f07b8c;
+  --color-rose-600: #f07b8c;
+  --color-rose-700: #f5a0ac;
+
+  --color-amber-50: #312515;
+  --color-amber-100: #46341d;
+  --color-amber-500: #f2bb5a;
+  --color-amber-600: #f2bb5a;
+  --color-amber-700: #f6ce83;
+}
+
+@media screen {
+  /* Crisp readable dark-mode text ink (never affects printed documents) */
+  [data-theme="dark"] .lfes-dash-shell :is(.text-gray-900, .text-slate-900, .text-zinc-900, .text-neutral-900, .text-gray-950, .text-slate-950, .text-zinc-950):not(#receipt-content *):not(.printable-receipt *):not(.marksheet-page *):not(.id-card-print-area *),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(.text-gray-900, .text-slate-900, .text-zinc-900, .text-neutral-900):not(#receipt-content *):not(.printable-receipt *) {
+    color: #edf0fa;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell :is(.text-gray-800, .text-slate-800, .text-zinc-800, .text-neutral-800):not(#receipt-content *):not(.printable-receipt *):not(.marksheet-page *):not(.id-card-print-area *),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(.text-gray-800, .text-slate-800, .text-zinc-800):not(#receipt-content *):not(.printable-receipt *) {
+    color: #e2e7f5;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell :is(.text-gray-700, .text-slate-700, .text-zinc-700, .text-neutral-700):not(#receipt-content *):not(.printable-receipt *):not(.marksheet-page *):not(.id-card-print-area *),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(.text-gray-700, .text-slate-700, .text-zinc-700):not(#receipt-content *):not(.printable-receipt *) {
+    color: #cbd5ee;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell :is(.text-gray-600, .text-slate-600, .text-zinc-600, .text-neutral-600):not(#receipt-content *):not(.printable-receipt *):not(.marksheet-page *):not(.id-card-print-area *),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(.text-gray-600, .text-slate-600, .text-zinc-600):not(#receipt-content *):not(.printable-receipt *) {
+    color: #aab5d4;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell :is(.text-indigo-900, .text-indigo-800, .text-indigo-700):not(#receipt-content *):not(.printable-receipt *):not(.marksheet-page *):not(.id-card-print-area *),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(.text-indigo-900, .text-indigo-800, .text-indigo-700):not(#receipt-content *):not(.printable-receipt *) {
+    color: #b4beff;
+  }
+
+  /* Subtle dark border on dark solid action buttons so they pop against midnight canvas */
+  [data-theme="dark"] .lfes-dash-shell :is(button.bg-slate-900, button.bg-gray-900, button.bg-zinc-900, button.bg-indigo-900),
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] :is(button.bg-slate-900, button.bg-gray-900, button.bg-indigo-900) {
+    border: 1px solid rgba(148, 163, 214, 0.28);
+  }
+
+  [data-theme="dark"] .lfes-dash-shell .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *),
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/40,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/50,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/60,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/70,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/75,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/80,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/85,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/90,
+  [data-theme="dark"] .lfes-dash-shell .bg-white\/95 {
+    background-color: var(--bg-card);
+  }
+
+  /* ── Global AppSelect / AppCombobox Portal Dropdowns (Staff Attendance, etc.) ── */
+  [data-theme="dark"] .app-select-portal {
+    background-color: #1c2138 !important;
+    border-color: var(--border-subtle) !important;
+    box-shadow: 0 18px 44px rgba(5, 7, 15, 0.65) !important;
+    color: var(--text-primary);
+  }
+
+  [data-theme="dark"] .app-select-portal > div:first-child {
+    background-color: #161b2f !important;
+    border-bottom-color: var(--border-hairline) !important;
+  }
+
+  [data-theme="dark"] .app-select-portal input {
+    background-color: #111525 !important;
+    border-color: var(--border-subtle) !important;
+    color: #edf0fa !important;
+  }
+
+  [data-theme="dark"] .app-select-portal input::placeholder {
+    color: #7c87a6 !important;
+  }
+
+  [data-theme="dark"] .app-select-portal [role="option"]:not([aria-selected="true"]) {
+    color: #dce2f4 !important;
+  }
+
+  [data-theme="dark"] .app-select-portal [role="option"]:not([aria-selected="true"]):hover,
+  [data-theme="dark"] .app-select-portal [role="option"]:not([aria-selected="true"]).bg-indigo-50\/80 {
+    background-color: rgba(107, 120, 230, 0.18) !important;
+    color: #ffffff !important;
+  }
+
+  [data-theme="dark"] .app-select-portal [role="option"][aria-selected="true"] {
+    background-color: var(--accent-indigo) !important;
+    color: #ffffff !important;
+  }
+
+  /* Fix translucent light-tinted badges/empty-box borders in Dark Mode */
+  [data-theme="dark"] .lfes-dash-shell .bg-slate-200\/70,
+  [data-theme="dark"] .lfes-dash-shell .bg-gray-50\/60,
+  [data-theme="dark"] .lfes-dash-shell .bg-gray-100\/80 {
+    background-color: #181c30;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell .border-dashed.border-gray-200,
+  [data-theme="dark"] .lfes-dash-shell .border-dashed.border-slate-200 {
+    border-color: var(--border-subtle);
+  }
+
+  [data-theme="dark"] .lfes-dash-shell .border-gray-100,
+  [data-theme="dark"] .lfes-dash-shell .border-gray-200,
+  [data-theme="dark"] .lfes-dash-shell .border-slate-100,
+  [data-theme="dark"] .lfes-dash-shell .border-slate-200,
+  [data-theme="dark"] .lfes-dash-shell .border-zinc-100,
+  [data-theme="dark"] .lfes-dash-shell .border-zinc-200,
+  [data-theme="dark"] .lfes-dash-shell .border-zinc-200\/80 {
+    border-color: var(--border-subtle);
+  }
+
+  /* Fix Attendance Analytics search focus & table row borders */
+  [data-theme="dark"] .lfes-dash-shell input.focus\:bg-white:focus {
+    background-color: #202642;
+  }
+
+  [data-theme="dark"] .lfes-dash-shell .divide-zinc-100 > :not([hidden]) ~ :not([hidden]),
+  [data-theme="dark"] .lfes-dash-shell .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+  [data-theme="dark"] .lfes-dash-shell .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--border-hairline);
+  }
+
+  [data-theme="dark"] .lfes-sidebar {
+    box-shadow: 4px 0 22px rgba(5, 7, 15, 0.45);
+  }
+
+  [data-theme="dark"] .lfes-topbar {
+    border-bottom-color: var(--border-hairline);
+  }
+
+  [data-theme="dark"] .lfes-topbar.is-scrolled {
+    background: rgba(25, 29, 48, 0.96);
+    box-shadow: 0 8px 24px rgba(5, 7, 15, 0.56);
+    border-bottom-color: var(--border-subtle);
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-banner {
+    background: linear-gradient(90deg, #162f28 0%, #19352c 60%, #152b25 100%);
+    border-color: #255846;
+    box-shadow: 0 6px 18px rgba(5, 7, 15, 0.34);
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-icon {
+    background: rgba(79, 209, 157, 0.16);
+    color: #4fd19d;
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-title {
+    color: #74dbb2;
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-sep {
+    background: rgba(116, 219, 178, 0.28);
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-msg {
+    color: #d6e9e1;
+  }
+
+  [data-theme="dark"] .lfes-holiday-top-close {
+    color: #74dbb2;
+  }
+
+  [data-theme="dark"] .lfes-nav-subitem.active {
+    background: rgba(107, 120, 230, 0.20) !important;
+    color: #b4beff !important;
+  }
+
+  [data-theme="dark"] .lfes-btn-white {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+  }
+
+  [data-theme="dark"] .lfes-btn-white:hover {
+    background: #28304f;
+  }
+
+  [data-theme="dark"] body.lfes-admin-active > .fixed [role="dialog"] .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *) {
+    background-color: var(--bg-card);
+  }
+
+  /* Always keep printable receipt preview crisp white with dark ink even in Dark Mode */
+  [data-theme="dark"] #receipt-content {
+    color-scheme: light;
+    background-color: #ffffff !important;
+    color: #1f2440 !important;
+    border-color: #e2e8f0 !important;
+    --color-indigo-50: #f2f4fd;
+    --color-indigo-100: #e4e8fa;
+    --color-indigo-900: #22264d;
+    --color-orange-50: #fff7ed;
+    --color-orange-100: #ffedd5;
+    --color-orange-500: #ea580c;
+    --color-orange-600: #c2410c;
+    --color-gray-50: #f8fafc;
+    --color-gray-100: #f1f5f9;
+    --color-gray-200: #e2e8f0;
+    --color-gray-400: #94a3b8;
+    --color-gray-500: #64748b;
+    --color-gray-700: #334155;
+    --color-gray-800: #1e293b;
+    --color-gray-900: #0f172a;
+    --color-emerald-50: #ecfdf5;
+    --color-emerald-100: #d1fae5;
+    --color-emerald-500: #10b981;
+    --color-emerald-600: #059669;
+    --color-emerald-700: #047857;
+    --color-rose-50: #fff1f2;
+    --color-rose-100: #ffe4e6;
+    --color-rose-600: #e11d48;
+    --color-amber-50: #fffbeb;
+    --color-amber-100: #fef3c7;
+    --color-amber-600: #d97706;
+  }
+
+  [data-theme="dark"] #receipt-content :is(.text-gray-900, .text-slate-900, .text-zinc-900) {
+    color: #0f172a !important;
+  }
+
+  [data-theme="dark"] #receipt-content :is(.text-gray-800, .text-slate-800, .text-zinc-800) {
+    color: #1e293b !important;
+  }
+
+  [data-theme="dark"] #receipt-content :is(.text-gray-700, .text-slate-700, .text-zinc-700) {
+    color: #334155 !important;
+  }
+
+  [data-theme="dark"] #receipt-content :is(.text-gray-600, .text-slate-600, .text-zinc-600, .text-gray-500) {
+    color: #475569 !important;
+  }
+
+  [data-theme="dark"] #receipt-content .text-indigo-900 {
+    color: #22264d !important;
+  }
+
+  [data-theme="dark"] .lfes-dl-backdrop .lfes-dl-modal,
+  [data-theme="dark"] .lfes-ea-modal {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
+  }
+
+  [data-theme="dark"] .lfes-dash-shell input:not([type="checkbox"]):not([type="radio"]),
+  [data-theme="dark"] .lfes-dash-shell select,
+  [data-theme="dark"] .lfes-dash-shell textarea {
+    color: var(--text-primary);
   }
 }

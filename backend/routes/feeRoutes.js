@@ -11,6 +11,8 @@ const {
   recordPayment,
   getWhatsAppNotificationStatus,
   downloadReceipt,
+  getReceiptShareLink,
+  downloadSharedReceipt,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
@@ -25,6 +27,9 @@ const {
 } = require('../controllers/feeController');
 const { protect, isAdmin } = require('../middleware/auth');
 
+// Public signed receipt PDF link (HMAC-SHA256 + expiry — used for direct WhatsApp sharing)
+router.get('/receipt/:transactionId/share', downloadSharedReceipt);
+
 // Protect all routes
 router.use(protect);
 
@@ -34,6 +39,7 @@ router.get('/reports', getFeeReport);
 // GET /api/fees/student/:studentId → Month-wise fee status
 router.get('/student/:studentId', getStudentFeesByMonth);
 
+router.get('/receipt/:transactionId/share-link', getReceiptShareLink);
 router.get('/receipt/:transactionId', downloadReceipt);
 router.get('/whatsapp-status/:transactionId', getWhatsAppNotificationStatus);
 

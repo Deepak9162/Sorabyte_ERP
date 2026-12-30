@@ -254,7 +254,7 @@ export default function FeeReminderModalV3({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#172342]/50 backdrop-blur-[3px] p-3 sm:p-5 overflow-y-auto"
+      className="fc-rem-v3 fixed inset-0 z-[9999] flex items-center justify-center bg-[#172342]/50 backdrop-blur-[3px] p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="fc-reminder-title"

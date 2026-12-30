@@ -1,0 +1,258 @@
+/* =====================================================================
+   LFES ERP — FINALIZED LIGHT THEME (Approved Reference — Unchanged)
+   Source: d:\Download\LFES-THEME-SYSTEM\lfes-themes.css
+   ===================================================================== */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #e9ecf5;
+  --bg-sidebar: #eef0f8;
+  --bg-surface: #eef0f8;
+  --bg-card: #f5f7fc;
+  --bg-inset: #e4e8f2;
+  --bg-header: rgba(238, 240, 248, 0.92);
+  --bg-hover: rgba(255, 255, 255, 0.72);
+  --bg-backdrop: rgba(27, 31, 64, 0.45);
+
+  /* Brand & Accent */
+  --indigo-deep: #22264d;
+  --indigo-deep-end: #1b1f40;
+  --hero-border: rgba(255, 255, 255, 0.12);
+  --hero-text: #ffffff;
+  --hero-muted: rgba(233, 236, 245, 0.84);
+  --accent-indigo: #4e5bc9;
+  --accent-indigo-hover: #424eb8;
+  --accent-indigo-soft: rgba(78, 91, 201, 0.11);
+  --accent-indigo-border: rgba(78, 91, 201, 0.24);
+
+  /* Text */
+  --text-primary: #1f2440;
+  --text-secondary: #565f7d;
+  --text-muted: #7c85a3;
+
+  /* Borders */
+  --border-light: rgba(255, 255, 255, 0.90);
+  --border-subtle: rgba(163, 173, 198, 0.28);
+  --border-hairline: rgba(163, 173, 198, 0.20);
+
+  /* Neumorphic Shadows */
+  --shadow-raised: 8px 8px 18px rgba(174, 183, 207, 0.48), -7px -7px 16px rgba(255, 255, 255, 0.92);
+  --shadow-raised-sm: 4px 4px 10px rgba(174, 183, 207, 0.40), -4px -4px 10px rgba(255, 255, 255, 0.90);
+  --shadow-inset: inset 3px 3px 7px rgba(172, 181, 204, 0.40), inset -3px -3px 7px rgba(255, 255, 255, 0.88);
+  --shadow-inset-sm: inset 2px 2px 5px rgba(172, 181, 204, 0.34), inset -2px -2px 5px rgba(255, 255, 255, 0.84);
+  --shadow-indigo: 8px 10px 24px rgba(34, 38, 77, 0.26), -4px -4px 14px rgba(255, 255, 255, 0.72);
+  --shadow-pressed: inset 2px 2px 5px rgba(154, 165, 192, 0.48), inset -2px -2px 5px rgba(255, 255, 255, 0.82);
+  --shadow-btn-primary: 0 6px 16px rgba(78, 91, 201, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+
+  /* Semantic Status Colors */
+  --green-solid: #1f7a55;
+  --green-soft: #e3f4ec;
+  --green-border: #b6dec9;
+  --amber-solid: #9a6518;
+  --amber-soft: #f9efd6;
+  --amber-border: #e4ce99;
+  --red-solid: #b63d4d;
+  --red-soft: #fae5e9;
+  --red-border: #edc1ca;
+
+  /* Holiday Calendar 6 Soft Categories */
+  --cat-casual-bg: #e7f1fd;
+  --cat-casual-border: #bdd5f5;
+  --cat-casual-text: #275896;
+  --cat-casual-dot: #4b84d4;
+
+  --cat-national-bg: #fce8ec;
+  --cat-national-border: #f1c0cb;
+  --cat-national-text: #a63247;
+  --cat-national-dot: #d64f67;
+
+  --cat-emergency-bg: #fdf0e2;
+  --cat-emergency-border: #f1cfa8;
+  --cat-emergency-text: #a35912;
+  --cat-emergency-dot: #e0822d;
+
+  --cat-festival-bg: #f1ebfc;
+  --cat-festival-border: #d5c4f5;
+  --cat-festival-text: #623ca6;
+  --cat-festival-dot: #865cd6;
+
+  --cat-vacation-bg: #e4f4ec;
+  --cat-vacation-border: #b5dec9;
+  --cat-vacation-text: #1f7a55;
+  --cat-vacation-dot: #2ea072;
+
+  --cat-sunday-bg: #eceff5;
+  --cat-sunday-border: #d4dbe8;
+  --cat-sunday-text: #646e86;
+  --cat-sunday-dot: #94a0b8;
+
+  /* Shared Geometry & Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --radius-card: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  --radius-pill: 999px;
+}
+
+/* =====================================================================
+   LFES ERP — NATURAL DARK THEME (Midnight-Indigo Companion)
+   ===================================================================== */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces — Soft Midnight Slate (No Pure Black) */
+  --bg-canvas: #141726;
+  --bg-sidebar: #191d30;
+  --bg-surface: #191d30;
+  --bg-card: #1e233a;
+  --bg-inset: #111422;
+  --bg-header: rgba(25, 29, 48, 0.92);
+  --bg-hover: rgba(45, 53, 84, 0.55);
+  --bg-backdrop: rgba(6, 8, 16, 0.68);
+
+  /* Brand & Accent */
+  --indigo-deep: #252b52;
+  --indigo-deep-end: #1c2142;
+  --hero-border: rgba(148, 163, 214, 0.20);
+  --hero-text: #f3f5fc;
+  --hero-muted: rgba(208, 215, 238, 0.84);
+  --accent-indigo: #6b78e6;
+  --accent-indigo-hover: #7c88ef;
+  --accent-indigo-soft: rgba(107, 120, 230, 0.16);
+  --accent-indigo-border: rgba(107, 120, 230, 0.34);
+
+  /* Text */
+  --text-primary: #edf0fa;
+  --text-secondary: #b4bdd6;
+  --text-muted: #828dab;
+
+  /* Borders */
+  --border-light: rgba(148, 163, 214, 0.12);
+  --border-subtle: rgba(148, 163, 214, 0.18);
+  --border-hairline: rgba(148, 163, 214, 0.11);
+
+  /* Soft Dark Neumorphic Shadows */
+  --shadow-raised: 8px 8px 20px rgba(7, 9, 18, 0.56), -5px -5px 14px rgba(42, 49, 78, 0.26);
+  --shadow-raised-sm: 4px 4px 12px rgba(7, 9, 18, 0.48), -3px -3px 10px rgba(42, 49, 78, 0.24);
+  --shadow-inset: inset 3px 3px 7px rgba(6, 8, 16, 0.62), inset -2px -2px 6px rgba(42, 49, 78, 0.24);
+  --shadow-inset-sm: inset 2px 2px 5px rgba(6, 8, 16, 0.54), inset -2px -2px 5px rgba(42, 49, 78, 0.20);
+  --shadow-indigo: 10px 12px 28px rgba(5, 7, 15, 0.62), -4px -4px 16px rgba(48, 56, 94, 0.22);
+  --shadow-pressed: inset 2px 2px 6px rgba(5, 7, 15, 0.68), inset -2px -2px 5px rgba(45, 52, 82, 0.26);
+  --shadow-btn-primary: 0 6px 18px rgba(107, 120, 230, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  /* Semantic Status Colors (Soft, Accessible on Dark) */
+  --green-solid: #4fd19d;
+  --green-soft: #162f28;
+  --green-border: #255846;
+  --amber-solid: #f2bb5a;
+  --amber-soft: #312515;
+  --amber-border: #5c4520;
+  --red-solid: #f07b8c;
+  --red-soft: #351b24;
+  --red-border: #612e3d;
+
+  /* Holiday Calendar 6 Soft Dark Categories */
+  --cat-casual-bg: #18273e;
+  --cat-casual-border: #2a466e;
+  --cat-casual-text: #8ab8f5;
+  --cat-casual-dot: #5c98e8;
+
+  --cat-national-bg: #351b24;
+  --cat-national-border: #612e3d;
+  --cat-national-text: #f395a4;
+  --cat-national-dot: #e26479;
+
+  --cat-emergency-bg: #342316;
+  --cat-emergency-border: #633f22;
+  --cat-emergency-text: #f2b073;
+  --cat-emergency-dot: #e89143;
+
+  --cat-festival-bg: #271d3d;
+  --cat-festival-border: #483570;
+  --cat-festival-text: #c3a6f7;
+  --cat-festival-dot: #9b74e8;
+
+  --cat-vacation-bg: #162f28;
+  --cat-vacation-border: #255846;
+  --cat-vacation-text: #74dbb2;
+  --cat-vacation-dot: #3cb886;
+
+  --cat-sunday-bg: #20253a;
+  --cat-sunday-border: #333a57;
+  --cat-sunday-text: #9aa4be;
+  --cat-sunday-dot: #737e9c;
+}
+
+/* =====================================================================
+   Segmented 3-Mode Theme Switcher (Light / Dark / System)
+   ===================================================================== */
+.lfes-theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-inset-sm);
+  flex-shrink: 0;
+}
+
+.lfes-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  white-space: nowrap;
+}
+
+.lfes-theme-btn:hover:not([aria-pressed="true"]) {
+  color: var(--text-primary);
+}
+
+.lfes-theme-btn[aria-pressed="true"] {
+  background: var(--bg-card);
+  color: var(--accent-indigo);
+  box-shadow: var(--shadow-raised-sm);
+}
+
+@media (max-width: 900px) {
+  .lfes-theme-label {
+    display: none;
+  }
+
+  .lfes-theme-btn {
+    width: 30px;
+    padding: 0;
+  }
+}
+
+/* Smooth dark-canvas sync for root document body */
+@media screen {
+  [data-theme="dark"] body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+}
+
+/* Always print crisp light documents (receipts, marksheets, ID cards) */
+@media print {
+  [data-theme="dark"] {
+    color-scheme: light !important;
+    --bg-canvas: #ffffff !important;
+    --bg-card: #ffffff !important;
+    --text-primary: #1f2440 !important;
+  }
+}

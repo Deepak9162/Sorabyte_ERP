@@ -197,6 +197,93 @@ const recordPayment = async (req, res, next) => {
  * @access  Public (Protected by middleware)
  */
 /**
+ * Sign and verify time-limited public receipt share links using HMAC-SHA256.
+ * Fails closed if JWT_SECRET is not configured.
+ */
+const crypto = require('crypto');
+
+const buildReceiptSignature = (transactionId, exp) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET is not configured');
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`receipt:${transactionId}:${exp}`)
+    .digest('hex');
+};
+
+const verifyReceiptSignature = (transactionId, exp, sig) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || !exp || !sig) return false;
+  const expNum = Number(exp);
+  if (!Number.isFinite(expNum) || Date.now() > expNum) return false;
+  const expected = buildReceiptSignature(String(transactionId), String(exp));
+  const sigStr = String(sig);
+  if (expected.length !== sigStr.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(sigStr, 'utf8'));
+};
+
+/**
+ * @desc    Generate signed shareable PDF download URL for a fee receipt
+ * @route   GET /api/fees/receipt/:transactionId/share-link
+ */
+const getReceiptShareLink = async (req, res, next) => {
+  try {
+    const { transactionId } = req.params;
+    if (!/^[0-9a-fA-F]{24}$/.test(String(transactionId || ''))) {
+      return errorResponse(res, 'Invalid receipt transaction ID', 400);
+    }
+
+    const exists = await FeeTransaction.findById(transactionId).select('_id receiptNumber').lean();
+    if (!exists) {
+      return errorResponse(res, 'Receipt not found', 404);
+    }
+
+    const expiresInDays = 30;
+    const exp = Date.now() + expiresInDays * 24 * 60 * 60 * 1000;
+    const sig = buildReceiptSignature(String(transactionId), String(exp));
+
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const proto = forwardedProto || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const url = `${proto}://${host}/api/fees/receipt/${transactionId}/share?exp=${exp}&sig=${sig}`;
+
+    return successResponse(res, {
+      url,
+      receiptNumber: exists.receiptNumber || String(transactionId),
+      expiresAt: new Date(exp).toISOString(),
+      expiresInDays,
+    }, 'Receipt share link generated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Stream official fee receipt PDF via signed expiring public link (for WhatsApp sharing)
+ * @route   GET /api/fees/receipt/:transactionId/share
+ * @access  Public (HMAC-SHA256 signed & expiring)
+ */
+const downloadSharedReceipt = async (req, res, next) => {
+  try {
+    const { transactionId } = req.params;
+    const { exp, sig } = req.query;
+
+    if (!/^[0-9a-fA-F]{24}$/.test(String(transactionId || ''))) {
+      return errorResponse(res, 'Invalid receipt link', 400);
+    }
+    if (!verifyReceiptSignature(transactionId, exp, sig)) {
+      return errorResponse(res, 'This receipt link is invalid or has expired.', 403);
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename=receipt_${transactionId}.pdf`);
+    await feeService.generateFeeReceiptPDF(transactionId, res);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * @desc    Download fee receipt PDF
  * @route   GET /api/fees/receipt/:transactionId
  */
@@ -647,6 +734,8 @@ module.exports = {
   getFeeDetails,
   recordPayment,
   downloadReceipt,
+  getReceiptShareLink,
+  downloadSharedReceipt,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
