@@ -848,6 +848,9 @@ const Layout = ({ children }) => {
         </nav>
 
         <div className="lfes-sidebar-footer">
+          <div className="lfes-sidebar-theme-slot">
+            <ThemeSwitcher />
+          </div>
           <button
             type="button"
             onClick={toggleSidebar}
@@ -907,8 +910,6 @@ const Layout = ({ children }) => {
           </div>
 
           <div className="lfes-topbar-right">
-            <ThemeSwitcher />
-
             <div className="lfes-notif-slot relative flex items-center">
               <NotificationDropdown />
             </div>

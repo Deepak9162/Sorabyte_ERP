@@ -635,13 +635,62 @@ body.lfes-admin-active > [role="listbox"] {
   padding: 10px 12px;
   border-top: 1px solid var(--lfes-border-hairline);
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex-shrink: 0;
   background: transparent;
 }
 
+.lfes-sidebar-theme-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.lfes-sidebar-footer .lfes-theme-switcher {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.lfes-sidebar-footer .lfes-theme-label {
+  display: none;
+}
+
+.lfes-sidebar-footer .lfes-theme-btn {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+}
+
 .lfes-sidebar.collapsed .lfes-sidebar-footer {
+  flex-direction: column;
   justify-content: center;
+  gap: 8px;
+  padding: 10px 8px;
+}
+
+.lfes-sidebar.collapsed .lfes-sidebar-theme-slot {
+  width: auto;
+  flex: none;
+}
+
+.lfes-sidebar.collapsed .lfes-theme-switcher {
+  flex-direction: column;
+  border-radius: 14px;
+  width: auto;
+}
+
+.lfes-sidebar.collapsed .lfes-theme-label {
+  display: none;
+}
+
+.lfes-sidebar.collapsed .lfes-theme-btn {
+  width: 30px;
+  height: 28px;
+  padding: 0;
 }
 
 .lfes-collapse-btn {
@@ -2050,7 +2099,22 @@ button.lfes-status-pill:hover {
     display: flex;
   }
   .lfes-sidebar-footer {
+    display: flex;
+    padding: 12px 14px;
+    justify-content: center;
+  }
+  .lfes-collapse-btn {
     display: none;
+  }
+  .lfes-sidebar-footer .lfes-theme-label {
+    display: inline;
+  }
+  .lfes-sidebar-footer .lfes-theme-btn {
+    width: auto;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    gap: 5px;
   }
   .lfes-mobile-menu-btn {
     display: flex;

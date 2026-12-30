@@ -230,12 +230,12 @@
 
 @media (max-width: 900px) {
   .lfes-theme-label {
-    display: none;
+    display: inline;
   }
 
   .lfes-theme-btn {
-    width: 30px;
-    padding: 0;
+    width: auto;
+    padding: 0 8px;
   }
 }
 
