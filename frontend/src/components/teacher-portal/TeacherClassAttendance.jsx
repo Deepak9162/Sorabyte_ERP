@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  CalendarOff,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -15,6 +16,7 @@ import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import api from "../../services/api";
 import { getHolidays } from "../../services/holidayApi";
+import { isDayHoliday as checkIsDayHoliday, isSunday as checkIsSunday } from "../../utils/holidayUtils";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "./TeacherShell";
@@ -177,6 +179,11 @@ const TeacherClassAttendance = () => {
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [selectedDateHoliday, setSelectedDateHoliday] = useState(() => {
+    const [y, m, d] = todayKey.split("-").map(Number);
+    const isSun = checkIsSunday(d, m, y);
+    return { isHoliday: isSun, name: isSun ? "Sunday" : "" };
+  });
 
   // History tab state
   const [historyMonth, setHistoryMonth] = useState(() => now.getMonth() + 1);
@@ -294,6 +301,42 @@ const TeacherClassAttendance = () => {
     }
   }, [addToast, userId]);
 
+  // Check if the selected date is a Sunday or active holiday for Students
+  useEffect(() => {
+    let active = true;
+    const checkHoliday = async () => {
+      const parts = String(selectedDate || "").split("-").map(Number);
+      const isSun = parts.length === 3 && checkIsSunday(parts[2], parts[1], parts[0]);
+      try {
+        const res = await api.get("/holidays/status", {
+          params: { date: selectedDate, applicableTo: "Students" },
+        });
+        if (!active) return;
+        const h = res.data?.data || {};
+        const isHol = Boolean(h.isHoliday || h.isWorkingDay === false || isSun);
+        const name = h.name || h.reason || (isSun ? "Sunday" : "Holiday");
+        setSelectedDateHoliday({ isHoliday: isHol, name: isHol ? name : "" });
+        if (isHol) {
+          setIsEditing(false);
+          setConfirmOpen(false);
+        }
+      } catch {
+        if (!active) return;
+        setSelectedDateHoliday({ isHoliday: isSun, name: isSun ? "Sunday" : "" });
+        if (isSun) {
+          setIsEditing(false);
+          setConfirmOpen(false);
+        }
+      }
+    };
+    if (selectedDate) {
+      checkHoliday();
+    }
+    return () => {
+      active = false;
+    };
+  }, [selectedDate]);
+
   useEffect(() => {
     if (selectedClass && activeTab === "daily") {
       loadRoster(selectedClass, selectedDate);
@@ -394,7 +437,14 @@ const TeacherClassAttendance = () => {
     );
   }, [isMarked, activeStudents, attendanceMap, savedSnapshot]);
 
+  const isHolidayLocked = Boolean(selectedDateHoliday?.isHoliday);
+  const holidayReasonLabel = selectedDateHoliday?.name || "Holiday";
+
   const setStudentStatus = (studentId, statusKey) => {
+    if (isHolidayLocked) {
+      addToast(`Attendance marking is disabled (${holidayReasonLabel}).`, "info");
+      return;
+    }
     if (isMarked && !isEditing) return;
     setAttendanceMap((prev) => {
       const next = { ...prev, [String(studentId)]: statusKey };
@@ -406,6 +456,10 @@ const TeacherClassAttendance = () => {
   };
 
   const handleMarkAllPresent = () => {
+    if (isHolidayLocked) {
+      addToast(`Attendance marking is disabled (${holidayReasonLabel}).`, "info");
+      return;
+    }
     if (isMarked && !isEditing) return;
     const next = { ...attendanceMap };
     activeStudents.forEach((s) => {
@@ -418,6 +472,11 @@ const TeacherClassAttendance = () => {
   };
 
   const handleSave = async () => {
+    if (isHolidayLocked) {
+      setConfirmOpen(false);
+      addToast(`Cannot mark attendance on ${holidayReasonLabel}. School is closed.`, "error");
+      return;
+    }
     if (!selectedClass || saving) return;
     setSaving(true);
     try {
@@ -467,20 +526,13 @@ const TeacherClassAttendance = () => {
     for (let day = 1; day <= daysInMonth; day += 1) {
       const dateObj = new Date(historyYear, historyMonth - 1, day);
       const dateKey = `${historyYear}-${String(historyMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const isSunday = dateObj.getDay() === 0;
-      const isHoliday = historyHolidays.some((h) => {
-        const start = new Date(h.startDate);
-        const end = new Date(h.endDate);
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        return dateObj >= start && dateObj <= end;
-      });
+      const isHoliday = checkIsDayHoliday(day, historyMonth, historyYear, "Students", historyHolidays);
       list.push({
         day,
         weekday: WEEKDAY_SHORT[dateObj.getDay()],
         dateKey,
         isToday: dateKey === todayKey,
-        isHoliday: isSunday || isHoliday,
+        isHoliday,
       });
     }
     return list;
@@ -630,8 +682,14 @@ const TeacherClassAttendance = () => {
             <span>Class Teacher</span>
           </p>
         </div>
-        <span className={`tp-sa-status-badge ${isMarked && !isEditing ? "is-saved" : ""}`}>
-          {isMarked && !isEditing ? "Submitted" : isEditing ? "Editing" : "Not submitted"}
+        <span className={`tp-sa-status-badge ${isHolidayLocked ? "is-saved" : isMarked && !isEditing ? "is-saved" : ""}`}>
+          {isHolidayLocked
+            ? `Holiday · ${holidayReasonLabel}`
+            : isMarked && !isEditing
+              ? "Submitted"
+              : isEditing
+                ? "Editing"
+                : "Not submitted"}
         </span>
       </div>
     </>
@@ -715,10 +773,52 @@ const TeacherClassAttendance = () => {
                 </span>
               </div>
 
+              {isHolidayLocked && (
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: "13px 16px",
+                    marginBottom: 14,
+                    borderRadius: 14,
+                    background: "linear-gradient(90deg, #e7f8ed 0%, #f2fbf5 100%)",
+                    border: "1px solid rgba(22, 163, 74, 0.34)",
+                    color: "#14532d",
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      background: "rgba(22, 163, 74, 0.14)",
+                      color: "#15803d",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <CalendarOff size={18} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ display: "block", fontSize: 14, fontWeight: 800 }}>
+                      Holiday Mode Active · {holidayReasonLabel}
+                    </strong>
+                    <span style={{ fontSize: 12.5, color: "#1f2937" }}>
+                      Student attendance marking is disabled on holidays and Sundays. You can still view Student History.
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <section className="tp-sa-roster-card">
                 <div className="tp-sa-roster-head">
                   <h2>Class Roster</h2>
-                  {(!isMarked || isEditing) && (
+                  {!isHolidayLocked && (!isMarked || isEditing) && (
                     <button
                       type="button"
                       className="tp-btn-soft tp-sa-mark-all"
@@ -828,7 +928,7 @@ const TeacherClassAttendance = () => {
                                       key={opt.key}
                                       type="button"
                                       aria-label={`${student.fullName} ${opt.label}`}
-                                      disabled={isInactive || (isMarked && !isEditing)}
+                                      disabled={isHolidayLocked || isInactive || (isMarked && !isEditing)}
                                       className={`tp-sa-btn ${
                                         currentStatus === opt.key
                                           ? `is-active is-${opt.key}`
@@ -853,10 +953,15 @@ const TeacherClassAttendance = () => {
               </section>
 
               {/* Floating Bottom Action Dock */}
-              <div className={`tp-sa-dock ${isEditing || !isMarked ? "is-dirty" : ""}`}>
+              <div className={`tp-sa-dock ${!isHolidayLocked && (isEditing || !isMarked) ? "is-dirty" : ""}`}>
                 <div className="tp-sa-dock-info">
                   <strong>
-                    {isMarked && !isEditing ? (
+                    {isHolidayLocked ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#15803d" }}>
+                        <CalendarOff size={17} color="#15803d" />
+                        Holiday Mode ({holidayReasonLabel})
+                      </span>
+                    ) : isMarked && !isEditing ? (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                         <CheckCircle2 size={17} color="#0c6c4d" />
                         Submitted
@@ -872,7 +977,16 @@ const TeacherClassAttendance = () => {
                     {selectedDate}
                   </span>
                 </div>
-                {isMarked && !isEditing ? (
+                {isHolidayLocked ? (
+                  <button
+                    type="button"
+                    className="tp-btn-soft"
+                    disabled
+                    style={{ opacity: 0.72, cursor: "not-allowed" }}
+                  >
+                    Attendance Locked
+                  </button>
+                ) : isMarked && !isEditing ? (
                   <button
                     type="button"
                     className="tp-btn-primary"

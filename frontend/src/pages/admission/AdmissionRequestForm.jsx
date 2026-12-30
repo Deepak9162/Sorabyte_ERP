@@ -20,6 +20,7 @@ import Input from "../../components/ui/Input";
 import { useToast } from "../../context/ToastContext";
 import { cn } from "../../utils/cn";
 import api from "../../services/api";
+import { invalidateAdmissionQueries } from "../../lib/queryClient";
 import { useAuth } from "../../context/AuthContext";
 import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
 
@@ -439,6 +440,7 @@ const AdmissionRequestForm = () => {
             : `New admission request ${requestStatus === "Submitted" ? "submitted" : "draft saved"} successfully!`,
           "success",
         );
+        await invalidateAdmissionQueries();
         navigate("/admissions/requests");
       }
     } catch (err) {

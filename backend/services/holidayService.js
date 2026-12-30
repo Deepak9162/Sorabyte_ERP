@@ -208,7 +208,10 @@ class HolidayService {
   }
 
   async getHolidays(filters = {}) {
-    return await Holiday.find(filters).sort({ startDate: 1 });
+    return await Holiday.find(filters)
+      .sort({ startDate: 1 })
+      .populate('createdBy', 'name')
+      .lean();
   }
 
   async deleteHoliday(id) {

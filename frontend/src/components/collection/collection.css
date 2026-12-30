@@ -749,15 +749,54 @@
   margin: 0;
 }
 
-@media (max-width: 450px) {
+@media (max-width: 520px) {
   .sb-coll-backdrop {
     padding: 12px;
   }
-  .sb-coll-payment dl {
-    grid-template-columns: 1fr;
+  .sb-coll-inner {
+    padding: 14px;
+  }
+  .sb-coll-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px;
+  }
+  .sb-coll-date {
+    width: 100%;
+  }
+  .sb-coll-date-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+  .sb-coll-calendar {
+    width: 100%;
+    max-width: 320px;
+    left: 0;
   }
   .sb-coll-downloads {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .sb-coll-export-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 8px 10px;
+  }
+  .sb-coll-summary {
+    gap: 10px;
+  }
+  .sb-coll-sum-card {
+    padding: 12px;
+  }
+  .sb-coll-sum-card strong {
+    font-size: 21px;
+  }
+  .sb-coll-payment dl {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -765,12 +804,8 @@
   .sb-coll-inner {
     padding: 12px;
   }
-  .sb-coll-toolbar {
-    gap: 4px;
-  }
   .sb-coll-date-btn,
   .sb-coll-export-btn {
-    font-size: 13px;
-    padding-inline: 8px;
+    font-size: 13.5px;
   }
 }

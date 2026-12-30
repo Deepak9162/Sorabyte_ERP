@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, CheckCheck, Inbox, RefreshCw, Trash2 } from "lucide-react";
 import api from "../services/api";
 import { cn } from "../utils/cn";
+import { invalidateAdmissionQueries } from "../lib/queryClient";
 
 const NotificationDropdown = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -10,6 +11,7 @@ const NotificationDropdown = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const dropdownRef = useRef(null);
+  const seenAdmissionNotifIdsRef = useRef(null);
   const navigate = useNavigate();
 
   // Fetch count and notifications
@@ -23,7 +25,35 @@ const NotificationDropdown = () => {
 
       const listRes = await api.get("/notifications?limit=10");
       if (listRes.data.success) {
-        setNotifications(listRes.data.data.notifications);
+        const list = listRes.data.data.notifications || [];
+        setNotifications(list);
+
+        // Immediately sync Admission Requests page + sidebar red dot when a new
+        // admission notification arrives in the bell feed.
+        const admissionIds = list
+          .filter(
+            (n) =>
+              /admission/i.test(n?.title || "") ||
+              /admission/i.test(n?.message || "") ||
+              String(n?.link || "").includes("/admissions"),
+          )
+          .map((n) => n._id)
+          .filter(Boolean);
+
+        if (seenAdmissionNotifIdsRef.current === null) {
+          seenAdmissionNotifIdsRef.current = new Set(admissionIds);
+        } else {
+          let hasNewAdmissionNotif = false;
+          for (const id of admissionIds) {
+            if (!seenAdmissionNotifIdsRef.current.has(id)) {
+              seenAdmissionNotifIdsRef.current.add(id);
+              hasNewAdmissionNotif = true;
+            }
+          }
+          if (hasNewAdmissionNotif) {
+            void invalidateAdmissionQueries();
+          }
+        }
       }
     } catch (err) {
       console.error("Failed to fetch notifications:", err);

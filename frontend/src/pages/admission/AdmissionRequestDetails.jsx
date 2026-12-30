@@ -28,6 +28,10 @@ import ConfirmModal from "../../components/ui/ConfirmModal";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
+import {
+  invalidateAdmissionQueries,
+  invalidateStudentQueries,
+} from "../../lib/queryClient";
 import { cn } from "../../utils/cn";
 import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
 
@@ -89,6 +93,13 @@ const AdmissionRequestDetails = () => {
           `Admission request status set to ${status} successfully!`,
           "success",
         );
+        // Immediately invalidate admission caches (list, stats, sidebar red dot)
+        // and student/dashboard caches when approved so UI never shows stale data.
+        const tasks = [invalidateAdmissionQueries()];
+        if (status === "Approved") {
+          tasks.push(invalidateStudentQueries());
+        }
+        await Promise.all(tasks);
         fetchRequestDetails();
       }
     } catch (err) {

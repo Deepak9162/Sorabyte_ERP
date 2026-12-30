@@ -19,6 +19,10 @@ import Input from "../../components/ui/Input";
 import { useToast } from "../../context/ToastContext";
 import { cn } from "../../utils/cn";
 import api from "../../services/api";
+import {
+  invalidateAdmissionQueries,
+  invalidateStudentQueries,
+} from "../../lib/queryClient";
 
 // ─────────────────────────────────────────────────────────────
 // Reusable styled select wrapper to match form Input component
@@ -362,6 +366,10 @@ const AdmissionDirectForm = () => {
 
       if (res.data.success) {
         addToast("Direct Student Admission completed successfully!", "success");
+        void Promise.all([
+          invalidateAdmissionQueries(),
+          invalidateStudentQueries(),
+        ]);
         setSuccessData(res.data.data);
       }
     } catch (err) {

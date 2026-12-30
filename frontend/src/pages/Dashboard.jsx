@@ -10,10 +10,12 @@ import {
   AlertTriangle,
   RefreshCw,
   GraduationCap,
+  Calendar,
   CalendarCheck,
   BarChart3,
   IndianRupee,
   ArrowUpRight,
+  X,
 } from "lucide-react";
 import {
   AppButton,
@@ -39,6 +41,12 @@ import {
   resolveTotalPaise,
 } from "../components/collection/collectionUtils";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import {
+  buildHolidayAnnouncementState,
+  formatHolidayDate,
+  getTodayISTKey,
+  toISTDateKey,
+} from "../utils/holidayUtils";
 import "../components/dashboard/adminDashboardTheme.css";
 
 const EMPTY_ANNOUNCEMENT = {
@@ -133,6 +141,23 @@ const AdminDashboard = () => {
     useState(false);
 
   const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [todayISTKey, setTodayISTKey] = useState(() => getTodayISTKey());
+  const [dismissedBannerKey, setDismissedBannerKey] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("lfes_dismissed_holiday_banner") || "";
+    } catch {
+      return "";
+    }
+  });
+
+  // Automatically flip holiday ongoing banner at IST midnight without page refresh
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextKey = getTodayISTKey();
+      setTodayISTKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [isManualAttendanceSyncing, setIsManualAttendanceSyncing] =
     useState(false);
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState(null);
@@ -344,6 +369,43 @@ const AdminDashboard = () => {
       : null;
 
   const announcement = announcementQuery.data || EMPTY_ANNOUNCEMENT;
+  const holidayBannerState = useMemo(
+    () => buildHolidayAnnouncementState(announcement, todayISTKey),
+    [announcement, todayISTKey],
+  );
+  const ongoingBannerKey = useMemo(() => {
+    if (!holidayBannerState.isOngoing) return "";
+    const startKey = toISTDateKey(announcement.startDate);
+    const endKey = toISTDateKey(announcement.endDate || announcement.startDate);
+    return `${holidayBannerState.title}|${startKey}|${endKey}`;
+  }, [holidayBannerState.isOngoing, holidayBannerState.title, announcement.startDate, announcement.endDate]);
+
+  const ongoingBannerShortText = useMemo(() => {
+    if (!holidayBannerState.isOngoing) return "";
+    const startKey = toISTDateKey(announcement.startDate);
+    const endKey = toISTDateKey(announcement.endDate || announcement.startDate);
+    const startLabel = formatHolidayDate(startKey);
+    const endLabel = formatHolidayDate(endKey);
+    if (!startLabel) return holidayBannerState.content;
+    if (!endLabel || startKey === endKey) {
+      return `School is closed on ${startLabel}.`;
+    }
+    return `School is closed from ${startLabel} to ${endLabel}.`;
+  }, [holidayBannerState.isOngoing, holidayBannerState.content, announcement.startDate, announcement.endDate]);
+
+  const showOngoingHolidayStrip =
+    holidayBannerState.isOngoing &&
+    Boolean(ongoingBannerKey) &&
+    dismissedBannerKey !== ongoingBannerKey;
+
+  const handleDismissHolidayStrip = () => {
+    setDismissedBannerKey(ongoingBannerKey);
+    try {
+      window.sessionStorage.setItem("lfes_dismissed_holiday_banner", ongoingBannerKey);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const announcementLoading = announcementQuery.isPending;
   const isSubmittingAnnouncement = announcementMutation.isPending;
 
@@ -370,6 +432,48 @@ const AdminDashboard = () => {
 
   return (
     <div className="lfes-content">
+      {/* ─────────────────────────────────────────────────────────────────
+          ONGOING HOLIDAY STRIP (Shown automatically only while ongoing in IST)
+      ───────────────────────────────────────────────────────────────── */}
+      {showOngoingHolidayStrip && (
+        <div
+          className="lfes-holiday-top-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="lfes-holiday-top-left">
+            <span className="lfes-holiday-top-icon" aria-hidden="true">
+              <CalendarCheck size={17} strokeWidth={2.2} />
+            </span>
+            <span className="lfes-holiday-top-title">
+              {holidayBannerState.title}
+            </span>
+            <span className="lfes-holiday-top-sep" aria-hidden="true" />
+            <span className="lfes-holiday-top-msg">
+              {ongoingBannerShortText}
+            </span>
+          </div>
+
+          <div className="lfes-holiday-top-actions">
+            <button
+              type="button"
+              className="lfes-holiday-top-cta"
+              onClick={() => navigate("/admin/holidays")}
+            >
+              View Details →
+            </button>
+            <button
+              type="button"
+              className="lfes-holiday-top-close"
+              aria-label="Dismiss holiday notice"
+              onClick={handleDismissHolidayStrip}
+            >
+              <X size={16} strokeWidth={2.2} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ─────────────────────────────────────────────────────────────────
           SECTION 1 — HERO GREETING CARD
       ───────────────────────────────────────────────────────────────── */}
@@ -957,12 +1061,20 @@ const AdminDashboard = () => {
         <div className="lfes-lower-col">
           <div className="lfes-announce-card">
             <div className="lfes-announce-top">
-              <span className="lfes-announce-pill">School Announcement</span>
+              <span
+                className={cn(
+                  "lfes-announce-pill",
+                  holidayBannerState.isOngoing && "lfes-announce-pill--ongoing",
+                )}
+              >
+                {holidayBannerState.isOngoing && (
+                  <Calendar size={12} strokeWidth={2.2} aria-hidden="true" />
+                )}
+                {holidayBannerState.pillLabel}
+              </span>
               <span className="lfes-announce-active">
                 <span className="lfes-dot-green lfes-dot-green--bright" />
-                {announcement.createdAt
-                  ? new Date(announcement.createdAt).toLocaleDateString()
-                  : "Active"}
+                {holidayBannerState.dateLabel}
               </span>
             </div>
 
@@ -974,9 +1086,11 @@ const AdminDashboard = () => {
               </div>
             ) : (
               <div>
-                <h3>{announcement.title}</h3>
-                {announcement.content && (
-                  <p className="lfes-announce-content">{announcement.content}</p>
+                <h3>{holidayBannerState.title}</h3>
+                {holidayBannerState.content && (
+                  <p className="lfes-announce-content">
+                    {holidayBannerState.content}
+                  </p>
                 )}
               </div>
             )}

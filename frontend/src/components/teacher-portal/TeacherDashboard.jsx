@@ -427,6 +427,49 @@ const TeacherDashboard = () => {
       externalUnreadCount={unreadCount}
       onBellClick={openNotifications}
     >
+      {/* Holiday Mode Active Notice Banner */}
+      {isHoliday && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "12px 15px",
+            marginBottom: 14,
+            borderRadius: 14,
+            background: "linear-gradient(90deg, #e7f8ed 0%, #f2fbf5 100%)",
+            border: "1px solid rgba(22, 163, 74, 0.34)",
+            color: "#14532d",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              background: "rgba(22, 163, 74, 0.14)",
+              color: "#15803d",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <CalendarOff size={18} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ display: "block", fontSize: 13.5, fontWeight: 800 }}>
+              Holiday Ongoing: {holidayReason}
+            </strong>
+            <span style={{ fontSize: 12, color: "#1f2937" }}>
+              School is closed today. Self and student attendance marking are disabled.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Today's Attendance Card */}
       <section
         className={`tp-checkin ${isMarked ? `is-done ${statusMeta.cls}` : isHoliday ? "is-holiday" : ""}`}

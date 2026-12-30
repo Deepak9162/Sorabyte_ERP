@@ -1,6 +1,7 @@
 const holidayService = require('../services/holidayService');
 const Announcement = require('../models/Announcement');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
+const { getStartOfDay, getEndOfDay } = require('../utils/dateUtils');
 
 const createHoliday = async (req, res, next) => {
   try {
@@ -8,13 +9,26 @@ const createHoliday = async (req, res, next) => {
     if (!data.name || !data.type || !data.startDate || !data.endDate) {
       return errorResponse(res, 'Missing required fields: name, type, startDate, endDate', 400);
     }
+    const startCheck = getStartOfDay(data.startDate);
+    const endCheck = getEndOfDay(data.endDate);
+    if (!startCheck || !endCheck) {
+      return errorResponse(res, 'Invalid start or end date', 400);
+    }
+    if (endCheck < startCheck) {
+      return errorResponse(res, 'End date cannot be before start date', 400);
+    }
     const holiday = await holidayService.createHoliday(data, req.user._id);
 
     // Auto-create announcement for the holiday
     try {
       const formatDate = (d) => {
         const date = new Date(d);
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return date.toLocaleDateString('en-US', {
+          timeZone: 'Asia/Kolkata',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        });
       };
       const dateStr = data.startDate === data.endDate 
         ? formatDate(data.startDate)
@@ -44,6 +58,13 @@ const updateHoliday = async (req, res, next) => {
   try {
     const { id } = req.params;
     const data = req.body;
+    if (data.startDate && data.endDate) {
+      const startCheck = getStartOfDay(data.startDate);
+      const endCheck = getEndOfDay(data.endDate);
+      if (startCheck && endCheck && endCheck < startCheck) {
+        return errorResponse(res, 'End date cannot be before start date', 400);
+      }
+    }
     const holiday = await holidayService.updateHoliday(id, data, req.user._id);
     return successResponse(res, holiday, 'Holiday updated successfully');
   } catch (error) {
@@ -62,9 +83,15 @@ const getHolidays = async (req, res, next) => {
     // Basic filters can be passed via query
     const filters = {};
     if (req.query.year) {
-      const year = parseInt(req.query.year);
-      filters.startDate = { $gte: new Date(year, 0, 1) };
-      filters.endDate = { $lte: new Date(year, 11, 31, 23, 59, 59) };
+      const year = parseInt(req.query.year, 10);
+      if (!Number.isNaN(year)) {
+        // Overlap query so cross-year holidays (e.g. Dec 28, 2026 - Jan 1, 2027)
+        // appear in BOTH years instead of disappearing from both.
+        const yearStart = getStartOfDay(`${year}-01-01`) || new Date(year, 0, 1);
+        const yearEnd = getEndOfDay(`${year}-12-31`) || new Date(year, 11, 31, 23, 59, 59, 999);
+        filters.startDate = { $lte: yearEnd };
+        filters.endDate = { $gte: yearStart };
+      }
     }
     if (req.query.type) filters.type = req.query.type;
     if (req.query.applicableTo) {
@@ -128,21 +155,54 @@ const getUpcomingHoliday = async (req, res, next) => {
 
     const formatDate = (d) => {
       const date = new Date(d);
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return date.toLocaleDateString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
     };
+
+    const toISTDateKey = (d) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(d));
+
+    const todayKey = toISTDateKey(new Date());
+    const startKey = toISTDateKey(holiday.startDate);
+    const endKey = toISTDateKey(holiday.endDate);
+    const isOngoing = todayKey >= startKey && todayKey <= endKey;
 
     const startDateStr = formatDate(holiday.startDate);
     const endDateStr = formatDate(holiday.endDate);
-    const dateStr = startDateStr === endDateStr ? startDateStr : `${startDateStr} to ${endDateStr}`;
+    const isSingleDay = startDateStr === endDateStr;
     const targetStr = holiday.applicableTo === 'Both' ? 'Students and Staff' : holiday.applicableTo;
+
+    const defaultMessage = isOngoing
+      ? (isSingleDay
+          ? `School is currently closed for ${targetStr} on ${startDateStr} due to ${holiday.name}.`
+          : `School is currently closed for ${targetStr} from ${startDateStr} to ${endDateStr} due to ${holiday.name}.`)
+      : (isSingleDay
+          ? `School will remain closed for ${targetStr} on ${startDateStr} due to ${holiday.name}.`
+          : `School will remain closed for ${targetStr} from ${startDateStr} to ${endDateStr} due to ${holiday.name}.`);
+
+    // Always use dynamic status message for ongoing holidays; keep custom description when upcoming
+    const contentMessage = isOngoing
+      ? defaultMessage
+      : (holiday.description || defaultMessage);
 
     // Optimized minimal payload response
     const data = {
-      title: `Upcoming Holiday: ${holiday.name}`,
-      content: holiday.description || `School will remain closed for ${targetStr} on ${dateStr} due to ${holiday.name}.`,
-      description: holiday.description || `School will remain closed for ${targetStr} on ${dateStr} due to ${holiday.name}.`,
+      title: isOngoing ? `Holiday Ongoing: ${holiday.name}` : `Upcoming Holiday: ${holiday.name}`,
+      content: contentMessage,
+      description: holiday.description || defaultMessage,
       holidayName: holiday.name,
       holidayType: holiday.type,
+      status: isOngoing ? 'ongoing' : 'upcoming',
+      isOngoing,
       startDate: holiday.startDate,
       endDate: holiday.endDate,
       applicableTo: holiday.applicableTo,

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   Users,
@@ -32,6 +33,9 @@ import { cn } from "../utils/cn";
 import SchoolLogo from "../components/ui/SchoolLogo";
 import NotificationDropdown from "../components/NotificationDropdown";
 import TeacherShell from "../components/teacher-portal/TeacherShell";
+import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateAdmissionQueries } from "../lib/queryClient";
 import "../components/dashboard/adminDashboardTheme.css";
 
 const prefetchedRoutes = new Set();
@@ -303,6 +307,47 @@ const Layout = ({ children }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [openGroups, setOpenGroups] = useState({});
 
+  const isAdminRole = String(user?.role || "").toLowerCase() === "admin";
+
+  // Lightweight live pending count for Admission Requests red dot (re-uses admissions cache root)
+  const pendingAdmissionsQuery = useQuery({
+    queryKey: [...queryKeys.admissions.all, "pending-badge-count"],
+    enabled: isAdminRole,
+    staleTime: STALE_TIMES.LIVE,
+    refetchInterval: 15 * 1000,
+    refetchIntervalInBackground: false,
+    queryFn: async ({ signal }) => {
+      const [submittedRes, underReviewRes] = await Promise.all([
+        api.get("/admission-requests", {
+          params: { status: "Submitted", limit: 1 },
+          signal,
+        }),
+        api.get("/admission-requests", {
+          params: { status: "Under Review", limit: 1 },
+          signal,
+        }),
+      ]);
+      const submittedCount = submittedRes?.data?.data?.pagination?.total || 0;
+      const underReviewCount = underReviewRes?.data?.data?.pagination?.total || 0;
+      return submittedCount + underReviewCount;
+    },
+  });
+
+  const pendingAdmissionsCount = pendingAdmissionsQuery.data || 0;
+  const prevPendingCountRef = useRef(null);
+
+  // Sync Admission Requests page caches whenever live pending count changes
+  useEffect(() => {
+    if (!isAdminRole || typeof pendingAdmissionsQuery.data !== "number") return;
+    if (
+      prevPendingCountRef.current !== null &&
+      prevPendingCountRef.current !== pendingAdmissionsQuery.data
+    ) {
+      void invalidateAdmissionQueries();
+    }
+    prevPendingCountRef.current = pendingAdmissionsQuery.data;
+  }, [isAdminRole, pendingAdmissionsQuery.data]);
+
   // Tag document.body while the Admin shell is mounted so document.body portals
   // (AppModal, AppConfirmDialog, AppDrawer, AppSelect, etc.) inherit the dashboard theme.
   useEffect(() => {
@@ -497,13 +542,6 @@ const Layout = ({ children }) => {
           icon: Calendar,
           roles: ["admin"],
         },
-        {
-          id: "admin-homework",
-          path: "/admin/homework",
-          label: "Homework Center",
-          icon: BookOpen,
-          roles: ["admin"],
-        },
       ],
     },
     {
@@ -543,6 +581,13 @@ const Layout = ({ children }) => {
       path: "/admin/holidays",
       label: "Holiday Calendar",
       icon: CalendarCheck,
+      roles: ["admin"],
+    },
+    {
+      id: "admin-homework",
+      path: "/admin/homework",
+      label: "Homework Center",
+      icon: BookOpen,
       roles: ["admin"],
     },
   ];
@@ -718,6 +763,13 @@ const Layout = ({ children }) => {
                     >
                       <item.icon size={17} strokeWidth={1.95} />
                       <span className="lfes-nav-label">{item.label}</span>
+                      {item.id === "students" && pendingAdmissionsCount > 0 && (
+                        <span
+                          className="lfes-nav-badge-dot"
+                          title={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                          aria-label={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                        />
+                      )}
                     </Link>
 
                     {(isSidebarOpen || isMobileMenuOpen) && (
@@ -759,6 +811,13 @@ const Layout = ({ children }) => {
                             <span className="lfes-nav-subdot" aria-hidden="true" />
                             <child.icon size={15} strokeWidth={1.9} />
                             <span className="lfes-nav-label">{child.label}</span>
+                            {child.id === "admissions" && pendingAdmissionsCount > 0 && (
+                              <span
+                                className="lfes-nav-badge-dot lfes-nav-badge-dot--sub"
+                                title={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                                aria-label={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                              />
+                            )}
                           </Link>
                         );
                       })}

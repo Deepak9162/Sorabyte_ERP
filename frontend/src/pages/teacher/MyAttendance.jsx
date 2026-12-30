@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import api from "../../services/api";
 import { getHolidays } from "../../services/holidayApi";
+import { holidayOverlapsDateKey, toISTDateKey } from "../../utils/holidayUtils";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
@@ -105,12 +106,15 @@ const MyAttendance = () => {
     month: now.getMonth(),
   }));
 
-  const cacheKey = userId ? `tp_my_att:${userId}:${now.getFullYear()}` : "";
+  const cacheKey = userId ? `tp_my_att_v2:${userId}:${now.getFullYear()}` : "";
   const initialCached = readMyAttCache(cacheKey);
 
   const [data, setData] = useState(() => initialCached?.data ?? null);
   const [holidays, setHolidays] = useState(() =>
     Array.isArray(initialCached?.holidays) ? initialCached.holidays : []
+  );
+  const [todayStatusHoliday, setTodayStatusHoliday] = useState(() =>
+    initialCached?.todayStatusHoliday || null
   );
   const [myLeaves, setMyLeaves] = useState(() =>
     Array.isArray(initialCached?.myLeaves) ? initialCached.myLeaves : []
@@ -134,21 +138,25 @@ const MyAttendance = () => {
   const [submittingLeave, setSubmittingLeave] = useState(false);
 
   const fetchAll = useCallback(async (targetYear) => {
-    const key = userId ? `tp_my_att:${userId}:${targetYear}` : "";
+    const key = userId ? `tp_my_att_v2:${userId}:${targetYear}` : "";
     const cached = readMyAttCache(key);
     if (cached) {
       setData(cached.data ?? null);
       setHolidays(Array.isArray(cached.holidays) ? cached.holidays : []);
+      setTodayStatusHoliday(cached.todayStatusHoliday || null);
       setMyLeaves(Array.isArray(cached.myLeaves) ? cached.myLeaves : []);
       setLoading(false);
     } else {
       setLoading(true);
     }
 
-    const [attRes, holRes, leaveRes] = await Promise.allSettled([
+    const [attRes, holRes, leaveRes, statusRes] = await Promise.allSettled([
       api.get("/attendance/staff/my-analysis"),
       getHolidays({ year: targetYear, applicableTo: "Teachers" }),
       api.get("/leaves/my"),
+      api.get("/holidays/status", {
+        params: { date: todayKey, applicableTo: "Teachers" },
+      }),
     ]);
 
     const nextData =
@@ -167,17 +175,23 @@ const MyAttendance = () => {
         : Array.isArray(cached?.myLeaves)
           ? cached.myLeaves
           : [];
+    const nextTodayStatus =
+      statusRes.status === "fulfilled" && statusRes.value?.data?.success
+        ? statusRes.value.data.data || null
+        : cached?.todayStatusHoliday || null;
 
     setData(nextData);
     setHolidays(nextHolidays);
     setMyLeaves(nextLeaves);
+    setTodayStatusHoliday(nextTodayStatus);
     writeMyAttCache(key, {
       data: nextData,
       holidays: nextHolidays,
       myLeaves: nextLeaves,
+      todayStatusHoliday: nextTodayStatus,
     });
     setLoading(false);
-  }, [userId]);
+  }, [userId, todayKey]);
 
   useEffect(() => {
     fetchAll(viewMonth.year);
@@ -194,12 +208,21 @@ const MyAttendance = () => {
   );
 
   const todayHoliday = useMemo(() => {
-    const match = holidays.find((h) => {
-      if (!h?.startDate || !h?.endDate) return false;
-      const startKey = getIndiaDateKey(new Date(h.startDate));
-      const endKey = getIndiaDateKey(new Date(h.endDate));
-      return todayKey >= startKey && todayKey <= endKey;
-    });
+    // Primary authoritative check from /holidays/status (Asia/Kolkata, cross-year safe)
+    if (
+      todayStatusHoliday &&
+      (todayStatusHoliday.isHoliday || todayStatusHoliday.isWorkingDay === false)
+    ) {
+      return {
+        isHoliday: true,
+        reason:
+          todayStatusHoliday.name ||
+          todayStatusHoliday.reason ||
+          (isSchoolSunday(todayKey) ? "Sunday" : "Holiday"),
+      };
+    }
+
+    const match = holidays.find((h) => holidayOverlapsDateKey(h, todayKey));
     if (match) {
       return {
         isHoliday: true,
@@ -210,7 +233,7 @@ const MyAttendance = () => {
       return { isHoliday: true, reason: "Sunday" };
     }
     return { isHoliday: false, reason: "" };
-  }, [holidays, todayKey]);
+  }, [holidays, todayKey, todayStatusHoliday]);
 
   const isTodayHoliday = todayHoliday.isHoliday;
   const todayHolidayReason = todayHoliday.reason;
@@ -251,22 +274,20 @@ const MyAttendance = () => {
 
     for (let day = 1; day <= daysInMonth; day += 1) {
       const dateObj = new Date(year, month, day);
-      const dateKey = getIndiaDateKey(dateObj);
+      const dateKey = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       const isSunday = dateObj.getDay() === 0;
       const rec = recordMap.get(dateKey) || null;
-      const holiday = holidays.find((h) => {
-        const start = new Date(h.startDate);
-        const end = new Date(h.endDate);
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        return dateObj >= start && dateObj <= end;
-      });
+      const holiday = holidays.find((h) => holidayOverlapsDateKey(h, dateKey)) ||
+        (dateKey === todayKey &&
+        todayStatusHoliday &&
+        (todayStatusHoliday.isHoliday || todayStatusHoliday.isWorkingDay === false) &&
+        todayStatusHoliday.type !== "Sunday"
+          ? { name: todayStatusHoliday.name || todayStatusHoliday.reason || "Holiday" }
+          : null);
       const leave = approvedLeaves.find((l) => {
-        const start = new Date(l.startDate);
-        const end = new Date(l.endDate);
-        start.setHours(0, 0, 0, 0);
-        end.setHours(23, 59, 59, 999);
-        return dateObj >= start && dateObj <= end;
+        const startKey = toISTDateKey(l.startDate);
+        const endKey = toISTDateKey(l.endDate || l.startDate);
+        return Boolean(startKey && endKey && dateKey >= startKey && dateKey <= endKey);
       });
 
       let status = rec?.status || "";
@@ -297,7 +318,7 @@ const MyAttendance = () => {
       });
     }
     return cells;
-  }, [viewMonth, records, holidays, myLeaves, todayKey]);
+  }, [viewMonth, records, holidays, myLeaves, todayKey, todayStatusHoliday]);
 
   const monthCounts = useMemo(() => {
     const counts = { Present: 0, Absent: 0, Leave: 0, Late: 0, Holiday: 0 };
@@ -432,7 +453,11 @@ const MyAttendance = () => {
         <div className="tp-calendar" aria-hidden="true">
           {getSchoolDayNumber(now)}
           <span className="tp-calendar-check">
-            <Check size={16} strokeWidth={3} />
+            {isTodayHoliday && !todayRecord ? (
+              <CalendarOff size={15} strokeWidth={2.5} />
+            ) : (
+              <Check size={16} strokeWidth={3} />
+            )}
           </span>
         </div>
 
@@ -536,6 +561,48 @@ const MyAttendance = () => {
 
   return (
     <TeacherShell heroContent={heroContent}>
+      {isTodayHoliday && !todayRecord && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "12px 15px",
+            marginBottom: 14,
+            borderRadius: 14,
+            background: "linear-gradient(90deg, #e7f8ed 0%, #f2fbf5 100%)",
+            border: "1px solid rgba(22, 163, 74, 0.34)",
+            color: "#14532d",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              background: "rgba(22, 163, 74, 0.14)",
+              color: "#15803d",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <CalendarOff size={18} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ display: "block", fontSize: 13.5, fontWeight: 800 }}>
+              Holiday Mode Active · {todayHolidayReason}
+            </strong>
+            <span style={{ fontSize: 12, color: "#1f2937" }}>
+              School is closed today. Personal attendance marking is disabled.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Month Navigator & 5 Status Counters */}
       <section className="tp-att-month-bar" aria-label="Monthly attendance summary">
         <div className="tp-att-month-nav">

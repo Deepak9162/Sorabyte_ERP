@@ -385,28 +385,21 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-item.active {
-  background: var(--lfes-bg-card);
-  color: var(--lfes-text-primary);
+  background: linear-gradient(135deg, var(--lfes-indigo-deep) 0%, var(--lfes-indigo-deep-end) 100%);
+  color: #ffffff;
   font-weight: 700;
-  border-color: var(--lfes-border-light);
-  border-radius: 16px;
+  border-color: rgba(255, 255, 255, 0.10);
+  border-radius: 14px;
   padding: 10px 12px;
-  box-shadow: var(--lfes-shadow-raised-sm);
+  box-shadow: 0 8px 18px rgba(27, 31, 64, 0.24);
 }
 
 .lfes-nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--lfes-accent-indigo);
+  display: none;
 }
 
 .lfes-nav-item.active svg {
-  color: var(--lfes-accent-indigo);
+  color: #ffffff;
 }
 
 .lfes-nav-label {
@@ -447,9 +440,11 @@ body.lfes-admin-active > [role="listbox"] {
   background: rgba(245, 247, 252, 0.72);
 }
 
-.lfes-nav-group-row.active {
-  background: rgba(78, 91, 201, 0.12);
-  border-color: rgba(78, 91, 201, 0.16);
+.lfes-nav-group-row.active,
+.lfes-nav-group-row.exact-active {
+  background: linear-gradient(135deg, var(--lfes-indigo-deep) 0%, var(--lfes-indigo-deep-end) 100%);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 8px 18px rgba(27, 31, 64, 0.24);
 }
 
 .lfes-nav-group-link {
@@ -483,13 +478,12 @@ body.lfes-admin-active > [role="listbox"] {
   color: var(--lfes-accent-indigo);
 }
 
-.lfes-nav-group-row.active .lfes-nav-group-link {
-  color: var(--lfes-accent-indigo);
+.lfes-nav-group-row.active .lfes-nav-group-link,
+.lfes-nav-group-row.active:hover .lfes-nav-group-link,
+.lfes-nav-group-row.active .lfes-nav-group-link svg,
+.lfes-nav-group-row.active:hover .lfes-nav-group-link svg {
+  color: #ffffff;
   font-weight: 700;
-}
-
-.lfes-nav-group-row.active .lfes-nav-group-link svg {
-  color: var(--lfes-accent-indigo);
 }
 
 .lfes-nav-group-toggle {
@@ -515,7 +509,12 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-group-row.active .lfes-nav-group-toggle {
-  color: var(--lfes-accent-indigo);
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.lfes-nav-group-row.active .lfes-nav-group-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .lfes-nav-submenu {
@@ -567,16 +566,19 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-subitem.active {
-  background: rgba(78, 91, 201, 0.13);
+  background: rgba(78, 91, 201, 0.14);
   color: var(--lfes-accent-indigo);
   font-weight: 700;
+  border-color: rgba(78, 91, 201, 0.22);
+  box-shadow: none;
 }
 
 .lfes-nav-subitem.active .lfes-nav-subdot {
   background: var(--lfes-accent-indigo);
 }
 
-.lfes-nav-subitem.active svg {
+.lfes-nav-subitem.active svg,
+.lfes-nav-subitem.active:hover svg {
   color: var(--lfes-accent-indigo);
 }
 
@@ -593,6 +595,40 @@ body.lfes-admin-active > [role="listbox"] {
 .lfes-sidebar.collapsed .lfes-nav-group-toggle,
 .lfes-sidebar.collapsed .lfes-nav-submenu {
   display: none;
+}
+
+/* ── Small Red Notification Dot (e.g. Pending Admission Requests) ── */
+.lfes-nav-badge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  margin-left: auto;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
+}
+
+.lfes-nav-group-row.active .lfes-nav-badge-dot {
+  background: #ff5b5b;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
+}
+
+.lfes-nav-badge-dot--sub {
+  width: 7px;
+  height: 7px;
+}
+
+.lfes-sidebar.collapsed .lfes-nav-group-link {
+  position: relative;
+}
+
+.lfes-sidebar.collapsed .lfes-nav-badge-dot {
+  position: absolute;
+  top: 7px;
+  right: 10px;
+  margin-left: 0;
+  width: 7px;
+  height: 7px;
 }
 
 .lfes-sidebar-footer {
@@ -1812,6 +1848,16 @@ button.lfes-status-pill:hover {
   white-space: nowrap;
 }
 
+.lfes-announce-pill--ongoing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #169347 !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(22, 147, 71, 0.34);
+}
+
 .lfes-announce-active {
   display: inline-flex;
   align-items: center;
@@ -2104,5 +2150,123 @@ button.lfes-status-pill:hover {
   }
   .lfes-bar-month {
     font-size: 8.5px;
+  }
+}
+
+/* ── Ongoing Holiday Top Banner (directly below navbar, above Hero card) ── */
+.lfes-holiday-top-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #e7f8ed 0%, #f2fbf5 55%, #e8f8ee 100%);
+  border: 1px solid rgba(22, 163, 74, 0.32);
+  box-shadow: 0 4px 14px rgba(22, 128, 61, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.lfes-holiday-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.lfes-holiday-top-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  flex-shrink: 0;
+}
+
+.lfes-holiday-top-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #14532d;
+  letter-spacing: -0.01em;
+}
+
+.lfes-holiday-top-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(22, 101, 52, 0.24);
+  flex-shrink: 0;
+}
+
+.lfes-holiday-top-msg {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1f2937;
+}
+
+.lfes-holiday-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lfes-holiday-top-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #229954 0%, #16803d 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(22, 128, 61, 0.24);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.lfes-holiday-top-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.lfes-holiday-top-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #166534;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.lfes-holiday-top-close:hover {
+  background: rgba(22, 163, 74, 0.14);
+}
+
+@media (max-width: 780px) {
+  .lfes-holiday-top-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .lfes-holiday-top-sep {
+    display: none;
+  }
+
+  .lfes-holiday-top-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }

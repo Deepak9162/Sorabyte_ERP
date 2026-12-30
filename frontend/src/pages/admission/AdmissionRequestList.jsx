@@ -82,7 +82,10 @@ const AdmissionRequestList = () => {
 
   const requestsQuery = useQuery({
     queryKey: queryKeys.admissions.list(listParams),
-    staleTime: STALE_TIMES.ANALYTICS,
+    staleTime: STALE_TIMES.LIVE,
+    refetchOnMount: "always",
+    refetchInterval: 15 * 1000,
+    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       const res = await api.get("/admission-requests", {
@@ -104,7 +107,10 @@ const AdmissionRequestList = () => {
 
   const statsQuery = useQuery({
     queryKey: queryKeys.admissions.stats(),
-    staleTime: STALE_TIMES.ANALYTICS,
+    staleTime: STALE_TIMES.LIVE,
+    refetchOnMount: "always",
+    refetchInterval: 15 * 1000,
+    refetchIntervalInBackground: false,
     enabled: user?.role === "admin",
     queryFn: async ({ signal }) => {
       const res = await api.get("/admission-requests", {

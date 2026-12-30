@@ -53,6 +53,25 @@ const checkClassTeacherAuth = async (userId, classId) => {
 };
 
 /**
+ * Enforce working-day guard so neither teachers nor admins can mark/edit/submit
+ * attendance on Sundays or active official holidays (Asia/Kolkata).
+ * Returns true if working day; sends 403 and returns false otherwise.
+ */
+const ensureWorkingDay = async (res, date, applicableTo = 'Both') => {
+  const details = await holidayService.getHolidayDetails(date, applicableTo);
+  if (!details.isWorkingDay) {
+    const label = details.name || details.reason || 'Holiday';
+    errorResponse(
+      res,
+      `Cannot mark attendance on ${label}. School is closed (Holiday/Sunday).`,
+      403
+    );
+    return false;
+  }
+  return true;
+};
+
+/**
  * @desc    Mark attendance for a class
  * @route   POST /api/attendance
  */
@@ -70,6 +89,10 @@ const markAttendance = async (req, res, next) => {
       if (!authCheck.authorized) {
         return errorResponse(res, authCheck.errorMsg, 403);
       }
+    }
+
+    if (!(await ensureWorkingDay(res, date, 'Students'))) {
+      return;
     }
 
     const result = await attendanceService.markAttendance(classId, date, attendanceData, getUserInfo(req));
@@ -103,6 +126,10 @@ const updateAttendance = async (req, res, next) => {
       if (!authCheck.authorized) {
         return errorResponse(res, authCheck.errorMsg, 403);
       }
+    }
+
+    if (!(await ensureWorkingDay(res, date, 'Students'))) {
+      return;
     }
 
     const result = await attendanceService.updateAttendance(classId, date, attendanceData, getUserInfo(req));
@@ -159,6 +186,10 @@ const submitAttendance = async (req, res, next) => {
       if (!authCheck.authorized) {
         return errorResponse(res, authCheck.errorMsg, 403);
       }
+    }
+
+    if (!(await ensureWorkingDay(res, date, 'Students'))) {
+      return;
     }
 
     const session = await attendanceService.submitAttendance(classId, date, getUserInfo(req));
@@ -275,6 +306,10 @@ const markStaffAttendance = async (req, res, next) => {
 
     if (!date || !attendanceData || !Array.isArray(attendanceData)) {
       return errorResponse(res, 'Missing required fields: date or attendanceData array', 400);
+    }
+
+    if (!(await ensureWorkingDay(res, date, 'Teachers'))) {
+      return;
     }
 
     const result = await attendanceService.markStaffAttendance(date, attendanceData);
@@ -440,9 +475,8 @@ const markSelfAttendance = async (req, res, next) => {
     const today = getStartOfDay(new Date());
 
     // Check if it's a working day
-    const isWorkingDay = await holidayService.isWorkingDay(today, 'Teachers');
-    if (!isWorkingDay) {
-      return errorResponse(res, 'Today is a non-working day (Holiday/Sunday). Attendance marking is disabled.', 403);
+    if (!(await ensureWorkingDay(res, today, 'Teachers'))) {
+      return;
     }
 
     const distance = calculateDistance(latitude, longitude, schoolLat, schoolLon);
