@@ -30,6 +30,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import TeacherDashboard from "../components/teacher-portal/TeacherDashboard";
 import CollectionPanel from "../components/collection/CollectionPanel";
+import DueLedgerModal from "../components/dashboard/DueLedgerModal";
 import {
   formatPaiseINR,
   formatPaymentCountToday,
@@ -1136,51 +1137,11 @@ const AdminDashboard = () => {
         </form>
       </AppModal>
 
-      {/* Pending Students Modal */}
-      <AppModal
+      {/* Pending Dues — Approved Due Ledger Overlay */}
+      <DueLedgerModal
         isOpen={isPendingStudentsModalOpen}
         onClose={() => setIsPendingStudentsModalOpen(false)}
-        title="Pending Fee Students List"
-        subtitle="Initiate fee collection directly for students with unpaid balances."
-        size="lg"
-      >
-        <AppTable
-          columns={[
-            { key: "fullName", header: "Student Name", sortable: true },
-            { key: "className", header: "Class", sortable: true },
-            {
-              key: "pendingAmount",
-              header: "Pending Amount",
-              align: "right",
-              render: (val) => (
-                <span className="font-extrabold text-rose-600">
-                  {formatToINR(val)}
-                </span>
-              ),
-            },
-            {
-              key: "actions",
-              header: "Action",
-              align: "center",
-              render: (_, row) => (
-                <AppButton
-                  size="xs"
-                  onClick={() => {
-                    setIsPendingStudentsModalOpen(false);
-                    navigate("/fees", {
-                      state: { searchStudentId: row.studentId },
-                    });
-                  }}
-                >
-                  Collect
-                </AppButton>
-              ),
-            },
-          ]}
-          data={pendingStudents}
-          rowKey="studentId"
-        />
-      </AppModal>
+      />
 
       {/* Pending Attendance Modal */}
       <AppModal
