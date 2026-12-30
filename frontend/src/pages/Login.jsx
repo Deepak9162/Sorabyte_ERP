@@ -73,36 +73,32 @@ const Login = () => {
       icon: GraduationCap,
       title: "Student Management",
       desc: "Complete profiles, roll numbers & academic tracking.",
-      color: "text-[#FF6B35] bg-orange-50 border-orange-100",
+      color: "erp-login-card-icon",
     },
     {
       icon: BookOpen,
       title: "Academics & Classes",
       desc: "Timetables, subject mapping & curriculum organization.",
-      color: "text-indigo-600 bg-indigo-50 border-indigo-100",
+      color: "erp-login-card-icon",
     },
     {
       icon: Wallet,
       title: "Fees & Finance",
       desc: "Seamless fee collection, transaction logs & instant receipts.",
-      color: "text-emerald-600 bg-emerald-50 border-emerald-100",
+      color: "erp-login-card-icon",
     },
     {
       icon: BarChart3,
       title: "Reports & Analytics",
       desc: "Real-time attendance insights & institutional metrics.",
-      color: "text-sky-600 bg-sky-50 border-sky-100",
+      color: "erp-login-card-icon",
     },
   ];
 
   return (
-    <div className="erp-login-page min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 font-sans selection:bg-[#FF6B35] selection:text-white">
-      <div className="erp-login-snow" aria-hidden="true">
-        {Array.from({ length: 16 }, (_, index) => (
-          <span key={index} className="erp-snowflake" />
-        ))}
-      </div>
-
+    <div
+      className="erp-login-page min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 font-sans selection:bg-[#4e5bc9] selection:text-white"
+    >
       {showPageLoader && (
         <div className="erp-login-loader" role="status" aria-label="Loading school portal">
           <div className="erp-login-loader-card">
@@ -115,7 +111,7 @@ const Login = () => {
       )}
 
       {/* Decorative Background Elements */}
-      <div className="absolute -top-24 -left-24 w-96 h-96 bg-orange-300/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -top-24 -left-24 w-96 h-96 bg-indigo-300/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-indigo-400/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-sky-200/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
@@ -125,8 +121,8 @@ const Login = () => {
         
         {/* Mobile-Only Header Branding (Displays top on mobile only) */}
         <div className="erp-login-mobile-brand lg:hidden space-y-3.5 animate-in fade-in slide-in-from-top-4 duration-700">
-          <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
-            <Sparkles size={14} className="text-[#FF6B35]" />
+          <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-100/80 border border-indigo-200/80 text-indigo-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
+            <Sparkles size={14} className="text-[#4e5bc9]" />
             Official ERP Portal
           </div>
 
@@ -138,7 +134,7 @@ const Login = () => {
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
                 Sorabyte Public School
               </h1>
-              <p className="text-xs sm:text-sm font-bold bg-gradient-to-r from-[#FF6B35] to-indigo-900 bg-clip-text text-transparent mt-0.5">
+              <p className="text-xs sm:text-sm font-bold bg-gradient-to-r from-[#4e5bc9] to-indigo-900 bg-clip-text text-transparent mt-0.5">
                 Nurturing Knowledge, Building Character
               </p>
             </div>
@@ -149,12 +145,12 @@ const Login = () => {
         <div className="erp-login-card-wrap lg:col-span-5 lg:order-2 animate-in fade-in slide-in-from-right-6 duration-700">
           <div className="erp-login-card bg-white/85 backdrop-blur-xl border border-white/90 rounded-3xl p-6 sm:p-9 shadow-2xl shadow-slate-900/10 relative overflow-hidden">
             {/* Top Accent Gradient Bar */}
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-slate-900 via-[#FF6B35] to-orange-400" />
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#22264d] via-[#4e5bc9] to-[#6d6af7]" />
 
             {/* Card Header */}
             <div className="space-y-2 mb-6">
               <div className="w-11 h-11 rounded-2xl bg-slate-900 flex items-center justify-center shadow-md text-white mb-3">
-                <ShieldCheck size={22} className="text-[#FF6B35]" />
+                <ShieldCheck size={22} className="text-[#a5b4ff]" />
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
                 Welcome Back
@@ -181,14 +177,14 @@ const Login = () => {
             <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
               {/* Email Input */}
               <div className="space-y-1.5">
-                <label htmlFor="login-email" className="erp-login-label text-xs font-black text-slate-700 uppercase tracking-wider block">
+                <label htmlFor="login-email" className="erp-login-label block">
                   Email Address
                 </label>
-                <div className="relative group">
-                  <Mail
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#FF6B35] transition-colors"
-                    size={18}
-                  />
+                <div className="erp-login-input-wrap relative group">
+                  <span className="erp-login-input-icon" aria-hidden="true">
+                    <Mail size={18} />
+                  </span>
+                  <span className="erp-login-input-divider" aria-hidden="true" />
                   <input
                     id="login-email"
                     autoComplete="username"
@@ -197,21 +193,21 @@ const Login = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    className="erp-login-input w-full pl-10 pr-4 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
+                    className="erp-login-input w-full outline-none transition-all"
                   />
                 </div>
               </div>
 
               {/* Password Input */}
               <div className="space-y-1.5">
-                <label htmlFor="login-password" className="erp-login-label text-xs font-black text-slate-700 uppercase tracking-wider block">
+                <label htmlFor="login-password" className="erp-login-label block">
                   Password
                 </label>
-                <div className="relative group">
-                  <Lock
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#FF6B35] transition-colors"
-                    size={18}
-                  />
+                <div className="erp-login-input-wrap relative group">
+                  <span className="erp-login-input-icon" aria-hidden="true">
+                    <Lock size={18} />
+                  </span>
+                  <span className="erp-login-input-divider" aria-hidden="true" />
                   <input
                     id="login-password"
                     autoComplete="current-password"
@@ -220,12 +216,12 @@ const Login = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className="erp-login-input w-full pl-10 pr-10 py-3 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#FF6B35] focus:ring-4 focus:ring-[#FF6B35]/15 transition-all shadow-inner"
+                    className="erp-login-input erp-login-input-password w-full outline-none transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#FF6B35] transition-colors p-1 focus:outline-none"
+                    className="erp-login-eye-btn"
                     tabIndex="0"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
@@ -238,39 +234,38 @@ const Login = () => {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full mt-2 py-3.5 px-6 bg-gradient-to-r from-[#FF6B35] to-[#FF8A3D] hover:from-[#e85a24] hover:to-[#ff7a2c] active:scale-[0.99] text-white font-bold text-sm sm:text-base rounded-xl shadow-lg shadow-orange-500/25 hover:shadow-xl hover:shadow-orange-500/35 hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2 group cursor-pointer border border-orange-400/30 disabled:opacity-75 disabled:cursor-not-allowed"
+                className="erp-login-submit w-full cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
-                  <>
+                  <span className="erp-login-submit-content">
                     <Loader2 size={20} className="animate-spin text-white" />
                     <span>Signing in...</span>
-                  </>
+                  </span>
                 ) : (
                   <>
-                    <span>Sign In Securely</span>
-                    <ArrowRight
-                      size={18}
-                      className="group-hover:translate-x-1 transition-transform"
-                    />
+                    <span className="erp-login-submit-label">Sign In Securely</span>
+                    <span className="erp-login-submit-arrow" aria-hidden="true">
+                      <ArrowRight size={18} />
+                    </span>
                   </>
                 )}
               </button>
             </form>
 
             {/* Footer Links inside Login Box */}
-            <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+            <div className="erp-login-card-footer mt-6 pt-5 space-y-2">
+              <div className="erp-login-copyright text-center">
                 <span>© 2026 Sorabyte Public School</span>
               </div>
 
               {/* Sorabyte Branding */}
-              <div className="text-center pt-2 border-t border-slate-100/60 text-[11px] font-bold text-slate-400">
-                Powered & Developed by{" "}
+              <div className="erp-login-credit text-center">
+                Powered &amp; Developed by{" "}
                 <a
                   href="https://www.sorabyte.in"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#FF6B35] hover:text-indigo-900 transition-colors font-black tracking-wide underline underline-offset-2"
+                  className="erp-login-credit-link"
                 >
                   Sorabyte
                 </a>
@@ -279,31 +274,31 @@ const Login = () => {
           </div>
         </div>
 
-        {/* Left Section: Desktop Full Branding & Mobile Feature Cards (Appears Third on Mobile, Left on Desktop) */}
-        <div className="erp-login-brand lg:col-span-7 lg:order-1 space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-left-6 duration-700">
+        {/* Left Section: Desktop Full Branding & Mobile Feature Cards */}
+        <div className="erp-login-brand lg:col-span-7 lg:order-1 space-y-6 sm:space-y-7">
           {/* Desktop Only Header & Logo */}
           <div className="erp-login-desktop-brand hidden lg:block space-y-4">
-            <div className="erp-login-mobile-badge inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-100/80 border border-orange-200/80 text-orange-700 text-xs font-bold uppercase tracking-wider backdrop-blur-md shadow-sm">
-              <Sparkles size={14} className="text-[#FF6B35]" />
+            <div className="erp-login-badge inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider">
+              <Sparkles size={14} />
               Official ERP Portal
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="p-1 bg-white rounded-2xl shadow-xl shadow-slate-200/60 border border-slate-100 shrink-0">
+              <div className="erp-login-logo-tile bg-white rounded-2xl shrink-0">
                 <SchoolLogo className="w-14 h-14 sm:w-16 sm:h-16" />
               </div>
               <div>
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
                   Sorabyte Public School
                 </h1>
-                <p className="text-sm sm:text-base font-bold bg-gradient-to-r from-[#FF6B35] to-indigo-900 bg-clip-text text-transparent mt-0.5">
+                <p className="erp-login-tagline text-sm sm:text-base font-bold mt-0.5">
                   Nurturing Knowledge, Building Character
                 </p>
               </div>
             </div>
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed max-w-xl">
+          <p className="erp-login-intro text-sm sm:text-base font-medium leading-relaxed max-w-xl">
             An integrated, enterprise-grade school management platform designed for students, parents, teachers, and administrators.
           </p>
 
@@ -312,20 +307,14 @@ const Login = () => {
             {featureCards.map((card, idx) => (
               <div
                 key={idx}
-                className="bg-white/70 backdrop-blur-md border border-white/80 p-4 rounded-2xl shadow-sm hover:shadow-md hover:border-orange-200/80 transition-all duration-300 hover:-translate-y-0.5 group flex gap-3.5 items-start"
+                className="erp-login-feature-card flex gap-3.5 items-start"
               >
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${card.color} shadow-sm group-hover:scale-105 transition-transform`}
-                >
+                <div className={`${card.color} shrink-0 flex items-center justify-center`}>
                   <card.icon size={20} />
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide group-hover:text-[#FF6B35] transition-colors">
-                    {card.title}
-                  </h4>
-                  <p className="text-[11px] font-semibold text-slate-500 leading-snug mt-0.5">
-                    {card.desc}
-                  </p>
+                  <h4>{card.title}</h4>
+                  <p>{card.desc}</p>
                 </div>
               </div>
             ))}
@@ -341,7 +330,7 @@ const Login = () => {
           href="https://www.sorabyte.in"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#FF6B35] hover:text-slate-900 font-extrabold transition-colors underline underline-offset-2"
+          className="text-[#4e5bc9] hover:text-[#22264d] font-extrabold transition-colors underline underline-offset-2"
         >
           Sorabyte
         </a>
