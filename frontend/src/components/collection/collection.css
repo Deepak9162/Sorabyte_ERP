@@ -809,3 +809,69 @@
     font-size: 13.5px;
   }
 }
+
+/* ==========================================================================
+   Today's Collection Module — Dark Mode ([data-theme="dark"])
+   ========================================================================== */
+[data-theme="dark"] .sb-coll {
+  --coll-canvas: #141726;
+  --coll-surface: #191d30;
+  --coll-card: #1e233a;
+  --coll-inset: #111422;
+  --coll-ink: #edf0fa;
+  --coll-deep: #f3f5fc;
+  --coll-sub: #b4bdd6;
+  --coll-muted: #828dab;
+  --coll-accent: #7c89f2;
+  --coll-accent-soft: rgba(107, 120, 230, 0.16);
+  --coll-accent-border: rgba(107, 120, 230, 0.34);
+  --coll-green: #4fd19d;
+  --coll-green-soft: #162f28;
+  --coll-green-border: #255846;
+  --coll-red: #f07b8c;
+  --coll-amber: #f2bb5a;
+  --coll-amber-soft: #312515;
+  --coll-border-light: rgba(148, 163, 214, 0.16);
+  --coll-border-subtle: rgba(148, 163, 214, 0.22);
+  --coll-border-hairline: rgba(148, 163, 214, 0.12);
+  --coll-shadow-sm: 4px 4px 12px rgba(7, 9, 18, 0.48), -3px -3px 10px rgba(42, 49, 78, 0.20);
+  --coll-shadow-inset: inset 2px 2px 5px rgba(6, 8, 16, 0.56), inset -2px -2px 5px rgba(42, 49, 78, 0.18);
+  --coll-shadow-modal: 0 26px 64px rgba(4, 6, 14, 0.72);
+}
+
+[data-theme="dark"] .sb-coll-card-link:hover {
+  box-shadow: 8px 10px 22px rgba(6, 8, 16, 0.60), -3px -3px 10px rgba(42, 49, 78, 0.22);
+}
+
+[data-theme="dark"] .sb-coll-icon-badge {
+  background: rgba(240, 123, 140, 0.15);
+}
+
+[data-theme="dark"] .sb-coll-backdrop {
+  background: rgba(6, 8, 16, 0.70);
+}
+
+[data-theme="dark"] .sb-coll-panel {
+  border-color: rgba(148, 163, 214, 0.22);
+}
+
+[data-theme="dark"] .sb-coll-date-btn:hover:enabled {
+  background: #252b48;
+  border-color: var(--coll-accent-border);
+}
+
+[data-theme="dark"] .sb-coll-calendar {
+  box-shadow: 0 18px 44px rgba(4, 6, 14, 0.72);
+}
+
+[data-theme="dark"] .sb-coll-calendar-grid button[aria-pressed="true"] {
+  background: #6b78e6;
+  border-color: #6b78e6;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .sb-coll-skeleton,
+[data-theme="dark"] .sb-coll-skel {
+  background: linear-gradient(90deg, #1b2036 25%, #252c49 50%, #1b2036 75%);
+  background-size: 200% 100%;
+}
