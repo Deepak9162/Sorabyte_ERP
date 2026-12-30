@@ -31,7 +31,8 @@ import {
   Plus,
   Trash2,
   Tag,
-  MessageCircle
+  MessageCircle,
+  Loader2
 } from "lucide-react";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -192,24 +193,13 @@ const FeeCollection = () => {
   const [waiverEffectiveUntil, setWaiverEffectiveUntil] = useState("");
   const [waiverRemarks, setWaiverRemarks] = useState("");
   const [savingFeeWaiver, setSavingFeeWaiver] = useState(false);
-  const [receiptShareUrl, setReceiptShareUrl] = useState("");
+  const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
 
   useEffect(() => {
     if (!isSuccessModalOpen || !transaction?._id) {
-      setReceiptShareUrl("");
       return undefined;
     }
     let cancelled = false;
-    const loadShareLink = async () => {
-      try {
-        const res = await api.get(`/fees/receipt/${transaction._id}/share-link`);
-        if (!cancelled && res.data?.success && res.data.data?.url) {
-          setReceiptShareUrl(res.data.data.url);
-        }
-      } catch (error) {
-        console.warn("Unable to generate receipt share link:", error.message);
-      }
-    };
     const refreshWhatsAppStatus = async () => {
       try {
         const response = await api.get(`/fees/whatsapp-status/${transaction._id}`);
@@ -219,7 +209,6 @@ const FeeCollection = () => {
         console.warn("Unable to refresh WhatsApp notification status:", error.message);
       }
     };
-    loadShareLink();
     refreshWhatsAppStatus();
     const timer = setInterval(refreshWhatsAppStatus, 5000);
     return () => {
@@ -2726,7 +2715,10 @@ const FeeCollection = () => {
               </Button>
               <button
                 type="button"
-                onClick={() => {
+                disabled={sharingWhatsApp}
+                onClick={async () => {
+                  if (sharingWhatsApp) return;
+
                   const rawPhone =
                     student?.phone ||
                     student?.parentPhone ||
@@ -2768,47 +2760,165 @@ const FeeCollection = () => {
                       })
                     : "";
 
-                  const message = [
-                    "*LITTLE FLOWER ENGLISH SCHOOL*",
-                    "Fee Payment Receipt",
-                    "",
-                    "Dear Parent,",
-                    `Thank you! Fee payment for *${sName}* has been received.`,
-                    "",
-                    `• Receipt No.: ${receiptNo}`,
-                    `• Student: ${sName}${rawClass ? ` (Class ${rawClass}${sRoll ? ` · Roll ${sRoll}` : ""})` : ""}`,
-                    `• Fee Month(s): ${monthsStr}`,
-                    `• Amount Paid: ${paidAmt}`,
-                    `• Payment Mode: ${mode}`,
-                    paidDate ? `• Payment Date: ${paidDate}` : null,
-                    `• Session: ${academicYear}`,
-                    "",
-                    receiptShareUrl
-                      ? `📄 *Download Official PDF Receipt:*\n${receiptShareUrl}`
-                      : "_(Please attach the downloaded Fee Receipt PDF.)_",
-                    "",
-                    "Thank you,",
-                    "Finance Department",
-                    "Little Flower English School",
-                  ]
-                    .filter((line) => line !== null)
-                    .join("\n");
+                  const buildReceiptMessage = (attachmentNote) =>
+                    [
+                      "*LITTLE FLOWER ENGLISH SCHOOL*",
+                      "Fee Payment Receipt",
+                      "",
+                      "Dear Parent,",
+                      `Thank you! Fee payment for *${sName}* has been received.`,
+                      "",
+                      `• Receipt No.: ${receiptNo}`,
+                      `• Student: ${sName}${rawClass ? ` (Class ${rawClass}${sRoll ? ` · Roll ${sRoll}` : ""})` : ""}`,
+                      `• Fee Month(s): ${monthsStr}`,
+                      `• Amount Paid: ${paidAmt}`,
+                      `• Payment Mode: ${mode}`,
+                      paidDate ? `• Payment Date: ${paidDate}` : null,
+                      `• Session: ${academicYear}`,
+                      "",
+                      attachmentNote,
+                      "",
+                      "Thank you,",
+                      "Finance Department",
+                      "Little Flower English School",
+                    ]
+                      .filter((line) => line !== null)
+                      .join("\n");
 
-                  // Open parent's WhatsApp chat synchronously to avoid popup blockers
-                  const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
-                  window.open(waUrl, "_blank", "noopener,noreferrer");
+                  const safeReceiptKey = String(receiptNo || "")
+                    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+                    .replace(/^-+|-+$/g, "");
+                  const desiredFileName =
+                    safeReceiptKey && safeReceiptKey !== "N-A"
+                      ? safeReceiptKey.toLowerCase().startsWith("receipt-")
+                        ? `${safeReceiptKey}.pdf`
+                        : `Receipt-${safeReceiptKey}.pdf`
+                      : `Receipt-${sName.replace(/[^a-zA-Z0-9]+/g, "_")}.pdf`;
 
-                  if (receiptShareUrl) {
-                    addToast(`WhatsApp opened for ${student?.phone || waPhone} with direct PDF download link!`, "success");
-                  } else {
-                    receiptRef.current?.handleDownload();
-                    addToast(`WhatsApp opened for ${student?.phone || waPhone}. PDF downloaded — attach & send!`, "info");
+                  const isMobileDevice =
+                    typeof navigator !== "undefined" &&
+                    (typeof navigator.userAgentData?.mobile === "boolean"
+                      ? navigator.userAgentData.mobile
+                      : /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(navigator.userAgent || ""));
+
+                  const triggerBlobDownload = (blob, fileName) => {
+                    const url = window.URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.setAttribute("download", fileName);
+                    link.style.display = "none";
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => window.URL.revokeObjectURL(url), 15000);
+                  };
+
+                  const openDesktopWhatsAppFallback = (pdfBlob, fileName, preOpenedTab) => {
+                    const desktopMessage = buildReceiptMessage(
+                      "_(Please attach the downloaded Fee Receipt PDF.)_"
+                    );
+                    const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(desktopMessage)}`;
+
+                    // 1. Download the generated PDF file
+                    triggerBlobDownload(pdfBlob, fileName);
+
+                    // 2. Open WhatsApp Web with prefilled message
+                    let opened = false;
+                    if (preOpenedTab && !preOpenedTab.closed) {
+                      try {
+                        preOpenedTab.location.replace(waUrl);
+                        opened = true;
+                      } catch {
+                        preOpenedTab.close();
+                      }
+                    }
+                    if (!opened) {
+                      const newTab = window.open(waUrl, "_blank", "noopener,noreferrer");
+                      opened = Boolean(newTab);
+                    }
+
+                    // 3. Honest user notification
+                    if (opened) {
+                      addToast(
+                        "Receipt PDF downloaded successfully. Please attach the downloaded PDF before sending.",
+                        "info"
+                      );
+                    } else {
+                      addToast(
+                        "Receipt PDF downloaded successfully. Popup was blocked — please open WhatsApp manually and attach the PDF.",
+                        "warning"
+                      );
+                    }
+                  };
+
+                  // On desktop, reserve a blank tab synchronously inside the click gesture
+                  // so Chrome/Edge won't block WhatsApp Web after async PDF generation.
+                  let desktopWaTab = null;
+                  if (!isMobileDevice) {
+                    try {
+                      desktopWaTab = window.open("", "_blank");
+                      if (desktopWaTab) {
+                        desktopWaTab.opener = null;
+                        desktopWaTab.document.title = "Opening WhatsApp...";
+                      }
+                    } catch {
+                      desktopWaTab = null;
+                    }
+                  }
+
+                  setSharingWhatsApp(true);
+                  try {
+                    const pdfResult = await receiptRef.current?.getReceiptPdfFile(desiredFileName);
+                    if (!pdfResult || !pdfResult.blob) {
+                      if (desktopWaTab && !desktopWaTab.closed) desktopWaTab.close();
+                      addToast("Failed to generate receipt PDF. Please try again.", "error");
+                      return;
+                    }
+
+                    const { file, blob, fileName } = pdfResult;
+                    const canSharePdfOnMobile =
+                      isMobileDevice &&
+                      Boolean(file) &&
+                      typeof navigator.share === "function" &&
+                      typeof navigator.canShare === "function" &&
+                      navigator.canShare({ files: [file] });
+
+                    if (canSharePdfOnMobile) {
+                      const mobileMessage = buildReceiptMessage("_(Fee Receipt PDF is attached.)_");
+                      try {
+                        await navigator.share({
+                          files: [file],
+                          title: fileName.replace(/\.pdf$/i, ""),
+                          text: mobileMessage,
+                        });
+                        addToast("Receipt PDF shared successfully!", "success");
+                        return;
+                      } catch (shareErr) {
+                        if (shareErr?.name === "AbortError") {
+                          addToast("Receipt sharing cancelled.", "info");
+                          return;
+                        }
+                        console.warn("Native file share failed, falling back to download + wa.me:", shareErr);
+                      }
+                    }
+
+                    openDesktopWhatsAppFallback(blob, fileName, desktopWaTab);
+                  } catch (error) {
+                    if (desktopWaTab && !desktopWaTab.closed) desktopWaTab.close();
+                    console.error("WhatsApp receipt share error:", error);
+                    addToast("Unable to share receipt PDF. Please try Download PDF.", "error");
+                  } finally {
+                    setSharingWhatsApp(false);
                   }
                 }}
-                className="col-span-2 sm:col-span-1 sm:flex-1 py-2.5 sm:py-3.5 px-3 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white text-[11px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-emerald-950/20 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 sm:flex-1 py-2.5 sm:py-3.5 px-3 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] disabled:opacity-70 disabled:cursor-wait text-white text-[11px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-emerald-950/20 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                <MessageCircle size={15} className="shrink-0" />
-                <span>WhatsApp</span>
+                {sharingWhatsApp ? (
+                  <Loader2 size={15} className="shrink-0 animate-spin" />
+                ) : (
+                  <MessageCircle size={15} className="shrink-0" />
+                )}
+                <span>{sharingWhatsApp ? "Preparing..." : "WhatsApp"}</span>
               </button>
             </div>
             <Button

@@ -177,10 +177,72 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
     }
   };
 
-  // Expose handlePrint and handleDownload to parent via ref
+  // ── Shared PDF Blob / File generator (used by WhatsApp Web Share API) ──
+  const buildSafeFileName = (customFileName) => {
+    if (customFileName) {
+      const cleaned = String(customFileName).replace(/[<>:"/\\|?*]+/g, "-").trim();
+      if (cleaned) return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
+    }
+    const rawReceipt = String(receiptNo || "").trim();
+    if (rawReceipt && rawReceipt !== "N/A") {
+      const cleanedReceipt = rawReceipt.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      if (cleanedReceipt) {
+        return cleanedReceipt.toLowerCase().startsWith("receipt-")
+          ? `${cleanedReceipt}.pdf`
+          : `Receipt-${cleanedReceipt}.pdf`;
+      }
+    }
+    const cleanedName = String(studentName || "Student")
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    return `Receipt-${cleanedName || "Student"}.pdf`;
+  };
+
+  const getReceiptPdfFile = async (customFileName) => {
+    const fileName = buildSafeFileName(customFileName);
+    let blob = null;
+
+    // Fast, crisp client-side PDF generation (scale=2 JPEG stays well inside mobile share limits)
+    const pdf = await generatePDF({ scale: 2, format: "JPEG", quality: 0.92 });
+    if (pdf) {
+      blob = pdf.output("blob");
+    }
+
+    // Fallback to existing server-side free PDF endpoint if client-side canvas fails
+    if (!blob || blob.size === 0) {
+      try {
+        const downloadId =
+          transaction._id || transaction.mongoId || transaction.id;
+        if (downloadId) {
+          const res = await api.get(`/fees/receipt/${downloadId}`, {
+            responseType: "blob",
+          });
+          if (res?.data && res.data.size > 0) {
+            blob = new Blob([res.data], { type: "application/pdf" });
+          }
+        }
+      } catch (srvError) {
+        console.error("Server-side PDF fallback failed:", srvError);
+      }
+    }
+
+    if (!blob || blob.size === 0) {
+      return null;
+    }
+
+    const file =
+      typeof File === "function"
+        ? new File([blob], fileName, { type: "application/pdf" })
+        : null;
+
+    return { file, blob, fileName };
+  };
+
+  // Expose handlePrint, handleDownload, and getReceiptPdfFile to parent via ref
   useImperativeHandle(ref, () => ({
     handlePrint,
     handleDownload,
+    getReceiptPdfFile,
   }));
 
   // ── Print Receipt: Generate PDF → open in hidden iframe → trigger print ──
