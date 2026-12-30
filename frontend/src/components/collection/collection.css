@@ -1,7 +1,31 @@
-/* Scoped styles for Sorabyte Today's Collection Module (Phase 01+) */
+/* Scoped styles for Today's Collection Module — synced to Soft Lavender-White & Deep Indigo Dashboard Theme */
 .sb-coll {
-  color: #2c201c;
-  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+  --coll-canvas: #e9ecf5;
+  --coll-surface: #eef0f8;
+  --coll-card: #f5f7fc;
+  --coll-inset: #e4e8f2;
+  --coll-ink: #1f2440;
+  --coll-deep: #22264d;
+  --coll-sub: #565f7d;
+  --coll-muted: #7c85a3;
+  --coll-accent: #4e5bc9;
+  --coll-accent-soft: rgba(78, 91, 201, 0.11);
+  --coll-accent-border: #cbd2f3;
+  --coll-green: #1f7a55;
+  --coll-green-soft: rgba(31, 122, 85, 0.10);
+  --coll-green-border: rgba(31, 122, 85, 0.28);
+  --coll-red: #b63d4d;
+  --coll-amber: #9a6518;
+  --coll-amber-soft: rgba(154, 101, 24, 0.11);
+  --coll-border-light: rgba(255, 255, 255, 0.90);
+  --coll-border-subtle: rgba(163, 173, 198, 0.28);
+  --coll-border-hairline: rgba(163, 173, 198, 0.20);
+  --coll-shadow-sm: 4px 4px 10px rgba(174, 183, 207, 0.36), -4px -4px 10px rgba(255, 255, 255, 0.88);
+  --coll-shadow-inset: inset 2px 2px 5px rgba(172, 181, 204, 0.34), inset -2px -2px 5px rgba(255, 255, 255, 0.84);
+  --coll-shadow-modal: 0 24px 56px rgba(27, 31, 64, 0.28);
+
+  color: var(--coll-ink);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
   line-height: 1.45;
   box-sizing: border-box;
@@ -30,7 +54,7 @@
 
 .sb-coll button:focus-visible,
 .sb-coll input:focus-visible {
-  outline: 2px solid #a04632;
+  outline: 2px solid var(--coll-accent);
   outline-offset: 3px;
 }
 
@@ -56,11 +80,11 @@
 
 .sb-coll-card {
   position: relative;
-  background: #ffffff;
-  border: 1px solid #e8ddca;
+  background: var(--coll-card);
+  border: 1px solid var(--coll-border-light);
   border-radius: 18px;
   padding: 22px;
-  box-shadow: 0 1px 1px #392c1710;
+  box-shadow: var(--coll-shadow-sm);
 }
 
 .sb-coll-icon-badge {
@@ -72,8 +96,8 @@
   width: 42px;
   height: 42px;
   border-radius: 13px;
-  background: #fff0f3;
-  color: #c4224f;
+  background: rgba(182, 61, 77, 0.10);
+  color: var(--coll-red);
 }
 
 .sb-coll-icon-badge .sb-ui-icon {
@@ -83,18 +107,18 @@
 }
 
 .sb-coll-icon-badge.is-indigo {
-  background: #fff4ed;
-  color: #c2410c;
+  background: var(--coll-accent-soft);
+  color: var(--coll-accent);
 }
 
 .sb-coll-icon-badge.is-emerald {
-  background: #ecfdf5;
-  color: #047857;
+  background: var(--coll-green-soft);
+  color: var(--coll-green);
 }
 
 .sb-coll-icon-badge.is-amber {
-  background: #fefce8;
-  color: #a16207;
+  background: var(--coll-amber-soft);
+  color: var(--coll-amber);
 }
 
 .sb-coll-card-link {
@@ -104,17 +128,17 @@
 
 .sb-coll-card-link:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px #392c1714;
+  box-shadow: 6px 8px 18px rgba(174, 183, 207, 0.46), -4px -4px 10px rgba(255, 255, 255, 0.92);
 }
 
 .sb-coll-card-link:focus-visible {
-  outline: 2px solid #a04632;
+  outline: 2px solid var(--coll-accent);
   outline-offset: 3px;
 }
 
 .sb-coll-label {
   display: block;
-  color: #756b57;
+  color: var(--coll-sub);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -127,7 +151,7 @@
   font-size: 36px;
   font-weight: 700;
   line-height: 1.2;
-  color: #2c201c;
+  color: var(--coll-deep);
   margin-top: 2px;
   padding-right: 48px;
   font-variant-numeric: tabular-nums;
@@ -139,7 +163,7 @@
   width: 140px;
   margin-top: 6px;
   border-radius: 10px;
-  background: linear-gradient(90deg, #f3efe6 25%, #ebe4d7 50%, #f3efe6 75%);
+  background: linear-gradient(90deg, #e4e8f2 25%, #edf0f8 50%, #e4e8f2 75%);
   background-size: 200% 100%;
   animation: sb-coll-shimmer 1.25s ease-in-out infinite;
 }
@@ -154,16 +178,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border-top: 1px solid #f0e9dd;
+  border-top: 1px solid var(--coll-border-hairline);
   margin-top: 20px;
   padding-top: 14px;
   font-size: 14px;
-  color: #2c201c;
+  color: var(--coll-ink);
 }
 
 .sb-coll-live {
-  background: #f3efe6;
-  color: #2c201c;
+  background: var(--coll-green-soft);
+  color: var(--coll-green);
   border-radius: 8px;
   padding: 0 9px;
   font-size: 13px;
@@ -177,16 +201,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: #9f3c39;
+  color: var(--coll-red);
   font-size: 13px;
   font-weight: 600;
 }
 
 .sb-coll-retry {
-  border: 1px solid #e5dac9;
+  border: 1px solid var(--coll-border-subtle);
   border-radius: 8px;
-  background: #ffffff;
-  color: #2c201c;
+  background: var(--coll-card);
+  color: var(--coll-ink);
   font-size: 12.5px;
   font-weight: 700;
   padding: 4px 10px;
@@ -194,7 +218,7 @@
 }
 
 .sb-coll-retry:hover:enabled {
-  background: #f2ede4;
+  background: var(--coll-inset);
 }
 
 .sb-coll-open {
@@ -209,7 +233,7 @@
   text-underline-offset: 2px;
   font-weight: 750;
   font-size: 14.5px;
-  color: #2c201c;
+  color: var(--coll-accent);
 }
 
 .sb-coll-open-wrap {
@@ -232,74 +256,78 @@
   align-items: flex-start;
   justify-content: center;
   padding: 28px 16px;
-  background: rgba(44, 32, 28, 0.36);
+  background: rgba(27, 31, 64, 0.36);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   overflow-y: auto;
 }
 
 .sb-coll-panel {
   width: 100%;
   max-width: 800px;
-  background: #f6f5f3;
-  border: 1px solid #e8ddca;
-  border-radius: 20px;
+  background: var(--coll-canvas);
+  border: 1px solid var(--coll-border-light);
+  border-radius: 22px;
   overflow: visible;
-  box-shadow: 0 12px 36px #30241812;
+  box-shadow: var(--coll-shadow-modal);
   margin: auto 0;
 }
 
 .sb-coll-panel-header {
   position: relative;
-  border-radius: 19px 19px 0 0;
-  padding: 19px 54px 15px 18px;
-  background: #ffffff;
-  border-bottom: 1px solid #eee8df;
+  border-radius: 21px 21px 0 0;
+  padding: 19px 56px 15px 20px;
+  background: var(--coll-surface);
+  border-bottom: 1px solid var(--coll-border-hairline);
 }
 
 .sb-coll-panel-header h1 {
   margin: 0;
-  font-size: 23px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.5px;
-  line-height: 1.2;
-  color: #2c201c;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--coll-deep);
 }
 
 .sb-coll-panel-header p {
   margin: 2px 0 0;
-  font-size: 14.5px;
+  font-size: 14px;
 }
 
 .sb-coll-muted {
-  color: #756b57;
+  color: var(--coll-sub);
 }
 
 .sb-coll-close {
   position: absolute;
-  right: 15px;
-  top: 12px;
-  border: 0;
-  background: transparent;
-  color: #756b57;
+  right: 16px;
+  top: 15px;
+  border: 1px solid var(--coll-border-light);
+  background: var(--coll-card);
+  box-shadow: var(--coll-shadow-sm);
+  color: var(--coll-sub);
   display: grid;
   place-items: center;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 10px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .sb-coll-close:hover {
-  background: #f3efe6;
-  color: #2c201c;
+  background: var(--coll-inset);
+  color: var(--coll-ink);
 }
 
 .sb-coll-close .sb-ui-icon {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
 }
 
 .sb-coll-inner {
-  padding: 14px 16px 16px;
+  padding: 16px 18px 18px;
 }
 
 /* Toolbar */
@@ -311,10 +339,11 @@
   gap: 12px;
   flex-wrap: nowrap;
   margin-bottom: 14px;
-  padding: 5px;
-  border: 1px solid #eae2d6;
-  border-radius: 12px;
-  background: #ffffff;
+  padding: 6px;
+  border: 1px solid var(--coll-border-light);
+  border-radius: 14px;
+  background: var(--coll-card);
+  box-shadow: var(--coll-shadow-sm);
 }
 
 .sb-coll-date {
@@ -327,12 +356,19 @@
   align-items: center;
   gap: 8px;
   min-height: 38px;
-  border: 0;
-  border-radius: 8px;
-  padding: 7px 9px;
-  background: #f6f2eb;
-  font-weight: 750;
+  border: 1px solid var(--coll-border-subtle);
+  border-radius: 10px;
+  padding: 7px 11px;
+  background: var(--coll-inset);
+  box-shadow: var(--coll-shadow-inset);
+  color: var(--coll-ink);
+  font-weight: 700;
   white-space: nowrap;
+}
+
+.sb-coll-date-btn:hover:enabled {
+  background: #ffffff;
+  border-color: var(--coll-accent-border);
 }
 
 .sb-coll-date-icon,
@@ -340,7 +376,7 @@
 .sb-coll-export-icon {
   display: inline-flex;
   align-items: center;
-  color: #705d48;
+  color: var(--coll-sub);
   font-size: 16px;
   line-height: 1;
 }
@@ -352,32 +388,35 @@
 
 .sb-coll-downloads {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .sb-coll-export-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 38px;
-  border: 0;
-  border-radius: 9px;
-  background: #ffffff;
-  padding: 6px 8px;
-  font-weight: 700;
+  border: 1px solid var(--coll-border-subtle);
+  border-radius: 10px;
+  background: var(--coll-card);
+  padding: 6px 11px;
+  font-weight: 600;
+  color: var(--coll-ink);
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .sb-coll-export-btn:hover:enabled {
-  background: #f2ede4;
+  background: var(--coll-inset);
+  border-color: var(--coll-accent-border);
 }
 
 .sb-coll-export-icon.sb-is-pdf {
-  color: #9f3c39;
+  color: var(--coll-red);
 }
 
 .sb-coll-export-icon.sb-is-excel {
-  color: #146348;
+  color: var(--coll-green);
 }
 
 /* Popover Calendar (Phase 03) */
@@ -389,10 +428,10 @@
   width: min(308px, calc(100vw - 74px));
   margin: 0;
   padding: 12px;
-  border: 1px solid #e5dac9;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 12px 32px #392c1733;
+  border: 1px solid var(--coll-border-light);
+  border-radius: 14px;
+  background: var(--coll-card);
+  box-shadow: 0 16px 38px rgba(27, 31, 64, 0.22);
 }
 
 .sb-coll-calendar-bar {
@@ -405,7 +444,7 @@
 .sb-coll-calendar-bar strong {
   font-size: 14.5px;
   font-weight: 700;
-  color: #2c201c;
+  color: var(--coll-deep);
 }
 
 .sb-coll-calendar-bar button {
@@ -414,14 +453,14 @@
   min-width: 32px;
   min-height: 32px;
   padding: 4px;
-  border: 1px solid #e5dac9;
+  border: 1px solid var(--coll-border-subtle);
   border-radius: 8px;
-  background: #ffffff;
-  color: #2c201c;
+  background: var(--coll-card);
+  color: var(--coll-ink);
 }
 
 .sb-coll-calendar-bar button:hover:enabled {
-  background: #f3efe6;
+  background: var(--coll-inset);
 }
 
 .sb-coll-calendar-grid {
@@ -433,7 +472,8 @@
 
 .sb-coll-calendar-grid span {
   font-size: 12px;
-  color: #756b57;
+  color: var(--coll-muted);
+  font-weight: 600;
   padding: 4px 0;
 }
 
@@ -442,25 +482,26 @@
   padding: 5px 0;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: #ffffff;
-  color: #2c201c;
+  background: transparent;
+  color: var(--coll-ink);
   font-size: 14px;
 }
 
 .sb-coll-calendar-grid button:hover:enabled {
-  background: #f3efe6;
+  background: var(--coll-inset);
 }
 
 .sb-coll-calendar-grid button[aria-pressed="true"] {
-  background: #f1eee6;
-  border-color: #9a8261;
-  font-weight: 800;
+  background: var(--coll-accent);
+  border-color: var(--coll-accent);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 /* Status */
 .sb-coll-status {
   font-size: 13px;
-  color: #756b57;
+  color: var(--coll-sub);
   margin: 0 0 12px;
 }
 
@@ -477,18 +518,19 @@
 }
 
 .sb-coll-sum-card {
-  border: 1px solid #dceee4;
-  background: #f0f9f3;
-  padding: 14px;
-  border-radius: 15px;
-  color: #09624b;
+  border: 1px solid var(--coll-green-border);
+  background: var(--coll-green-soft);
+  padding: 14px 16px;
+  border-radius: 16px;
+  color: var(--coll-green);
   min-width: 0;
 }
 
 .sb-coll-sum-card.sb-is-count {
-  background: #fcfaf4;
-  border-color: #ebdcbe;
-  color: #382621;
+  background: var(--coll-card);
+  border-color: var(--coll-accent-border);
+  color: var(--coll-deep);
+  box-shadow: var(--coll-shadow-sm);
 }
 
 .sb-coll-sum-card > span {
@@ -496,16 +538,21 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 11.5px;
+  font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.25;
 }
 
+.sb-coll-sum-card.sb-is-count > span {
+  color: var(--coll-accent);
+}
+
 .sb-coll-sum-card strong {
   display: block;
+  margin-top: 2px;
   font-size: 25px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -519,7 +566,7 @@
   height: min(400px, 52dvh);
   min-height: 280px;
   overflow: auto;
-  padding-right: 0;
+  padding: 2px 2px 4px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -530,12 +577,13 @@
 
 /* Shimmer Skeleton Cards (prevents modal jump during load/date switch) */
 .sb-coll-skeleton-card {
-  background: #ffffff;
-  border: 1px solid #e8ddca;
+  background: var(--coll-card);
+  border: 1px solid var(--coll-border-light);
   border-radius: 18px;
   padding: 16px;
   display: grid;
   gap: 10px;
+  box-shadow: var(--coll-shadow-sm);
 }
 
 .sb-coll-skeleton-row {
@@ -547,7 +595,7 @@
 
 .sb-coll-skeleton-divider {
   height: 1px;
-  background: #eee8df;
+  background: var(--coll-border-hairline);
   margin-top: 2px;
 }
 
@@ -559,7 +607,7 @@
 
 .sb-coll-skel {
   border-radius: 8px;
-  background: linear-gradient(90deg, #f3efe8 25%, #ebe4d8 50%, #f3efe8 75%);
+  background: linear-gradient(90deg, #e4e8f2 25%, #edf0f8 50%, #e4e8f2 75%);
   background-size: 200% 100%;
   animation: sb-coll-shimmer 1.3s ease-in-out infinite;
 }
@@ -596,11 +644,11 @@
 }
 
 .sb-coll-payment {
-  background: #ffffff;
-  border: 1px solid #e8ddca;
+  background: var(--coll-card);
+  border: 1px solid var(--coll-border-light);
   border-radius: 18px;
-  padding: 16px;
-  box-shadow: 0 1px 1px #392c1710;
+  padding: 16px 18px;
+  box-shadow: var(--coll-shadow-sm);
 }
 
 .sb-coll-payment header {
@@ -611,42 +659,46 @@
   padding: 0;
   border: 0;
   background: none;
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 16.5px;
+  font-weight: 700;
 }
 
 .sb-coll-student-name {
   min-width: 0;
+  color: var(--coll-deep);
   overflow-wrap: anywhere;
 }
 
 .sb-coll-payment-amount {
-  color: #156b36;
+  color: var(--coll-green);
   flex-shrink: 0;
   white-space: nowrap;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
 .sb-coll-class-line {
   font-size: 13px;
   font-weight: 700;
-  color: #9d3f20;
+  color: var(--coll-accent);
   margin: 0;
-  padding-top: 1px;
+  padding-top: 2px;
 }
 
 .sb-coll-class-line span {
-  color: #756b57;
+  color: var(--coll-sub);
+  font-weight: 600;
 }
 
 .sb-coll-payment dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px 16px;
-  border-top: 1px solid #eee8df;
+  border-top: 1px solid var(--coll-border-hairline);
   padding-top: 10px;
   margin: 10px 0 0;
-  font-size: 14px;
+  font-size: 13.5px;
+  color: var(--coll-ink);
 }
 
 .sb-coll-payment dl > div {
@@ -661,7 +713,13 @@
 }
 
 .sb-coll-payment dt {
-  font-weight: 750;
+  font-weight: 700;
+  color: var(--coll-sub);
+}
+
+.sb-coll-payment dd {
+  color: var(--coll-ink);
+  font-weight: 500;
 }
 
 .sb-coll-payment dt .sb-ui-icon,
@@ -669,21 +727,25 @@
   width: 14px;
   height: 14px;
   margin-right: 5px;
-  color: #85745e;
+  color: var(--coll-accent);
   vertical-align: -2px;
 }
 
 .sb-coll-paid-time {
   margin: 9px 0 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: #756b57;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--coll-muted);
 }
 
 .sb-coll-empty {
-  padding: 20px;
+  padding: 28px 20px;
   text-align: center;
-  color: #756b57;
+  color: var(--coll-sub);
+  background: var(--coll-card);
+  border: 1px solid var(--coll-border-subtle);
+  border-radius: 16px;
+  box-shadow: var(--coll-shadow-inset);
   margin: 0;
 }
 
@@ -709,6 +771,6 @@
   .sb-coll-date-btn,
   .sb-coll-export-btn {
     font-size: 13px;
-    padding-inline: 6px;
+    padding-inline: 8px;
   }
 }
