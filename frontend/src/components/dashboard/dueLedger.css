@@ -938,7 +938,7 @@
 
 .lfes-dl-textarea {
   width: 100%;
-  min-height: 164px;
+  min-height: 290px;
   resize: vertical;
   border-radius: 14px;
   background: var(--dl-bg-input-light);
@@ -1281,7 +1281,7 @@
   }
 
   .lfes-dl-textarea {
-    min-height: 158px;
+    min-height: 260px;
     font-size: 0.81rem;
   }
 

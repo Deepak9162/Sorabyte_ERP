@@ -62,22 +62,65 @@ const padRoll = (roll) => {
   return /^\d+$/.test(str) ? str.padStart(2, "0") : str;
 };
 
+const getSchoolShortCode = (name) => {
+  const words = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return "SCHOOL";
+  return words.map((w) => w[0]).join("").toUpperCase();
+};
+
 const buildHindiReminder = (studentName, selectedMonths, schoolName) => {
+  const headerName = String(schoolName || "SCHOOL OFFICE").toUpperCase();
+  const shortCode = getSchoolShortCode(schoolName);
+  const divider = "━━━━━━━━━━━━━━━━━━━━";
+
   if (!selectedMonths.length) {
-    return `आदरणीय अभिभावक,\nकृपया संदेश में शामिल करने के लिए कम से कम एक बकाया महीना चुनें।\nधन्यवाद,\n${schoolName}`;
+    return [
+      headerName,
+      divider,
+      "",
+      "विद्यालय शुल्क बकाया सूचना",
+      "",
+      "कृपया संदेश में शामिल करने के लिए कम से कम एक बकाया महीना चुनें।",
+      "",
+      "FINANCE DEPARTMENT",
+      shortCode,
+    ].join("\n");
   }
+
   const lines = selectedMonths.map(
-    (m) => `${m.month}: ${formatToINR(m.due)}`,
+    (m) => `• ${m.month}: ${formatToINR(m.due)}`,
   );
   const total = selectedMonths.reduce((sum, m) => sum + m.due, 0);
+
   return [
+    headerName,
+    divider,
+    "",
+    "विद्यालय शुल्क बकाया सूचना",
+    "",
     "आदरणीय अभिभावक,",
-    `आपको सूचित किया जाता है कि आपके बच्चे ${studentName} की निम्नलिखित महीनों की विद्यालय फीस बकाया है:`,
+    "",
+    `आपको सूचित किया जाता है कि आपके बच्चे ${studentName} की विद्यालय फीस निम्नलिखित महीनों के लिए बकाया है:`,
+    "",
+    "बकाया फीस का विवरण:",
+    "",
     ...lines,
+    "",
+    divider,
     `कुल बकाया राशि: ${formatToINR(total)}`,
-    "कृपया जल्द से जल्द फीस जमा करें।",
-    "धन्यवाद,",
-    schoolName,
+    divider,
+    "",
+    "अतः आपसे अनुरोध है कि कृपया विद्यालय की बकाया फीस यथाशीघ्र जमा करने की कृपा करें।",
+    "",
+    "फीस से संबंधित किसी भी जानकारी या स्पष्टीकरण के लिए विद्यालय कार्यालय से संपर्क करें।",
+    "",
+    "आपके सहयोग के लिए धन्यवाद।",
+    "",
+    "FINANCE DEPARTMENT",
+    shortCode,
   ].join("\n");
 };
 
