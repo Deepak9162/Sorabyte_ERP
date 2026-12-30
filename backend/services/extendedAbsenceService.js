@@ -41,7 +41,7 @@ class ExtendedAbsenceService {
 
       // Single query 1: Fetch active students
       const students = await Student.find(studentFilter)
-        .select('fullName rollNumber class admissionNumber studentId')
+        .select('fullName rollNumber class admissionNumber studentId phone emergencyContact')
         .populate('class', 'name section')
         .lean();
 
@@ -145,6 +145,7 @@ class ExtendedAbsenceService {
             admissionNo: student.admissionNumber || student.studentId || 'N/A',
             className: formattedClass,
             classId: student.class?._id || null,
+            parentPhone: student.phone || student.emergencyContact || '',
             absenceStreak: streak,
             lastPresentDate: lastPresentDate || 'No recent record',
             severity: streak >= 10 ? 'critical' : 'warning'

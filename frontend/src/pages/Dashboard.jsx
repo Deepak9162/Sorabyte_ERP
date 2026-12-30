@@ -31,6 +31,7 @@ import { useToast } from "../context/ToastContext";
 import TeacherDashboard from "../components/teacher-portal/TeacherDashboard";
 import CollectionPanel from "../components/collection/CollectionPanel";
 import DueLedgerModal from "../components/dashboard/DueLedgerModal";
+import ExtendedAbsenceModal from "../components/dashboard/ExtendedAbsenceModal";
 import {
   formatPaiseINR,
   formatPaymentCountToday,
@@ -1271,58 +1272,11 @@ const AdminDashboard = () => {
       </AppModal>
 
       {/* Extended Absence Detailed Modal */}
-      <AppModal
+      <ExtendedAbsenceModal
         isOpen={isExtendedAbsenceModalOpen}
         onClose={() => setIsExtendedAbsenceModalOpen(false)}
-        title="⚠ Extended Student Absence Warning (>7 Consecutive Working Days)"
-        size="lg"
-      >
-        <div className="space-y-4">
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold flex items-center justify-between">
-            <span>Students marked absent for 8+ consecutive working days (excluding Sundays and holidays).</span>
-            <span className="font-extrabold">{extendedAbsenceData?.totalAlertCount || 0} Affected Students</span>
-          </div>
-
-          <div className="max-h-96 overflow-y-auto space-y-2">
-            {(extendedAbsenceData?.students || []).map((st, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 bg-white border border-gray-100 rounded-xl flex items-center justify-between shadow-2xs hover:bg-gray-50 transition-colors"
-              >
-                <div>
-                  <div className="font-bold text-gray-900 text-sm">{st.studentName}</div>
-                  <div className="text-xs text-gray-500 font-medium">
-                    Class: <span className="font-semibold text-gray-700">{st.className}</span> • Roll No: <span className="font-semibold text-gray-700">{st.rollNo}</span>
-                  </div>
-                  <div className="text-[11px] text-gray-400 mt-0.5">
-                    Last Present Date: <span className="font-semibold text-gray-600">{st.lastPresentDate}</span>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span className={cn(
-                    "px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider block",
-                    st.severity === "critical"
-                      ? "bg-rose-100 text-rose-700 border border-rose-200"
-                      : "bg-amber-100 text-amber-800 border border-amber-200"
-                  )}>
-                    {st.absenceStreak} Days Absent
-                  </span>
-                  <span className="text-[10px] text-gray-400 font-bold uppercase mt-1 block">
-                    {st.severity} severity
-                  </span>
-                </div>
-              </div>
-            ))}
-
-            {(!extendedAbsenceData?.students || extendedAbsenceData.students.length === 0) && (
-              <div className="p-8 text-center text-gray-500 font-medium">
-                No students currently have extended consecutive absences.
-              </div>
-            )}
-          </div>
-        </div>
-      </AppModal>
+        extendedAbsenceData={extendedAbsenceData}
+      />
     </div>
   );
 };
