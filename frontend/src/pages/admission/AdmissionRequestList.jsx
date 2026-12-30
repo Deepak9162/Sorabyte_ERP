@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -25,36 +26,27 @@ import { cn } from "../../utils/cn";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
+import { STALE_TIMES, queryKeys } from "../../lib/queryKeys";
+import { invalidateAdmissionQueries } from "../../lib/queryClient";
 
 const AdmissionRequestList = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addToast } = useToast();
 
-  const [requests, setRequests] = useState([]);
-  const [stats, setStats] = useState({
-    pending: 0,
-    underReview: 0,
-    approved: 0,
-    rejected: 0,
-    today: 0,
-    total: 0,
-  });
-  const [loading, setLoading] = useState(true);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
 
   // Filters & Search
   const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [classFilter, setClassFilter] = useState("all");
   const [sortBy, setSortBy] = useState("latest");
 
   // Pagination
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
 
   // Available classes for filters (static list matching school levels)
   const classesList = [
@@ -75,81 +67,115 @@ const AdmissionRequestList = () => {
     "12th",
   ];
 
-  const fetchRequests = async () => {
-    setLoading(true);
-    try {
-      const params = {
-        page,
-        limit: 10,
-        sort: sortBy,
-      };
+  // ── TanStack Query: Cached admission requests & summary stats ──
+  const listParams = useMemo(
+    () => ({
+      page,
+      limit: 10,
+      sort: sortBy,
+      ...(appliedSearch.trim() ? { search: appliedSearch } : {}),
+      ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+      ...(classFilter !== "all" ? { admissionClass: classFilter } : {}),
+    }),
+    [page, sortBy, appliedSearch, statusFilter, classFilter],
+  );
 
-      if (search.trim()) params.search = search;
-      if (statusFilter !== "all") params.status = statusFilter;
-      if (classFilter !== "all") params.admissionClass = classFilter;
-
-      const res = await api.get("/admission-requests", { params });
-      if (res.data.success) {
-        setRequests(res.data.data.requests || []);
-        setTotalCount(res.data.data.pagination.total);
-        setTotalPages(res.data.data.pagination.pages);
+  const requestsQuery = useQuery({
+    queryKey: queryKeys.admissions.list(listParams),
+    staleTime: STALE_TIMES.ANALYTICS,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admission-requests", {
+        params: listParams,
+        signal,
+      });
+      if (!res.data.success) {
+        throw new Error(
+          res.data?.message || "Failed to fetch admission requests",
+        );
       }
-    } catch (err) {
-      addToast(
-        err.response?.data?.message || "Failed to fetch admission requests",
-        "error",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+      return {
+        requests: res.data.data.requests || [],
+        totalCount: res.data.data.pagination?.total || 0,
+        totalPages: res.data.data.pagination?.pages || 1,
+      };
+    },
+  });
 
-  const fetchStats = async () => {
-    try {
-      // Fetch all requests without pagination limit to compute stats
+  const statsQuery = useQuery({
+    queryKey: queryKeys.admissions.stats(),
+    staleTime: STALE_TIMES.ANALYTICS,
+    enabled: user?.role === "admin",
+    queryFn: async ({ signal }) => {
       const res = await api.get("/admission-requests", {
         params: { limit: 10000 },
+        signal,
       });
-      if (res.data.success) {
-        const allReqs = res.data.data.requests || [];
-        const todayStr = new Date().toDateString();
-
-        const counts = allReqs.reduce(
-          (acc, req) => {
-            if (req.status === "Submitted") acc.pending++;
-            else if (req.status === "Under Review") acc.underReview++;
-            else if (req.status === "Approved") acc.approved++;
-            else if (req.status === "Rejected") acc.rejected++;
-
-            if (new Date(req.createdAt).toDateString() === todayStr) {
-              acc.today++;
-            }
-            return acc;
-          },
-          { pending: 0, underReview: 0, approved: 0, rejected: 0, today: 0 },
-        );
-
-        setStats({
-          ...counts,
-          total: allReqs.length,
-        });
+      if (!res.data.success) {
+        return {
+          pending: 0,
+          underReview: 0,
+          approved: 0,
+          rejected: 0,
+          today: 0,
+          total: 0,
+        };
       }
-    } catch (err) {
-      console.error("Failed to fetch dashboard stats", err);
-    }
+      const allReqs = res.data.data.requests || [];
+      const todayStr = new Date().toDateString();
+      const counts = allReqs.reduce(
+        (acc, req) => {
+          if (req.status === "Submitted") acc.pending++;
+          else if (req.status === "Under Review") acc.underReview++;
+          else if (req.status === "Approved") acc.approved++;
+          else if (req.status === "Rejected") acc.rejected++;
+          if (new Date(req.createdAt).toDateString() === todayStr) {
+            acc.today++;
+          }
+          return acc;
+        },
+        { pending: 0, underReview: 0, approved: 0, rejected: 0, today: 0 },
+      );
+      return { ...counts, total: allReqs.length };
+    },
+  });
+
+  const requests = requestsQuery.data?.requests || [];
+  const totalCount = requestsQuery.data?.totalCount || 0;
+  const totalPages = requestsQuery.data?.totalPages || 1;
+  const loading = requestsQuery.isPending;
+  const stats = statsQuery.data || {
+    pending: 0,
+    underReview: 0,
+    approved: 0,
+    rejected: 0,
+    today: 0,
+    total: 0,
   };
 
   useEffect(() => {
-    fetchRequests();
-    if (user.role === "admin") {
-      fetchStats();
+    if (requestsQuery.isError && !requestsQuery.data) {
+      addToast(
+        requestsQuery.error?.response?.data?.message ||
+          "Failed to fetch admission requests",
+        "error",
+      );
     }
-  }, [page, statusFilter, classFilter, sortBy]);
+  }, [
+    requestsQuery.isError,
+    requestsQuery.data,
+    requestsQuery.error,
+    addToast,
+  ]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchRequests();
+    if (appliedSearch === search) {
+      void requestsQuery.refetch();
+    } else {
+      setAppliedSearch(search);
+    }
   };
 
   const handleDeleteClick = (req) => {
@@ -165,8 +191,7 @@ const AdmissionRequestList = () => {
       );
       if (res.data.success) {
         addToast("Admission request deleted successfully", "success");
-        fetchRequests();
-        if (user.role === "admin") fetchStats();
+        void invalidateAdmissionQueries();
       }
     } catch (err) {
       addToast(
@@ -192,8 +217,7 @@ const AdmissionRequestList = () => {
       );
       if (res.data.success) {
         addToast("Admission request submitted for review", "success");
-        fetchRequests();
-        if (user.role === "admin") fetchStats();
+        void invalidateAdmissionQueries();
       }
     } catch (err) {
       addToast(

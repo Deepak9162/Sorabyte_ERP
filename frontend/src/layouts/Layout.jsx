@@ -30,6 +30,7 @@ import { cn } from "../utils/cn";
 import SchoolLogo from "../components/ui/SchoolLogo";
 import NotificationDropdown from "../components/NotificationDropdown";
 import TeacherShell from "../components/teacher-portal/TeacherShell";
+import "../components/dashboard/adminDashboardTheme.css";
 
 const prefetchedRoutes = new Set();
 const ROUTE_PREFETCH_MAP = {
@@ -606,217 +607,184 @@ const Layout = ({ children }) => {
     );
   }
 
+  const isAdminDashboardRoute =
+    location.pathname === "/dashboard" || location.pathname === "/";
+
   return (
-    <div className="flex h-screen h-[100dvh] max-h-[100dvh] bg-[#FAFAFA] overflow-hidden font-sans scroll-smooth">
-      {/* Mobile Sidebar Overlay */}
+    <div className="lfes-dash-shell flex h-screen h-[100dvh] max-h-[100dvh] overflow-hidden">
       {isMobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-zinc-900/30 backdrop-blur-[1.5px] z-[60] md:hidden transition-opacity duration-300"
+          className="lfes-sidebar-backdrop"
           onClick={toggleMobileMenu}
         />
       )}
 
-      {/* Sidebar (Desktop & Mobile Drawer) */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-[70] md:sticky md:top-0 h-[100dvh] min-h-0 max-h-[100dvh] box-border bg-slate-50/95 border-r border-slate-200/80 transition-all duration-200 ease-in-out flex flex-col shadow-xl md:shadow-none overflow-hidden shrink-0",
-          isSidebarOpen ? "md:w-[245px]" : "md:w-[68px]",
-          isMobileMenuOpen
-            ? "translate-x-0 w-[240px]"
-            : "-translate-x-full md:translate-x-0",
+          "lfes-sidebar",
+          !isSidebarOpen && "collapsed",
+          isMobileMenuOpen && "mobile-open",
         )}
+        aria-label="Primary Navigation"
       >
-        {/* Top Subtle 2px Pure Orange Accent Line inside Sidebar */}
-        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-orange-500 to-orange-600 z-10" />
-
-        {/* Sidebar Header */}
-        <div className="h-16 min-h-16 shrink-0 box-border flex items-center justify-between px-4 border-b border-slate-200/80 bg-white">
+        <div className="lfes-sidebar-brand">
           <div
             className={cn(
-              "flex items-center gap-2 overflow-hidden",
-              !isSidebarOpen && "md:justify-center w-full",
+              "flex items-center gap-2 overflow-hidden min-w-0",
+              !isSidebarOpen && !isMobileMenuOpen && "justify-center w-full",
             )}
           >
             <SchoolLogo
-              className="w-7 h-7 flex-shrink-0"
+              className="w-8 h-8 flex-shrink-0"
               showText={isSidebarOpen || isMobileMenuOpen}
             />
           </div>
           {isMobileMenuOpen && (
             <button
+              type="button"
               onClick={toggleMobileMenu}
-              className="md:hidden text-slate-400 hover:text-slate-900 cursor-pointer p-1.5 rounded-xl hover:bg-slate-100 transition-all"
+              className="lfes-sidebar-close"
+              aria-label="Close navigation menu"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           )}
         </div>
 
-        {/* Navigation Menu */}
-        <nav className="flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y py-3 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-1.5 custom-scrollbar [-webkit-overflow-scrolling:touch] [scrollbar-gutter:stable]">
+        <nav className="lfes-sidebar-nav">
           {filteredMenu.map((item) => {
             const isActive = location.pathname === item.path;
             return (
               <Link
                 key={item.id}
                 to={item.path}
+                title={!isSidebarOpen && !isMobileMenuOpen ? item.label : undefined}
                 onMouseEnter={() => prefetchRoute(item.path)}
                 onFocus={() => prefetchRoute(item.path)}
                 onTouchStart={() => prefetchRoute(item.path)}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={cn(
-                  "w-full min-h-[42px] shrink-0 box-border flex items-center gap-2.5 px-3 py-2.5 rounded-2xl transition-all duration-150 group relative font-bold text-xs cursor-pointer",
-                  isActive
-                    ? "bg-white text-slate-900 shadow-sm border border-slate-200/80"
-                    : "text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs border border-transparent",
-                )}
+                className={cn("lfes-nav-item", isActive && "active")}
               >
-                {isActive && (
-                  <span className="w-1 h-5 bg-gradient-to-b from-orange-500 to-amber-500 rounded-full shrink-0 shadow-xs" />
-                )}
-                <item.icon
-                  size={20}
-                  className={cn(
-                    "h-5 w-5 flex-shrink-0 transition-colors",
-                    isActive
-                      ? "text-orange-500 font-bold"
-                      : "text-slate-400 group-hover:text-slate-700",
-                  )}
-                />
-                {(isSidebarOpen || isMobileMenuOpen) && (
-                  <span className="truncate tracking-tight">{item.label}</span>
-                )}
-                {!isSidebarOpen && !isMobileMenuOpen && (
-                  <div className="absolute left-16 bg-slate-900 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all whitespace-nowrap z-50 shadow-xl border border-slate-700">
-                    {item.label}
-                  </div>
-                )}
+                <item.icon size={17} strokeWidth={1.95} />
+                <span className="lfes-nav-label">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        {/* Sidebar Footer */}
-        <div className="shrink-0 box-border p-3 border-t border-slate-200/60 hidden md:block bg-white">
+        <div className="lfes-sidebar-footer">
           <button
+            type="button"
             onClick={toggleSidebar}
-            className="w-full h-9 flex items-center justify-center text-slate-400 hover:text-orange-500 hover:bg-slate-50 rounded-xl transition-all cursor-pointer border border-transparent hover:border-slate-200/60 shadow-xs"
+            className="lfes-collapse-btn"
+            aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
           >
             {isSidebarOpen ? (
-              <ChevronLeft size={18} />
+              <ChevronLeft size={16} />
             ) : (
-              <ChevronRight size={18} />
+              <ChevronRight size={16} />
             )}
           </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        <header
-          className={cn(
-            "h-16 border-b border-slate-200/80 flex items-center justify-between px-3 sm:px-6 md:px-8 z-30 sticky top-0 transition-shadow duration-200 ease-out relative",
-            location.pathname === "/fees" ? "bg-white" : "bg-white/90 backdrop-blur-xl",
-            isScrolled && "bg-white shadow-md shadow-slate-900/5 border-slate-200/90"
-          )}
-        >
-          {/* Top Subtle 2px Pure Orange Accent Line inside Header */}
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-orange-500 to-orange-600" />
-
-          {/* LEFT SECTION */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {/* Circular/Rounded Hamburger Button */}
+      <div
+        className={cn(
+          "lfes-main-col",
+          !isAdminDashboardRoute && "lfes-main-col--page",
+        )}
+      >
+        <header className={cn("lfes-topbar", isScrolled && "is-scrolled")}>
+          <div className="lfes-topbar-left">
             <button
+              type="button"
               onClick={toggleMobileMenu}
-              className="md:hidden w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-[14px] bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-700 hover:text-orange-600 transition-all duration-200 active:scale-95 cursor-pointer shadow-2xs group shrink-0"
-              aria-label="Toggle Navigation Menu"
+              className="lfes-mobile-menu-btn"
+              aria-label="Open menu"
             >
-              <Menu className="w-4 h-4 sm:w-5 sm:h-5 group-hover:rotate-90 transition-transform duration-300" />
+              <Menu size={18} />
             </button>
-            <div className="flex flex-col justify-center min-w-0 max-w-[180px] xs:max-w-[240px] sm:max-w-none">
-              <span
-                className={cn(
-                  "text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider leading-none truncate",
-                  location.pathname === "/fees"
-                    ? "text-orange-500"
-                    : "text-orange-600"
-                )}
-              >
-                {headerInfo.category || "ERP ADMIN HUB"}
-              </span>
-              <h1 className="text-xs sm:text-base md:text-lg font-black text-slate-900 tracking-tight leading-tight mt-0.5 truncate">
-                {headerInfo.title}
-              </h1>
+            <div className="min-w-0">
+              <div className="lfes-topbar-eyebrow">
+                {headerInfo.category || "ERP Admin Hub"}
+              </div>
+              <h1 className="lfes-topbar-title">{headerInfo.title}</h1>
             </div>
           </div>
 
-          {/* CENTER SECTION (Desktop Date & Context Chips) */}
           <div className="hidden lg:flex items-center gap-2.5">
-            <div className="px-3 py-1 bg-slate-50 border border-slate-200/80 rounded-full text-[11px] font-extrabold text-slate-600 flex items-center gap-1.5 shadow-2xs">
-              <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-              {new Date().toLocaleDateString("en-US", {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })}
+            <div className="lfes-date-chip">
+              <span className="lfes-dot-green" />
+              <span>
+                {new Date().toLocaleDateString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
             </div>
             {location.pathname === "/fees" && (
-              <div className="px-3 py-1 bg-orange-50 border border-orange-200/70 rounded-full text-[11px] font-extrabold text-orange-600 flex items-center gap-1.5 shadow-2xs">
-                <span className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-pulse" />
-                Session 2026-2027
+              <div className="lfes-date-chip lfes-date-chip--session">
+                <span className="lfes-session-dot" />
+                <span>Session 2026-2027</span>
               </div>
             )}
           </div>
 
-          {/* RIGHT SECTION */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Notification Dropdown */}
-
-            {/* Notification Dropdown */}
-            <div className="relative flex items-center">
+          <div className="lfes-topbar-right">
+            <div className="lfes-notif-slot relative flex items-center">
               <NotificationDropdown />
             </div>
 
-            <div className="h-6 w-px bg-slate-200 hidden sm:block" />
-
-            {/* Profile Avatar & User Menu */}
-            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50/90 hover:bg-slate-100/90 p-1 sm:p-1.5 sm:pr-3.5 rounded-full border border-slate-200/80 transition-all shadow-2xs group">
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-orange-600 text-white flex items-center justify-center font-extrabold shadow-md shadow-orange-600/20 text-xs uppercase border border-orange-500 shrink-0 group-hover:scale-105 transition-transform duration-200">
-                {user.name.charAt(0)}
+            <div className="lfes-profile-pill">
+              <div className="lfes-profile-avatar">
+                {user.name ? user.name.charAt(0) : "A"}
               </div>
-              <div className="text-right hidden sm:block space-y-0.5">
-                <p className="text-xs font-bold text-slate-900 leading-none group-hover:text-orange-600 transition-colors">
-                  {user.name}
-                </p>
-                <div className="flex items-center justify-end gap-1">
-                  <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-                  <span className="text-[9px] text-slate-400 font-extrabold uppercase tracking-wider leading-none">
-                    {user.role} SECURED
-                  </span>
+              <div className="lfes-profile-meta">
+                <div className="lfes-profile-name">{user.name}</div>
+                <div className="lfes-profile-status">
+                  <span className="lfes-dot-green lfes-dot-green--xs" />
+                  {user.role} Secured
                 </div>
               </div>
-              <button
-                onClick={logout}
-                className="p-1.5 sm:ml-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition-all cursor-pointer active:scale-95"
-                title="Secure Logout"
-              >
-                <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={logout}
+              className="lfes-icon-btn lfes-icon-btn--danger"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </header>
 
-        {/* Content Wrapper */}
         <main
           id="main-scroll-container"
           className={cn(
-            "flex-1 overflow-y-auto custom-scrollbar",
-            location.pathname === "/fees" ? "p-0" : "px-4 py-4 sm:px-6 lg:px-8"
+            "lfes-main-scroll",
+            !isAdminDashboardRoute && "lfes-main-scroll--page",
+            !isAdminDashboardRoute &&
+              (location.pathname === "/fees"
+                ? "p-0"
+                : "px-4 py-4 sm:px-6 lg:px-8"),
           )}
         >
-          <div className={location.pathname === "/fees" ? "w-full" : "max-w-7xl mx-auto pb-16"}>
-            {children}
-          </div>
+          {isAdminDashboardRoute ? (
+            children
+          ) : (
+            <div
+              className={
+                location.pathname === "/fees"
+                  ? "w-full"
+                  : "max-w-7xl mx-auto pb-16"
+              }
+            >
+              {children}
+            </div>
+          )}
         </main>
       </div>
     </div>

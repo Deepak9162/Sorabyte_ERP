@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   Search,
@@ -21,6 +22,7 @@ import Button from "../components/ui/Button";
 import AppCombobox from "../components/ui/AppCombobox";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
 
 const ClassAttendanceReport = () => {
   const { user } = useAuth();
@@ -36,74 +38,68 @@ const ClassAttendanceReport = () => {
   }, [activeTab]);
 
   // Student Analytics States
-  const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Staff Analytics States
-  const [staffReport, setStaffReport] = useState(null);
-  const [staffLoading, setStaffLoading] = useState(false);
   const [staffSearchQuery, setStaffSearchQuery] = useState("");
 
-  useEffect(() => {
-    if (classes.length === 0) {
-      fetchClasses();
-    }
-    if (user?.role === "admin" && activeTab === "staff" && !staffReport) {
-      fetchStaffReport();
-    }
-  }, [activeTab, user]);
+  // ── TanStack Query: Cached classes, class attendance report & staff summary ──
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const response = await api.get("/admin/classes", { signal });
+      return response.data.success ? response.data.data || [] : [];
+    },
+  });
 
-  const fetchClasses = async () => {
-    try {
-      const response = await api.get("/admin/classes");
-      if (response.data.success) {
-        setClasses(response.data.data);
-        if (response.data.data.length > 0 && !selectedClassId) {
-          setSelectedClassId(response.data.data[0]._id);
-          fetchReport(response.data.data[0]._id);
-        }
-      }
-    } catch (error) {
-      console.error("Error fetching classes:", error);
-    }
-  };
+  const classes = useMemo(() => classesQuery.data || [], [classesQuery.data]);
+  const effectiveClassId = selectedClassId || classes[0]?._id || "";
 
-  const fetchReport = async (classId) => {
-    if (!classId) return;
-    setLoading(true);
-    try {
-      const response = await api.get(`/admin/attendance/class/${classId}`);
-      if (response.data.success) {
-        setReport(response.data.data);
+  const classReportQuery = useQuery({
+    queryKey: queryKeys.attendance.classReport(effectiveClassId),
+    staleTime: STALE_TIMES.ANALYTICS,
+    enabled: Boolean(effectiveClassId),
+    queryFn: async ({ signal }) => {
+      const response = await api.get(
+        `/admin/attendance/class/${effectiveClassId}`,
+        { signal },
+      );
+      if (!response.data.success) {
+        throw new Error(
+          response.data?.message || "Failed to fetch attendance report",
+        );
       }
-    } catch (error) {
-      console.error("Error fetching attendance report:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return response.data.data;
+    },
+  });
 
-  const fetchStaffReport = async () => {
-    setStaffLoading(true);
-    try {
-      const response = await api.get("/attendance/staff/summary");
-      if (response.data.success) {
-        setStaffReport(response.data.data);
+  const staffReportQuery = useQuery({
+    queryKey: queryKeys.attendance.staffSummary(),
+    staleTime: STALE_TIMES.ANALYTICS,
+    enabled: user?.role === "admin" && activeTab === "staff",
+    queryFn: async ({ signal }) => {
+      const response = await api.get("/attendance/staff/summary", { signal });
+      if (!response.data.success) {
+        throw new Error(
+          response.data?.message || "Failed to fetch staff summary report",
+        );
       }
-    } catch (error) {
-      console.error("Error fetching staff summary report:", error);
-    } finally {
-      setStaffLoading(false);
-    }
-  };
+      return response.data.data;
+    },
+  });
+
+  const report = classReportQuery.data || null;
+  const loading = Boolean(effectiveClassId) && classReportQuery.isPending;
+  const staffReport = staffReportQuery.data || null;
+  const staffLoading =
+    user?.role === "admin" &&
+    activeTab === "staff" &&
+    staffReportQuery.isPending;
 
   const handleClassChange = (e) => {
-    const classId = e.target.value;
-    setSelectedClassId(classId);
-    fetchReport(classId);
+    setSelectedClassId(e.target.value);
   };
 
   // Student filtering (memoized)
@@ -207,7 +203,7 @@ const ClassAttendanceReport = () => {
               placeholder="Select Class"
               searchPlaceholder="Search class..."
               emptyText="No classes found"
-              value={selectedClassId}
+              value={effectiveClassId}
               onChange={(val) => handleClassChange({ target: { value: val } })}
               options={classes.map((c) => ({
                 value: c._id,

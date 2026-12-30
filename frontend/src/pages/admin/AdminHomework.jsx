@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   BookOpen,
   Search,
@@ -39,6 +40,8 @@ import { useToast } from '../../context/ToastContext';
 import homeworkApi from '../../services/homeworkApi';
 import api from '../../services/api';
 import { cn } from '../../utils/cn';
+import { STALE_TIMES, queryKeys } from '../../lib/queryKeys';
+import { invalidateHomeworkQueries } from '../../lib/queryClient';
 
 
 const AdminHomework = () => {
@@ -53,32 +56,13 @@ const AdminHomework = () => {
   // Mobile Bottom Sheet Filter State
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
 
-  // Master Data
-  const [classes, setClasses] = useState([]);
-  const [teachers, setTeachers] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-
-  // Stats
-  const [stats, setStats] = useState({
-    pendingIncharge: 0,
-    pendingAdmin: 0,
-    totalPending: 0,
-    approvedToday: 0,
-    rejected: 0,
-    total: 0,
-  });
-
   // Consolidated View State
   const [consClassId, setConsClassId] = useState('');
   const [consSection, setConsSection] = useState('');
   const [consDate, setConsDate] = useState(new Date().toISOString().split('T')[0]);
-  const [consolidatedData, setConsolidatedData] = useState(null);
-  const [loadingCons, setLoadingCons] = useState(false);
 
   // Submissions Workspace State
-  const [homeworks, setHomeworks] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
-  const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Submissions Filters
   const [filterClass, setFilterClass] = useState('');
@@ -103,128 +87,172 @@ const AdminHomework = () => {
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  useEffect(() => {
-    fetchMasterData();
-    fetchDashboardSummary();
-  }, []);
+  // ── TanStack Query: Reuse shared master caches + cache homework views ──
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/admin/classes', { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
+
+  const teachersQuery = useQuery({
+    queryKey: queryKeys.teachers.list(),
+    staleTime: STALE_TIMES.LIST,
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/teachers', { signal });
+      if (!res.data.success) return [];
+      return res.data.data.teachers || res.data.data || [];
+    },
+  });
+
+  const subjectsQuery = useQuery({
+    queryKey: queryKeys.subjects.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/admin/academic/subjects', { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
+
+  const classes = useMemo(() => classesQuery.data || [], [classesQuery.data]);
+  const teachers = teachersQuery.data || [];
+  const subjects = subjectsQuery.data || [];
 
   useEffect(() => {
     if (classes.length > 0 && !consClassId) {
       setConsClassId(classes[0]._id);
       setConsSection(classes[0].section || '');
     }
-  }, [classes]);
+  }, [classes, consClassId]);
+
+  const summaryQuery = useQuery({
+    queryKey: queryKeys.homework.summary(),
+    staleTime: STALE_TIMES.ANALYTICS,
+    queryFn: async () => {
+      const res = await homeworkApi.getDashboardSummary();
+      return res.success
+        ? res.data
+        : {
+            pendingIncharge: 0,
+            pendingAdmin: 0,
+            totalPending: 0,
+            approvedToday: 0,
+            rejected: 0,
+            total: 0,
+          };
+    },
+  });
+
+  const stats = summaryQuery.data || {
+    pendingIncharge: 0,
+    pendingAdmin: 0,
+    totalPending: 0,
+    approvedToday: 0,
+    rejected: 0,
+    total: 0,
+  };
+
+  const consolidatedParams = useMemo(
+    () => ({ classId: consClassId, section: consSection, date: consDate }),
+    [consClassId, consSection, consDate],
+  );
+
+  const consolidatedQuery = useQuery({
+    queryKey: queryKeys.homework.consolidated(consolidatedParams),
+    staleTime: STALE_TIMES.ANALYTICS,
+    enabled: activeTab === 'consolidated' && Boolean(consClassId),
+    queryFn: async () => {
+      const res = await homeworkApi.getConsolidatedHomework(consolidatedParams);
+      return res.success ? res.data : null;
+    },
+  });
+
+  const consolidatedData = consolidatedQuery.data || null;
+  const loadingCons =
+    activeTab === 'consolidated' &&
+    Boolean(consClassId) &&
+    consolidatedQuery.isPending;
+
+  const submissionDateRange = useMemo(() => {
+    if (activeFilter === 'today') {
+      const t = new Date().toISOString().split('T')[0];
+      return { start: t, end: t };
+    }
+    if (activeFilter === 'yesterday') {
+      const y = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+      return { start: y, end: y };
+    }
+    if (activeFilter === 'last7days') {
+      return {
+        start: new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0],
+        end: new Date().toISOString().split('T')[0],
+      };
+    }
+    if (activeFilter === 'custom' && customDate) {
+      return { start: customDate, end: customDate };
+    }
+    return { start: '', end: '' };
+  }, [activeFilter, customDate]);
+
+  const submissionParams = useMemo(
+    () => ({
+      page: currentPage,
+      limit: 50,
+      classId: filterClass,
+      teacherId: filterTeacher,
+      subjectId: filterSubject,
+      status: filterStatus,
+      startDate: submissionDateRange.start,
+      endDate: submissionDateRange.end,
+      search,
+    }),
+    [
+      currentPage,
+      filterClass,
+      filterTeacher,
+      filterSubject,
+      filterStatus,
+      submissionDateRange,
+      search,
+    ],
+  );
+
+  const submissionsQuery = useQuery({
+    queryKey: queryKeys.homework.list(submissionParams),
+    staleTime: STALE_TIMES.ANALYTICS,
+    placeholderData: keepPreviousData,
+    enabled: activeTab === 'submissions',
+    queryFn: async () => {
+      const res = await homeworkApi.getAllAdminHomework(submissionParams);
+      if (!res.success) {
+        return { homeworks: [], pagination: { page: 1, totalPages: 1 } };
+      }
+      return {
+        homeworks: res.data.homeworks || [],
+        pagination: res.data.pagination || { page: 1, totalPages: 1 },
+      };
+    },
+  });
+
+  const homeworks = useMemo(
+    () => submissionsQuery.data?.homeworks || [],
+    [submissionsQuery.data],
+  );
+  const pagination = submissionsQuery.data?.pagination || {
+    page: currentPage,
+    totalPages: 1,
+  };
+  const loadingSubmissions =
+    activeTab === 'submissions' && submissionsQuery.isPending;
 
   useEffect(() => {
-    if (activeTab === 'consolidated' && consClassId) {
-      fetchConsolidatedHomework();
-    } else if (activeTab === 'submissions') {
-      fetchAdminSubmissions();
-    }
-  }, [
-    activeTab,
-    consClassId,
-    consSection,
-    consDate,
-    filterClass,
-    filterTeacher,
-    filterSubject,
-    filterStatus,
-    activeFilter,
-    customDate,
-    search,
-    pagination.page,
-  ]);
+    setSelectedIds([]);
+  }, [submissionParams]);
 
-  const fetchMasterData = async () => {
-    try {
-      const [clsRes, tchRes, subRes] = await Promise.all([
-        api.get('/admin/classes'),
-        api.get('/teachers'),
-        api.get('/admin/academic/subjects'),
-      ]);
-      if (clsRes.data.success) setClasses(clsRes.data.data);
-      if (tchRes.data.success) setTeachers(tchRes.data.data.teachers || []);
-      if (subRes.data.success) setSubjects(subRes.data.data);
-    } catch (err) {
-      console.error('Failed to fetch master data', err);
-    }
-  };
-
-  const fetchDashboardSummary = async () => {
-    try {
-      const res = await homeworkApi.getDashboardSummary();
-      if (res.success) setStats(res.data);
-    } catch (err) {
-      console.error('Failed to fetch summary stats', err);
-    }
-  };
-
-  const fetchConsolidatedHomework = async () => {
-    if (!consClassId) return;
-    setLoadingCons(true);
-    try {
-      const res = await homeworkApi.getConsolidatedHomework({
-        classId: consClassId,
-        section: consSection,
-        date: consDate,
-      });
-      if (res.success) {
-        setConsolidatedData(res.data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch consolidated homework', err);
-    } finally {
-      setLoadingCons(false);
-    }
-  };
-
-  const fetchAdminSubmissions = async () => {
-    setLoadingSubmissions(true);
-
-    let start = '';
-    let end = '';
-
-    if (activeFilter === 'today') {
-      start = new Date().toISOString().split('T')[0];
-      end = new Date().toISOString().split('T')[0];
-    } else if (activeFilter === 'yesterday') {
-      const y = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-      start = y;
-      end = y;
-    } else if (activeFilter === 'last7days') {
-      const d = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
-      start = d;
-      end = new Date().toISOString().split('T')[0];
-    } else if (activeFilter === 'custom' && customDate) {
-      start = customDate;
-      end = customDate;
-    }
-
-    try {
-      const res = await homeworkApi.getAllAdminHomework({
-        page: pagination.page,
-        limit: 50,
-        classId: filterClass,
-        teacherId: filterTeacher,
-        subjectId: filterSubject,
-        status: filterStatus,
-        startDate: start,
-        endDate: end,
-        search,
-      });
-
-      if (res.success) {
-        setHomeworks(res.data.homeworks || []);
-        setPagination(res.data.pagination || { page: 1, totalPages: 1 });
-        setSelectedIds([]);
-      }
-    } catch (err) {
-      console.error('Failed to fetch submissions', err);
-    } finally {
-      setLoadingSubmissions(false);
-    }
-  };
+  const fetchConsolidatedHomework = () => consolidatedQuery.refetch();
+  const fetchAdminSubmissions = () => invalidateHomeworkQueries();
 
   const handleConfirmDelete = async () => {
     if (!deleteConfirmId) return;
@@ -233,8 +261,7 @@ const AdminHomework = () => {
       await homeworkApi.deleteHomework(deleteConfirmId);
       addToast('Homework record deleted permanently', 'success');
       setDeleteConfirmId(null);
-      fetchAdminSubmissions();
-      fetchDashboardSummary();
+      void invalidateHomeworkQueries();
     } catch (err) {
       addToast(err.response?.data?.message || 'Failed to delete homework', 'error');
     } finally {

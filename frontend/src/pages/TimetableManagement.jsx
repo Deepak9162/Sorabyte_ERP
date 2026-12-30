@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Calendar,
   Plus,
@@ -23,6 +24,8 @@ import { TableSkeleton } from "../components/ui/Skeleton";
 import { useToast } from "../context/ToastContext";
 import api from "../services/api";
 import { cn } from "../utils/cn";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateTimetableQueries } from "../lib/queryClient";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SLOT_TYPES = ["Theory", "Lab", "Project", "Break"];
@@ -53,9 +56,6 @@ const incrementTimeByOneHour = (timeStr) => {
 
 const TimetableManagement = () => {
   const { addToast } = useToast();
-  const [classes, setClasses] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [teachers, setTeachers] = useState([]);
 
   const [selectedClass, setSelectedClass] = useState("");
   const [selectedSemester, setSelectedSemester] = useState("Annual Term");
@@ -63,7 +63,6 @@ const TimetableManagement = () => {
   const [saving, setSaving] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [timetable, setTimetable] = useState(null); // { _id, weeklySchedule: [] }
-  const [workingDays, setWorkingDays] = useState(DAYS);
   
   // Copy Modal State
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
@@ -73,43 +72,50 @@ const TimetableManagement = () => {
   const [lastAuditLogId, setLastAuditLogId] = useState(null);
   const [undoTimeLeft, setUndoTimeLeft] = useState(0);
 
-  // Fetch initial data
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [classesRes, subjectsRes, teachersRes, workingDaysRes] = await Promise.allSettled(
-          [
-            api.get("/admin/classes"),
-            api.get("/admin/academic/subjects"),
-            api.get("/teachers"),
-            api.get("/settings/working-days"),
-          ],
-        );
+  // ── TanStack Query: Reuse shared master caches ──
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      return res.data.data || [];
+    },
+  });
 
-        if (classesRes.status === "fulfilled") {
-          setClasses(classesRes.value.data.data || []);
-        }
-        if (subjectsRes.status === "fulfilled") {
-          setSubjects(subjectsRes.value.data.data || []);
-        }
-        if (teachersRes.status === "fulfilled") {
-          // Handle both array and object formats for robustness
-          const teacherData = teachersRes.value.data.data;
-          setTeachers(
-            Array.isArray(teacherData)
-              ? teacherData
-              : teacherData?.teachers || [],
-          );
-        }
-        if (workingDaysRes.status === "fulfilled" && workingDaysRes.value.data.data) {
-          setWorkingDays(workingDaysRes.value.data.data);
-        }
-      } catch (error) {
-        console.error("Failed to fetch data:", error);
-      }
-    };
-    fetchData();
-  }, []);
+  const subjectsQuery = useQuery({
+    queryKey: queryKeys.subjects.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/academic/subjects", { signal });
+      return res.data.data || [];
+    },
+  });
+
+  const teachersQuery = useQuery({
+    queryKey: queryKeys.teachers.list(),
+    staleTime: STALE_TIMES.LIST,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/teachers", { signal });
+      const teacherData = res.data.data;
+      return Array.isArray(teacherData)
+        ? teacherData
+        : teacherData?.teachers || [];
+    },
+  });
+
+  const workingDaysQuery = useQuery({
+    queryKey: queryKeys.timetable.workingDays(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/settings/working-days", { signal });
+      return res.data.data || DAYS;
+    },
+  });
+
+  const classes = classesQuery.data || [];
+  const subjects = subjectsQuery.data || [];
+  const teachers = teachersQuery.data || [];
+  const workingDays = workingDaysQuery.data || DAYS;
 
   // Fetch timetable when class/semester changes
   useEffect(() => {
@@ -135,6 +141,7 @@ const TimetableManagement = () => {
     setIsCopyModalOpen(false);
     setLastAuditLogId(auditLogId);
     setUndoTimeLeft(30);
+    void invalidateTimetableQueries(selectedClass);
     fetchTimetable(); // Refresh view
     addToast("Timetable copied successfully!", "success");
   };

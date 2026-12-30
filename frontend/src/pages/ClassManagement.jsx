@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -20,18 +21,17 @@ import { useToast } from "../context/ToastContext";
 import { cn } from "../utils/cn";
 import { formatToINR } from "../utils/format";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateClassQueries } from "../lib/queryClient";
 
 const ClassManagement = () => {
   const { addToast } = useToast();
-  const [classes, setClasses] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [selectedClass, setSelectedClass] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [teachers, setTeachers] = useState([]);
   const [formData, setFormData] = useState({
     name: "",
     section: "",
@@ -40,37 +40,32 @@ const ClassManagement = () => {
   });
   const [errors, setErrors] = useState({});
 
-  const fetchClasses = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get("/admin/classes");
-      if (res.data.success) {
-        setClasses(res.data.data);
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Failed to fetch classes");
       }
-    } catch (error) {
-      addToast("Failed to fetch classes", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
+      return res.data.data || [];
+    },
+  });
 
-  const fetchTeachers = async () => {
-    try {
-      const res = await api.get("/teachers");
-      if (res.data.success) {
-        // The API returns { success: true, data: { teachers: [...], pagination: {...} } }
-        const teachersArray = res.data.data.teachers || res.data.data;
-        setTeachers(Array.isArray(teachersArray) ? teachersArray : []);
-      }
-    } catch (error) {
-      console.error("Failed to fetch teachers:", error);
-    }
-  };
+  const teachersQuery = useQuery({
+    queryKey: queryKeys.teachers.list(),
+    staleTime: STALE_TIMES.LIST,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/teachers", { signal });
+      if (!res.data.success) return [];
+      const teachersArray = res.data.data.teachers || res.data.data;
+      return Array.isArray(teachersArray) ? teachersArray : [];
+    },
+  });
 
-  useEffect(() => {
-    fetchClasses();
-    fetchTeachers();
-  }, []);
+  const classes = classesQuery.data || [];
+  const teachers = teachersQuery.data || [];
+  const loading = classesQuery.isPending;
 
   const handleOpenModal = (cls = null) => {
     if (cls) {
@@ -113,13 +108,13 @@ const ClassManagement = () => {
         );
         if (res.data.success) {
           addToast("Class updated successfully");
-          fetchClasses();
+          void invalidateClassQueries();
         }
       } else {
         const res = await api.post("/admin/classes", formData);
         if (res.data.success) {
           addToast("Class created successfully");
-          fetchClasses();
+          void invalidateClassQueries();
         }
       }
       setIsModalOpen(false);
@@ -138,7 +133,7 @@ const ClassManagement = () => {
     try {
       await api.delete(`/admin/classes/${selectedClass._id}`);
       addToast("Class removed successfully", "error");
-      fetchClasses();
+      void invalidateClassQueries();
       setIsDeleteConfirmOpen(false);
       setSelectedClass(null);
     } catch (error) {

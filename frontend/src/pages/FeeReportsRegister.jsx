@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   BadgePercent, BarChart3, CalendarDays, CheckCircle2, Clock3, Download,
   FileSpreadsheet, FileText, Filter, IndianRupee, Printer, RefreshCw,
@@ -6,6 +7,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
 import Button from "../components/ui/Button";
 import { useToast } from "../context/ToastContext";
 import { formatToINR } from "../utils/format";
@@ -51,63 +53,119 @@ const statusClass = (status) => {
 const FeeReportsRegister = () => {
   const { addToast } = useToast();
   const [academicYear, setAcademicYear] = useState(academicYearNow);
-  const [classes, setClasses] = useState([]);
   const [classId, setClassId] = useState("ALL");
   const [months, setMonths] = useState([]);
   const [paymentStatus, setPaymentStatus] = useState("ALL");
   const [studentProfile, setStudentProfile] = useState("ALL");
-  const [reportData, setReportData] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("transactions");
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [dueDay, setDueDay] = useState(null);
-  const [schoolProfile, setSchoolProfile] = useState({ schoolName: 'Sorabyte Public School', address: 'Your School Campus, City, State', website: 'www.sorabyte.in', logo: '/schoollogo.png' });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [appliedFilters, setAppliedFilters] = useState({
+    academicYear,
+    classId,
+    month: months.length ? months.join(",") : "ALL",
+    reportType: "class-month-detail",
+    paymentStatus,
+  });
+
+  // ── TanStack Query: Reuse shared classes/settings caches & cache live report ──
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      return res?.data?.success ? res.data.data || [] : [];
+    },
+  });
+
+  const dueDateQuery = useQuery({
+    queryKey: queryKeys.settings.feeDueDate(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/settings/fee-due-date", { signal });
+      return res?.data?.success && Number(res.data.data) > 0
+        ? Number(res.data.data)
+        : null;
+    },
+  });
+
+  const instituteProfileQuery = useQuery({
+    queryKey: queryKeys.settings.instituteProfile(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/settings/institute-profile", { signal });
+      return res?.data?.success && res.data.data ? res.data.data : null;
+    },
+  });
+
+  const reportQuery = useQuery({
+    queryKey: queryKeys.fees.reports(appliedFilters),
+    staleTime: STALE_TIMES.ANALYTICS,
+    queryFn: async ({ signal }) => {
+      const response = await api.get("/fees/reports", {
+        params: appliedFilters,
+        signal,
+      });
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Report could not be generated",
+        );
+      }
+      return response.data.data || null;
+    },
+  });
+
+  const classes = classesQuery.data || [];
+  const dueDay = dueDateQuery.data ?? null;
+  const schoolProfile = useMemo(
+    () => ({
+      schoolName: "Sorabyte Public School",
+      address: "Your School Campus, City, State",
+      website: "www.sorabyte.in",
+      logo: "/schoollogo.png",
+      ...(instituteProfileQuery.data || {}),
+    }),
+    [instituteProfileQuery.data],
+  );
+  const reportData = reportQuery.data || null;
+  const loading = reportQuery.isFetching;
 
   useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api.get("/admin/classes"),
-      api.get("/settings/fee-due-date").catch(() => null),
-      api.get("/settings/institute-profile").catch(() => null),
-    ]).then(([classRes, dueRes, schoolRes]) => {
-      if (!alive) return;
-      if (classRes?.data?.success) setClasses(classRes.data.data || []);
-      if (dueRes?.data?.success && Number(dueRes.data.data) > 0) setDueDay(Number(dueRes.data.data));
-      if (schoolRes?.data?.success && schoolRes.data.data) setSchoolProfile((current) => ({ ...current, ...schoolRes.data.data }));
-    }).catch((error) => {
-      console.error("Fee report filters failed to load:", error);
-      addToast(error.response?.data?.message || "Could not load report filters", "error");
-    });
-    return () => { alive = false; };
-  }, [addToast]);
+    if (reportQuery.isError && !reportQuery.data) {
+      addToast(
+        reportQuery.error?.response?.data?.message ||
+          reportQuery.error?.message ||
+          "Failed to generate fee report",
+        "error",
+      );
+    }
+  }, [reportQuery.isError, reportQuery.data, reportQuery.error, addToast]);
 
   const generateReport = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await api.get("/fees/reports", {
-        params: {
-          academicYear,
-          classId,
-          month: months.length ? months.join(",") : "ALL",
-          reportType: "class-month-detail",
-          paymentStatus,
-        },
-      });
-      if (!response.data?.success) throw new Error(response.data?.message || "Report could not be generated");
-      setReportData(response.data.data || null);
-      setActiveTab("transactions");
-    } catch (error) {
-      console.error("Fee register report failed:", error);
-      addToast(error.response?.data?.message || error.message || "Failed to generate fee report", "error");
-    } finally {
-      setLoading(false);
+    const nextFilters = {
+      academicYear,
+      classId,
+      month: months.length ? months.join(",") : "ALL",
+      reportType: "class-month-detail",
+      paymentStatus,
+    };
+    setActiveTab("transactions");
+    if (JSON.stringify(nextFilters) === JSON.stringify(appliedFilters)) {
+      const result = await reportQuery.refetch();
+      if (result.isError) {
+        addToast(
+          result.error?.response?.data?.message ||
+            result.error?.message ||
+            "Failed to generate fee report",
+          "error",
+        );
+      }
+    } else {
+      setAppliedFilters(nextFilters);
     }
-  }, [academicYear, classId, months, paymentStatus, addToast]);
-
-  useEffect(() => { generateReport(); }, []); // Initial live report
+  }, [academicYear, classId, months, paymentStatus, appliedFilters, reportQuery, addToast]);
 
   const allStudents = reportData?.details || [];
   const filteredStudents = useMemo(() => {

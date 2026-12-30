@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -30,18 +31,17 @@ import { useToast } from "../../context/ToastContext";
 import { cn } from "../../utils/cn";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
+import { STALE_TIMES, queryKeys } from "../../lib/queryKeys";
+import { invalidateStudentQueries } from "../../lib/queryClient";
 
 const StudentList = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addToast } = useToast();
 
-  const [students, setStudents] = useState([]);
   const [showFeeWaiverOnly, setShowFeeWaiverOnly] = useState(false);
   const currentYearStart = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
   const [feeWaiverAcademicYear, setFeeWaiverAcademicYear] = useState(`${currentYearStart}-${currentYearStart + 1}`);
-  const [classes, setClasses] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isPermanentDeleteConfirmOpen, setIsPermanentDeleteConfirmOpen] = useState(false);
   const [isBulkMigrateOpen, setIsBulkMigrateOpen] = useState(false);
@@ -110,8 +110,6 @@ const StudentList = () => {
     localStorage.setItem("student_list_page_size", pageSize.toString());
   }, [pageSize]);
 
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalStudents, setTotalStudents] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
 
   // Export handlers
@@ -586,14 +584,42 @@ const StudentList = () => {
     ? api.defaults.baseURL.replace("/api", "")
     : "";
 
-  const fetchStudents = async () => {
-    try {
-      setLoading(true);
+  const studentFilterKey = useMemo(
+    () => ({
+      page: currentPage,
+      limit: pageSize,
+      filterClass,
+      filterSection,
+      filterStatus,
+      filterTransport,
+      showFeeWaiverOnly,
+      feeWaiverAcademicYear,
+    }),
+    [
+      currentPage,
+      pageSize,
+      filterClass,
+      filterSection,
+      filterStatus,
+      filterTransport,
+      showFeeWaiverOnly,
+      feeWaiverAcademicYear,
+    ],
+  );
+
+  const studentsQuery = useQuery({
+    queryKey: queryKeys.students.list(studentFilterKey),
+    staleTime: STALE_TIMES.LIST,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
       const params = {
         page: currentPage,
         limit: pageSize,
       };
-      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
+      if (showFeeWaiverOnly) {
+        params.feeWaiverOnly = "true";
+        params.academicYear = feeWaiverAcademicYear;
+      }
 
       if (filterClass !== "all") {
         if (filterClass.includes("-")) {
@@ -617,46 +643,57 @@ const StudentList = () => {
         params.transportMode = filterTransport;
       }
 
-      if (showFeeWaiverOnly) { params.feeWaiverOnly = "true"; params.academicYear = feeWaiverAcademicYear; }
-      const res = await api.get("/students", { params });
-      if (res.data.success) {
-        setStudents(res.data.data.students || []);
-        if (res.data.data.pagination) {
-          setTotalPages(res.data.data.pagination.totalPages || 1);
-          setTotalStudents(res.data.data.pagination.total || 0);
-        }
+      const res = await api.get("/students", { params, signal });
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Failed to fetch students");
       }
-    } catch (error) {
-      console.error("Fetch students error:", error?.response?.data || error);
-      const serverMessage = error?.response?.data?.message || error?.message;
-      addToast(serverMessage ? `Unable to fetch students: ${serverMessage}` : "Unable to fetch students. Please check the server connection and try again.", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
+      return {
+        students: res.data.data.students || [],
+        totalPages: res.data.data.pagination?.totalPages || 1,
+        totalStudents: res.data.data.pagination?.total || 0,
+      };
+    },
+  });
 
-  const fetchClasses = async () => {
-    if (!user) return;
-    try {
+  const classesQuery = useQuery({
+    queryKey:
+      user?.role === "teacher"
+        ? queryKeys.classes.assigned()
+        : queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    enabled: Boolean(user),
+    queryFn: async ({ signal }) => {
       const endpoint =
         user?.role === "teacher"
           ? "/timetable/teacher/assigned-classes"
           : "/admin/classes";
-      const res = await api.get(endpoint);
-      if (res.data.success) {
-        setClasses(res.data.data || []);
-      }
-    } catch (error) {
-      console.error("Fetch classes error:", error);
+      const res = await api.get(endpoint, { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
+
+  const students = studentsQuery.data?.students || [];
+  const totalPages = studentsQuery.data?.totalPages || 1;
+  const totalStudents = studentsQuery.data?.totalStudents || 0;
+  const classes = classesQuery.data || [];
+  const loading = studentsQuery.isPending;
+
+  const fetchStudents = () => invalidateStudentQueries();
+
+  useEffect(() => {
+    if (studentsQuery.isError && !studentsQuery.data) {
+      const error = studentsQuery.error;
+      const serverMessage = error?.response?.data?.message || error?.message;
+      addToast(
+        serverMessage
+          ? `Unable to fetch students: ${serverMessage}`
+          : "Unable to fetch students. Please check the server connection and try again.",
+        "error",
+      );
     }
-  };
+  }, [studentsQuery.isError, studentsQuery.data, studentsQuery.error, addToast]);
 
   useEffect(() => {
-    fetchClasses();
-  }, [user]);
-
-  useEffect(() => {
-    fetchStudents();
     setSelectedIds([]); // Clear selection when filters change
   }, [
     currentPage,

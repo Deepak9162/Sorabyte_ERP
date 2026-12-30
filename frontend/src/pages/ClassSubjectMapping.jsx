@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Network,
   Plus,
@@ -13,19 +14,14 @@ import EmptyState from "../components/ui/EmptyState";
 import AppCombobox from "../components/ui/AppCombobox";
 import { useToast } from "../context/ToastContext";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateSubjectQueries } from "../lib/queryClient";
 
 const ClassSubjectMapping = () => {
   const { addToast } = useToast();
 
-  // Data State
-  const [classes, setClasses] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [teachers, setTeachers] = useState([]);
-  const [mappings, setMappings] = useState([]);
-
   // Selection State
   const [selectedClass, setSelectedClass] = useState("");
-  const [loading, setLoading] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,58 +32,70 @@ const ClassSubjectMapping = () => {
     sessionsPerWeek: 5,
   });
 
-  useEffect(() => {
-    fetchInitialData();
-  }, []);
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
 
-  useEffect(() => {
-    if (selectedClass) {
-      fetchMappings(selectedClass);
-    } else {
-      setMappings([]);
-    }
-  }, [selectedClass]);
+  const subjectsQuery = useQuery({
+    queryKey: queryKeys.subjects.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/academic/subjects", { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
 
-  const fetchInitialData = async () => {
-    try {
-      const [clsRes, subRes, tchRes] = await Promise.all([
-        api.get("/admin/classes"),
-        api.get("/admin/academic/subjects"),
-        api.get("/teachers"),
-      ]);
-      if (clsRes.data.success) setClasses(clsRes.data.data);
-      if (subRes.data.success) setSubjects(subRes.data.data);
+  const teachersQuery = useQuery({
+    queryKey: queryKeys.teachers.list(),
+    staleTime: STALE_TIMES.LIST,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/teachers", { signal });
+      if (!res.data.success) return [];
+      return res.data.data.teachers || res.data.data || [];
+    },
+  });
 
-      if (tchRes.data.success) {
-        // Handle paginated teacher response format if applicable
-        const teacherData = tchRes.data.data.teachers || tchRes.data.data;
-        setTeachers(teacherData);
+  const mappingsQuery = useQuery({
+    queryKey: queryKeys.subjects.mappings(selectedClass),
+    staleTime: STALE_TIMES.MASTER,
+    enabled: Boolean(selectedClass),
+    queryFn: async ({ signal }) => {
+      const res = await api.get(
+        `/admin/academic/classes/${selectedClass}/subjects`,
+        { signal },
+      );
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Failed to fetch class mappings.");
       }
-    } catch (error) {
+      return res.data.data || [];
+    },
+  });
+
+  const classes = classesQuery.data || [];
+  const subjects = subjectsQuery.data || [];
+  const teachers = teachersQuery.data || [];
+  const mappings = selectedClass ? mappingsQuery.data || [] : [];
+  const loading = Boolean(selectedClass) && mappingsQuery.isPending;
+
+  useEffect(() => {
+    if (mappingsQuery.isError && !mappingsQuery.data) {
       addToast(
-        "Failed to load prerequisite data. Ensure you have the right permissions.",
+        mappingsQuery.error?.response?.data?.message ||
+          "Failed to fetch class mappings.",
         "error",
       );
-      console.error(error);
     }
-  };
-
-  const fetchMappings = async (classId) => {
-    setLoading(true);
-    try {
-      const res = await api.get(`/admin/academic/classes/${classId}/subjects`);
-      if (res.data.success) {
-        setMappings(res.data.data);
-      }
-    } catch (error) {
-      addToast(
-        error.response?.data?.message || "Failed to fetch class mappings.",
-        "error",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [
+    mappingsQuery.isError,
+    mappingsQuery.data,
+    mappingsQuery.error,
+    addToast,
+  ]);
 
   const handleOpenModal = () => {
     if (!selectedClass) {
@@ -113,7 +121,7 @@ const ClassSubjectMapping = () => {
       );
       addToast("Subject mapped to class successfully!", "success");
       setIsModalOpen(false);
-      fetchMappings(selectedClass); // Refresh list
+      void invalidateSubjectQueries(selectedClass);
     } catch (error) {
       addToast(
         error.response?.data?.message || "Failed to map subject.",
@@ -134,7 +142,7 @@ const ClassSubjectMapping = () => {
     try {
       await api.delete(`/admin/academic/mappings/${mappingId}`);
       addToast("Mapping removed successfully.", "success");
-      fetchMappings(selectedClass);
+      void invalidateSubjectQueries(selectedClass);
     } catch (error) {
       addToast(
         error.response?.data?.message || "Failed to remove mapping.",

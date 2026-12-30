@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -24,11 +25,11 @@ import { TableSkeleton } from "../components/ui/Skeleton";
 import EmptyState from "../components/ui/EmptyState";
 import { cn } from "../utils/cn";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateTeacherQueries } from "../lib/queryClient";
 
 const TeacherManagement = () => {
-  const [teachers, setTeachers] = useState([]);
-  const [classesList, setClassesList] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [searchQuery, setSearchQuery] = useState(() => {
@@ -54,44 +55,44 @@ const TeacherManagement = () => {
   const [createdCredentials, setCreatedCredentials] = useState(null);
   const [credentialsCopied, setCredentialsCopied] = useState(false);
 
-  const fetchTeachers = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await api.get("/teachers");
-      if (res.data.success) {
-        setTeachers(res.data.data.teachers || res.data.data);
+  // ── TanStack Query: Cached staff list with silent 30s live-presence sync ──
+  const teachersQuery = useQuery({
+    queryKey: queryKeys.teachers.list(),
+    staleTime: STALE_TIMES.LIST,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/teachers", { signal });
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Could not load staff members");
       }
-    } catch (error) {
-      console.error("Failed to fetch teachers:", error);
-      if (!silent) showToast("Could not load staff members", "error");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+      return res.data.data.teachers || res.data.data || [];
+    },
+  });
 
-  useEffect(() => {
-    fetchTeachers();
-    fetchClasses();
-    // Auto-refresh every 30 seconds for live online status
-    const interval = setInterval(() => fetchTeachers(true), 30_000);
-    return () => clearInterval(interval);
-  }, [fetchTeachers]);
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
 
-  const fetchClasses = async () => {
-    try {
-      const res = await api.get("/admin/classes");
-      if (res.data.success) {
-        setClassesList(res.data.data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch classes:", error);
-    }
-  };
+  const teachers = teachersQuery.data || [];
+  const classesList = classesQuery.data || [];
+  const loading = teachersQuery.isPending || isSubmitting;
 
   const showToast = (message, type = "success") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
   };
+
+  useEffect(() => {
+    if (teachersQuery.isError && !teachersQuery.data) {
+      showToast("Could not load staff members", "error");
+    }
+  }, [teachersQuery.isError, teachersQuery.data]);
 
   const handleOpenModal = (teacher = null) => {
     if (teacher) {
@@ -136,10 +137,10 @@ const TeacherManagement = () => {
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (loading) return;
+    if (isSubmitting) return;
     if (!validate()) return;
 
-    setLoading(true);
+    setIsSubmitting(true);
     try {
       if (selectedTeacher) {
         // Update existing teacher profile
@@ -164,14 +165,13 @@ const TeacherManagement = () => {
       }
       setIsModalOpen(false);
       setErrors({});
-      // Refresh the list without blocking registration success or the modal UI.
-      void fetchTeachers(true);
+      void invalidateTeacherQueries();
     } catch (error) {
       console.error("Save error:", error);
       const message = error.response?.data?.message || error.message || "Failed to save teacher";
       showToast(message, "error");
     } finally {
-      setLoading(false);
+      setIsSubmitting(false);
     }
   };
 
@@ -186,7 +186,7 @@ const TeacherManagement = () => {
           `Staff account ${newStatus ? "activated" : "deactivated"}`,
           newStatus ? "success" : "error",
         );
-        fetchTeachers();
+        void invalidateTeacherQueries();
       }
     } catch (error) {
       console.error("Status toggle error:", error);
@@ -204,7 +204,7 @@ const TeacherManagement = () => {
       const res = await api.delete(`/teachers/${teacher._id}`);
       if (res.data.success) {
         showToast("Staff member deleted successfully", "success");
-        fetchTeachers();
+        void invalidateTeacherQueries();
       }
     } catch (error) {
       console.error("Delete staff error:", error);

@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Calendar, Clock, Plus, Edit2, Trash2, ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
 import { getHolidays, createHoliday, updateHoliday, deleteHoliday } from '../../services/holidayApi';
 import { formatDateString } from '../../utils/dateUtils';
+import { STALE_TIMES, queryKeys } from '../../lib/queryKeys';
+import { invalidateHolidayQueries } from '../../lib/queryClient';
 
 const HolidayManagement = () => {
-  const [holidays, setHolidays] = useState([]);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingHoliday, setEditingHoliday] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [isMutating, setIsMutating] = useState(false);
+  const [mutationError, setMutationError] = useState(null);
   const [success, setSuccess] = useState(null);
 
   const [formData, setFormData] = useState({
@@ -22,22 +24,27 @@ const HolidayManagement = () => {
     status: 'Active'
   });
 
-  const fetchHolidays = async () => {
-    try {
-      setLoading(true);
-      const data = await getHolidays({ year: currentDate.getFullYear() });
-      setHolidays(data || []);
-      setError(null);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch holidays');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const currentYear = currentDate.getFullYear();
+  const holidaysQuery = useQuery({
+    queryKey: queryKeys.holidays.byYear(currentYear),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async () => {
+      const data = await getHolidays({ year: currentYear });
+      return data || [];
+    },
+  });
 
-  useEffect(() => {
-    fetchHolidays();
-  }, [currentDate.getFullYear()]);
+  const holidays = holidaysQuery.data || [];
+  const loading = holidaysQuery.isPending || isMutating;
+  const error =
+    mutationError ||
+    (holidaysQuery.isError && !holidaysQuery.data
+      ? holidaysQuery.error?.response?.data?.message || 'Failed to fetch holidays'
+      : null);
+
+  const setError = setMutationError;
+
+  const fetchHolidays = () => invalidateHolidayQueries();
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -76,7 +83,7 @@ const HolidayManagement = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      setLoading(true);
+      setIsMutating(true);
       setError(null);
       
       const payload = { ...formData };
@@ -90,11 +97,11 @@ const HolidayManagement = () => {
       }
       
       setIsModalOpen(false);
-      fetchHolidays();
+      void fetchHolidays();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to save holiday');
     } finally {
-      setLoading(false);
+      setIsMutating(false);
     }
   };
 
@@ -102,14 +109,14 @@ const HolidayManagement = () => {
     if (!window.confirm('Are you sure you want to delete this holiday?')) return;
     
     try {
-      setLoading(true);
+      setIsMutating(true);
       await deleteHoliday(id);
       setSuccess('Holiday deleted successfully');
-      fetchHolidays();
+      void fetchHolidays();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to delete holiday');
     } finally {
-      setLoading(false);
+      setIsMutating(false);
     }
   };
 

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { cancelAllPendingRequests } from "../services/api";
+import { clearAllQueryCache } from "../lib/queryClient";
 
 const AuthContext = createContext();
 
@@ -75,6 +76,7 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post("/auth/login", { email, password });
       const { token, user } = response.data.data;
 
+      clearAllQueryCache();
       localStorage.setItem("token", token);
       localStorage.setItem("user", JSON.stringify(user));
       setUser(user);
@@ -87,8 +89,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = (isInactive = false) => {
-    // 1. Immediately abort all pending in-flight API requests
+    // 1. Immediately abort all pending in-flight API requests & clear query cache
     cancelAllPendingRequests();
+    clearAllQueryCache();
 
     // 2. Stop heartbeat interval
     stopHeartbeat();

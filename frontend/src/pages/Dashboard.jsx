@@ -1,45 +1,26 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Users,
-  UserSquare2,
+  Briefcase,
+  UserPlus,
   BookOpen,
-  CreditCard,
-  Plus,
-  ArrowUpRight,
-  Search,
-  Megaphone,
-  Shield,
-  ClipboardList,
   CheckCircle2,
-  XCircle,
-  Clock,
+  AlertTriangle,
   RefreshCw,
-  TrendingUp,
   GraduationCap,
-  Calendar,
-  Sparkles,
-  ChevronRight,
-  Coins,
-  Send,
-  FileSpreadsheet,
+  CalendarCheck,
   BarChart3,
+  IndianRupee,
+  ArrowUpRight,
 } from "lucide-react";
 import {
-  AppPage,
-  AppCard,
-  AppStatCard,
-  AppChartCard,
   AppButton,
   AppBadge,
   AppStatusPill,
-  AppProgress,
   AppTable,
   AppModal,
-  AppSkeleton,
-  AppEmptyState,
-  AppErrorState,
-  AppSection,
   AppLoading,
 } from "../components/ui";
 import { cn } from "../utils/cn";
@@ -48,39 +29,30 @@ import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import TeacherDashboard from "../components/teacher-portal/TeacherDashboard";
-import CollectionWidget from "../components/collection/CollectionWidget";
 import CollectionPanel from "../components/collection/CollectionPanel";
-import { getSchoolDateKey, resolveTotalPaise } from "../components/collection/collectionUtils";
+import {
+  formatPaiseINR,
+  formatPaymentCountToday,
+  getSchoolDateKey,
+  resolveTotalPaise,
+} from "../components/collection/collectionUtils";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import "../components/dashboard/adminDashboardTheme.css";
 
-const getAdminDateKey = () =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-
-const readAdminDashCache = (userId) => {
-  if (!userId) return null;
-  try {
-    const raw = sessionStorage.getItem(`admin_dash_cache:${userId}:${getAdminDateKey()}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
+const EMPTY_ANNOUNCEMENT = {
+  title: "No Upcoming Holidays",
+  content: "There are currently no upcoming holidays scheduled.",
+  createdBy: { name: "System" },
 };
 
-const writeAdminDashCache = (userId, patch) => {
-  if (!userId) return;
-  try {
-    const key = `admin_dash_cache:${userId}:${getAdminDateKey()}`;
-    const prev = readAdminDashCache(userId) || {};
-    sessionStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
-  } catch {
-    // Ignore storage quota errors
-  }
+const EMPTY_COLLECTION = {
+  totalPaise: 0,
+  todayCollection: 0,
+  transactionCount: 0,
+  payments: [],
+  selectedDate: getSchoolDateKey(),
+  todayDate: getSchoolDateKey(),
+  timezone: "Asia/Kolkata",
 };
 
 const buildAdminStatsArray = (data = {}) => {
@@ -103,7 +75,7 @@ const buildAdminStatsArray = (data = {}) => {
     {
       label: "Total Teachers",
       value: totalTeachers.toString(),
-      icon: UserSquare2,
+      icon: Briefcase,
       color: "emerald",
       change: "Live",
       route: "/teachers",
@@ -112,7 +84,7 @@ const buildAdminStatsArray = (data = {}) => {
     {
       label: "Total Classes",
       value: totalClasses.toString(),
-      icon: BookOpen,
+      icon: GraduationCap,
       color: "amber",
       change: "Live",
       route: "/classes",
@@ -121,7 +93,7 @@ const buildAdminStatsArray = (data = {}) => {
     {
       label: "Today's Collection",
       value: formatToINR(todayColl),
-      icon: CreditCard,
+      icon: IndianRupee,
       color: "rose",
       change: "Live",
       subtitle: `${txCount} ${txCount === 1 ? "Payment Today" : "Payments Today"}`,
@@ -133,35 +105,17 @@ const buildAdminStatsArray = (data = {}) => {
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { addToast } = useToast();
-  const userId = user?.id || user?._id || "";
-  const initialCache = useMemo(() => readAdminDashCache(userId), [userId]);
 
-  const [announcement, setAnnouncement] = useState(
-    () =>
-      initialCache?.announcement || {
-        title: "School Announcement",
-        content: "Loading announcement...",
-      }
-  );
-  const [announcementLoading, setAnnouncementLoading] = useState(
-    () => !initialCache?.announcement
-  );
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
   const [announcementForm, setAnnouncementForm] = useState({
     title: "",
     content: "",
   });
-  const [isSubmittingAnnouncement, setIsSubmittingAnnouncement] =
-    useState(false);
   const [announcementError, setAnnouncementError] = useState("");
 
-  const [attendanceAnalytics, setAttendanceAnalytics] = useState(
-    () => initialCache?.attendanceAnalytics || null
-  );
-  const [attendanceLoading, setAttendanceLoading] = useState(false);
-  const [attendanceErrorState, setAttendanceErrorState] = useState(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [isAbsentStudentsModalOpen, setIsAbsentStudentsModalOpen] =
     useState(false);
@@ -169,43 +123,18 @@ const AdminDashboard = () => {
     useState(false);
   const [isTeacherAttendanceModalOpen, setIsTeacherAttendanceModalOpen] =
     useState(false);
-
-  const [pendingStudents, setPendingStudents] = useState(
-    () => (Array.isArray(initialCache?.pendingStudents) ? initialCache.pendingStudents : [])
-  );
   const [isPendingStudentsModalOpen, setIsPendingStudentsModalOpen] =
     useState(false);
+  const [isExtendedAbsenceModalOpen, setIsExtendedAbsenceModalOpen] =
+    useState(false);
+  const [isTodayCollectionModalOpen, setIsTodayCollectionModalOpen] =
+    useState(false);
 
-  const [financialData, setFinancialData] = useState(
-    () => (Array.isArray(initialCache?.financialData) ? initialCache.financialData : [])
-  );
-  const [financialLoading, setFinancialLoading] = useState(
-    () => !Array.isArray(initialCache?.financialData) || initialCache.financialData.length === 0
-  );
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [isManualAttendanceSyncing, setIsManualAttendanceSyncing] =
+    useState(false);
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState(null);
-  const [todayCollectionData, setTodayCollectionData] = useState(
-    () =>
-      initialCache?.todayCollectionData || {
-        totalPaise: 0,
-        todayCollection: 0,
-        transactionCount: 0,
-        payments: [],
-        selectedDate: getSchoolDateKey(),
-        todayDate: getSchoolDateKey(),
-        timezone: "Asia/Kolkata",
-      }
-  );
-  const [todayCollectionLoading, setTodayCollectionLoading] = useState(false);
-  const [todayCollectionHasLoaded, setTodayCollectionHasLoaded] = useState(
-    () => Boolean(initialCache?.todayCollectionData)
-  );
-  const [todayCollectionError, setTodayCollectionError] = useState("");
-  const [todayCollectionIsLive, setTodayCollectionIsLive] = useState(false);
-  const [isTodayCollectionModalOpen, setIsTodayCollectionModalOpen] = useState(false);
   const openPaymentsBtnRef = useRef(null);
-
-  const [stats, setStats] = useState(() => buildAdminStatsArray(initialCache?.statsRaw));
-  const [loading, setLoading] = useState(() => !initialCache?.statsRaw);
 
   // Time & Greeting
   const currentHour = new Date().getHours();
@@ -223,442 +152,446 @@ const AdminDashboard = () => {
     day: "numeric",
   });
 
-  const fetchAttendanceAnalytics = async (isBackground = false) => {
-    if (!isBackground) setAttendanceLoading(true);
-    setAttendanceErrorState(null);
-    try {
-      const res = await api.get("/admin/attendance-analytics");
-      if (res?.data?.success && res?.data?.data) {
-        setAttendanceAnalytics(res.data.data);
-        writeAdminDashCache(userId, { attendanceAnalytics: res.data.data });
-      } else if (!isBackground) {
-        setAttendanceErrorState("Failed to fetch analytics data");
-      }
-    } catch (error) {
-      console.error("Error fetching attendance analytics:", error);
-      if (!isBackground) {
-        setAttendanceErrorState(
-          error?.response?.data?.message || "Failed to load real-time analytics",
-        );
-      }
-    } finally {
-      if (!isBackground) setAttendanceLoading(false);
-    }
-  };
+  // ── TanStack Query: Production server-state cache ──
+  // Switching routes back to /dashboard within staleTime renders instantly (0ms)
+  // with zero API calls, zero spinners, and automatic cross-page invalidation.
+  const statsQuery = useQuery({
+    queryKey: queryKeys.dashboard.stats(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/admin/stats?t=${Date.now()}`, { signal });
+      return res?.data?.data || {};
+    },
+  });
 
-  const fetchAnnouncement = async (isBackground = false) => {
-    if (!isBackground) setAnnouncementLoading(true);
-    try {
-      const res = await api.get("/holidays/upcoming");
-      if (res?.data?.success && res?.data?.data) {
-        setAnnouncement(res.data.data);
-        writeAdminDashCache(userId, { announcement: res.data.data });
-      } else {
-        const emptyAnn = {
-          title: "No Upcoming Holidays",
-          content: "There are currently no upcoming holidays scheduled.",
-          createdBy: { name: "System" },
-        };
-        setAnnouncement(emptyAnn);
-        writeAdminDashCache(userId, { announcement: emptyAnn });
-      }
-    } catch (error) {
-      console.error("Fetch upcoming holiday error:", error);
-      if (!isBackground) {
-        setAnnouncement({
-          title: "No Upcoming Holidays",
-          content: "There are currently no upcoming holidays scheduled.",
-          createdBy: { name: "System" },
-        });
-      }
-    } finally {
-      if (!isBackground) setAnnouncementLoading(false);
-    }
-  };
-
-  const fetchPendingStudents = async () => {
-    try {
-      const res = await api.get("/fees/pending-students");
-      if (res?.data?.success && Array.isArray(res?.data?.data)) {
-        setPendingStudents(res.data.data);
-        writeAdminDashCache(userId, { pendingStudents: res.data.data });
-      }
-    } catch (error) {
-      console.error("Error fetching pending students:", error);
-    }
-  };
-
-  const [extendedAbsenceData, setExtendedAbsenceData] = useState(
-    () => initialCache?.statsRaw?.extendedAbsenceAlerts || null
-  );
-  const [isExtendedAbsenceModalOpen, setIsExtendedAbsenceModalOpen] =
-    useState(false);
-
-  const fetchFinancialSummary = async (isBackground = false) => {
-    if (!isBackground) setFinancialLoading(true);
-    try {
-      const res = await api.get("/fees/monthly-summary");
-      if (res?.data?.success && res?.data?.data?.monthlyData) {
-        setFinancialData(res.data.data.monthlyData);
-        writeAdminDashCache(userId, { financialData: res.data.data.monthlyData });
-      }
-    } catch (error) {
-      console.error("Error fetching monthly summary:", error);
-    } finally {
-      if (!isBackground) setFinancialLoading(false);
-    }
-  };
-
-  const fetchStats = async (isBackground = false) => {
-    if (!isBackground) setLoading(true);
-    try {
-      const res = await api.get(`/admin/stats?t=${Date.now()}`);
-      const data = res?.data?.data || {};
-
-      if (data.extendedAbsenceAlerts) {
-        setExtendedAbsenceData(data.extendedAbsenceAlerts);
-      }
-
-      setStats(buildAdminStatsArray(data));
-      writeAdminDashCache(userId, {
-        statsRaw: {
-          totalStudents: data.totalStudents ?? 0,
-          totalTeachers: data.totalTeachers ?? 0,
-          totalClasses: data.totalClasses ?? 0,
-          todayCollection: data.todayCollection ?? 0,
-          todayTransactionCount: data.todayTransactionCount ?? 0,
-          extendedAbsenceAlerts: data.extendedAbsenceAlerts || null,
-        },
+  const todayCollectionQuery = useQuery({
+    queryKey: queryKeys.dashboard.todayCollection(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/dashboard/today-collection?t=${Date.now()}`, {
+        signal,
       });
-    } catch (error) {
-      console.error("Dashboard error:", error);
-    } finally {
-      if (!isBackground) setLoading(false);
-    }
-  };
-
-  const fetchTodayCollection = async (isBackground = false) => {
-    if (!isBackground) setTodayCollectionLoading(true);
-    setTodayCollectionError("");
-    try {
-      const res = await api.get(`/dashboard/today-collection?t=${Date.now()}`);
-      if (res?.data?.success && res?.data?.data) {
-        const d = res.data.data;
-        const totalPaise = resolveTotalPaise(d);
-        const nextCollection = {
-          totalPaise,
-          todayCollection: totalPaise / 100,
-          transactionCount: Number(d.transactionCount || 0),
-          payments: Array.isArray(d.payments) ? d.payments : [],
-          selectedDate: d.selectedDate || getSchoolDateKey(),
-          todayDate: d.todayDate || getSchoolDateKey(),
-          timezone: d.timezone || "Asia/Kolkata",
-        };
-        setTodayCollectionData(nextCollection);
-        setTodayCollectionHasLoaded(true);
-        setTodayCollectionIsLive(true);
-        writeAdminDashCache(userId, { todayCollectionData: nextCollection });
-      } else {
+      if (!res?.data?.success || !res?.data?.data) {
         throw new Error(res?.data?.message || "Invalid response");
       }
-    } catch (error) {
-      console.error("Today's collection details error:", error);
-      setTodayCollectionIsLive(false);
-      setTodayCollectionError(
-        error?.response?.data?.message || "Failed to load today's collection."
-      );
-    } finally {
-      if (!isBackground) setTodayCollectionLoading(false);
-    }
-  };
+      const d = res.data.data;
+      const totalPaise = resolveTotalPaise(d);
+      return {
+        totalPaise,
+        todayCollection: totalPaise / 100,
+        transactionCount: Number(d.transactionCount || 0),
+        payments: Array.isArray(d.payments) ? d.payments : [],
+        selectedDate: d.selectedDate || getSchoolDateKey(),
+        todayDate: d.todayDate || getSchoolDateKey(),
+        timezone: d.timezone || "Asia/Kolkata",
+      };
+    },
+  });
 
-  useEffect(() => {
-    const hasStatsCache = Boolean(initialCache?.statsRaw);
-    const hasCollectionCache = Boolean(initialCache?.todayCollectionData);
-    const hasAttendanceCache = Boolean(initialCache?.attendanceAnalytics);
-    const hasAnnouncementCache = Boolean(initialCache?.announcement);
-    const hasFinancialCache =
-      Array.isArray(initialCache?.financialData) && initialCache.financialData.length > 0;
-
-    // Launch all initial Admin Dashboard API requests concurrently in parallel
-    // Cached sections render immediately (0ms) and revalidate silently in background
-    Promise.allSettled([
-      fetchStats(hasStatsCache),
-      fetchTodayCollection(hasCollectionCache),
-      fetchAttendanceAnalytics(hasAttendanceCache),
-      fetchAnnouncement(hasAnnouncementCache),
-      fetchPendingStudents(),
-      fetchFinancialSummary(hasFinancialCache),
-    ]);
-
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        fetchStats(true);
-        fetchTodayCollection();
-        fetchAttendanceAnalytics();
+  const attendanceQuery = useQuery({
+    queryKey: queryKeys.dashboard.attendanceAnalytics(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/attendance-analytics", { signal });
+      if (!res?.data?.success || !res?.data?.data) {
+        throw new Error(
+          res?.data?.message || "Failed to load real-time analytics",
+        );
       }
-    }, 30000);
+      return res.data.data;
+    },
+  });
 
-    const handleLiveUpdate = () => {
-      fetchStats(true);
-      fetchTodayCollection();
-      fetchAttendanceAnalytics();
-    };
+  const announcementQuery = useQuery({
+    queryKey: queryKeys.dashboard.announcement(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/holidays/upcoming", { signal });
+      if (res?.data?.success && res?.data?.data) {
+        return res.data.data;
+      }
+      return EMPTY_ANNOUNCEMENT;
+    },
+  });
 
-    window.addEventListener("fee-payment-completed", handleLiveUpdate);
-    window.addEventListener("focus", handleLiveUpdate);
-    window.addEventListener("online", handleLiveUpdate);
+  const pendingStudentsQuery = useQuery({
+    queryKey: queryKeys.dashboard.pendingStudents(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/fees/pending-students", { signal });
+      return res?.data?.success && Array.isArray(res?.data?.data)
+        ? res.data.data
+        : [];
+    },
+  });
 
-    // Refresh automatically at school-local (Asia/Kolkata) midnight rollover
+  const financialSummaryQuery = useQuery({
+    queryKey: queryKeys.dashboard.financialSummary(),
+    staleTime: STALE_TIMES.DASHBOARD,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/fees/monthly-summary", { signal });
+      return res?.data?.success && Array.isArray(res?.data?.data?.monthlyData)
+        ? res.data.data.monthlyData
+        : [];
+    },
+  });
+
+  // Automatically invalidate dashboard at school-local (Asia/Kolkata) midnight rollover
+  useEffect(() => {
     let lastDateKey = getSchoolDateKey();
     const midnightTimer = setInterval(() => {
       const nextKey = getSchoolDateKey();
       if (nextKey !== lastDateKey) {
         lastDateKey = nextKey;
-        fetchStats(true);
-        fetchTodayCollection(false);
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
       }
     }, 30_000);
 
-    const handleStorageChange = (e) => {
-      if (e.key === "last_fee_payment_timestamp") {
-        fetchStats(true);
-        fetchTodayCollection(true);
+    return () => clearInterval(midnightTimer);
+  }, [queryClient]);
+
+  const announcementMutation = useMutation({
+    mutationFn: async (payload) => {
+      const res = await api.post("/announcements", payload);
+      if (!res?.data?.success || !res?.data?.data) {
+        throw new Error(res?.data?.message || "Failed to post announcement");
       }
-    };
-    window.addEventListener("storage", handleStorageChange);
+      return res.data.data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.dashboard.announcement(), data);
+      setIsAnnouncementModalOpen(false);
+      if (addToast) addToast("Announcement posted successfully!", "success");
+    },
+    onError: (error) => {
+      console.error("Error posting announcement:", error);
+      const msg =
+        error?.response?.data?.message ||
+        error?.message ||
+        "Failed to post announcement";
+      if (addToast) addToast(msg, "error");
+    },
+  });
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchStats(true);
-        fetchTodayCollection(true);
-        fetchAttendanceAnalytics(true);
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      clearInterval(interval);
-      clearInterval(midnightTimer);
-      window.removeEventListener("fee-payment-completed", handleLiveUpdate);
-      window.removeEventListener("focus", handleLiveUpdate);
-      window.removeEventListener("online", handleLiveUpdate);
-      window.removeEventListener("storage", handleStorageChange);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  const handleAnnouncementSubmit = async (e) => {
+  const handleAnnouncementSubmit = (e) => {
     e.preventDefault();
     if (!announcementForm.content.trim()) {
       setAnnouncementError("Announcement content is required");
       return;
     }
     setAnnouncementError("");
-    setIsSubmittingAnnouncement(true);
+    announcementMutation.mutate({
+      title: announcementForm.title.trim() || "School Announcement",
+      content: announcementForm.content.trim(),
+    });
+  };
+
+  const handleFullSync = async () => {
+    setIsManualSyncing(true);
     try {
-      const res = await api.post("/announcements", {
-        title: announcementForm.title.trim() || "School Announcement",
-        content: announcementForm.content.trim(),
+      await queryClient.refetchQueries({
+        queryKey: queryKeys.dashboard.all,
+        type: "active",
       });
-      if (res?.data?.success && res?.data?.data) {
-        setAnnouncement(res.data.data);
-        setIsAnnouncementModalOpen(false);
-        if (addToast) addToast("Announcement posted successfully!", "success");
-      }
-    } catch (error) {
-      console.error("Error posting announcement:", error);
-      const msg =
-        error?.response?.data?.message || "Failed to post announcement";
-      if (addToast) addToast(msg, "error");
     } finally {
-      setIsSubmittingAnnouncement(false);
+      setIsManualSyncing(false);
     }
   };
 
+  const handleAttendanceSync = async () => {
+    setIsManualAttendanceSyncing(true);
+    try {
+      await attendanceQuery.refetch();
+    } finally {
+      setIsManualAttendanceSyncing(false);
+    }
+  };
+
+  const stats = useMemo(
+    () => buildAdminStatsArray(statsQuery.data),
+    [statsQuery.data],
+  );
+  const loading = statsQuery.isPending;
+  const extendedAbsenceData = statsQuery.data?.extendedAbsenceAlerts || null;
+
+  const todayCollectionData = todayCollectionQuery.data || EMPTY_COLLECTION;
+  const todayCollectionHasLoaded = Boolean(todayCollectionQuery.data);
+  const todayCollectionLoading = todayCollectionQuery.isPending;
+  const todayCollectionError =
+    todayCollectionQuery.isError && !todayCollectionQuery.data
+      ? todayCollectionQuery.error?.response?.data?.message ||
+        todayCollectionQuery.error?.message ||
+        "Failed to load today's collection."
+      : "";
+  const todayCollectionIsLive =
+    todayCollectionHasLoaded && !todayCollectionQuery.isError;
+
+  const attendanceAnalytics = attendanceQuery.data || null;
+  const attendanceLoading = attendanceQuery.isPending;
+  const attendanceErrorState =
+    attendanceQuery.isError && !attendanceQuery.data
+      ? attendanceQuery.error?.response?.data?.message ||
+        attendanceQuery.error?.message ||
+        "Failed to load real-time analytics"
+      : null;
+
+  const announcement = announcementQuery.data || EMPTY_ANNOUNCEMENT;
+  const announcementLoading = announcementQuery.isPending;
+  const isSubmittingAnnouncement = announcementMutation.isPending;
+
+  const pendingStudents = pendingStudentsQuery.data || [];
+  const financialData = financialSummaryQuery.data || [];
+  const financialLoading = financialSummaryQuery.isPending;
+
   const quickActionTiles = [
-    { label: "Collect Fee", icon: CreditCard, route: "/fees" },
-    { label: "Add Student", icon: Plus, route: "/students/new" },
-    { label: "Attendance", icon: Calendar, route: "/attendance" },
+    { label: "Collect Fee", icon: IndianRupee, route: "/fees" },
+    { label: "Add Student", icon: UserPlus, route: "/students/new" },
+    { label: "Attendance", icon: CalendarCheck, route: "/attendance" },
     { label: "Homework", icon: BookOpen, route: "/admin/homework" },
     { label: "Reports", icon: BarChart3, route: "/reports/fees" },
     { label: "Students List", icon: Users, route: "/students" },
   ];
 
+  const todayCollectionPaise = resolveTotalPaise(todayCollectionData);
+  const showCollectionError = Boolean(todayCollectionError) && !todayCollectionLoading;
+  const showCollectionAmount = todayCollectionHasLoaded && !showCollectionError;
+  const hasExtendedAbsenceAlert = (extendedAbsenceData?.totalAlertCount || 0) > 0;
+  const studentPct = Math.round(attendanceAnalytics?.studentAttendancePercentage || 0);
+  const teacherPct = Math.round(attendanceAnalytics?.teacherAttendancePercentage || 0);
+  const completionPct = Math.round(attendanceAnalytics?.completionPercentage || 0);
+
   return (
-    <AppPage className="animate-in fade-in duration-300 space-y-6">
+    <div className="lfes-content">
       {/* ─────────────────────────────────────────────────────────────────
-          SECTION 1 — SMART WELCOME COMMAND CENTER HEADER
+          SECTION 1 — HERO GREETING CARD
       ───────────────────────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-gray-900 via-indigo-950 to-gray-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-gray-800">
-        <div className="absolute top-0 right-0 -mt-12 -mr-12 w-64 h-64 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <AppBadge
-                variant="primary"
-                className="bg-indigo-500/20 text-indigo-200 border-indigo-500/30"
-              >
-                <Sparkles size={12} className="mr-1 text-amber-400" /> 2026 ERP
-                Command Center
-              </AppBadge>
-              <span className="text-xs text-gray-400 font-semibold">
-                • {formattedDate}
-              </span>
-            </div>
-
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
-              {greeting},{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-200 to-indigo-400">
-                {user?.name || "Administrator"}
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-gray-300 font-medium max-w-2xl">
-              Welcome back to Sorabyte Public School ERP. Here is your real-time
-              performance summary and campus command metrics.
-            </p>
+      <section className="lfes-hero-card">
+        <div className="lfes-hero-copy">
+          <div className="lfes-hero-meta-row">
+            <span className="lfes-hero-pill">2026 ERP Command Center</span>
+            <span className="lfes-hero-date">{formattedDate}</span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <AppButton
-              variant="secondary"
-              size="sm"
-              icon={RefreshCw}
-              loading={loading || attendanceLoading}
-              onClick={() => {
-                fetchStats();
-                fetchAttendanceAnalytics();
-              }}
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20"
-            >
-              Sync
-            </AppButton>
-            <AppButton
-              variant="primary"
-              size="sm"
-              icon={CreditCard}
-              onClick={() => navigate("/fees")}
-            >
-              Collect Fee
-            </AppButton>
-          </div>
+          <h2 className="lfes-hero-title">
+            {greeting}, <span>{user?.name || "Administrator"}</span>
+          </h2>
+          <p className="lfes-hero-sub">
+            Real-time overview of students, teachers, classes, attendance and fee collections.
+          </p>
         </div>
-      </div>
+
+        <div className="lfes-hero-actions">
+          <button
+            type="button"
+            className="lfes-btn-glass"
+            disabled={isManualSyncing}
+            onClick={handleFullSync}
+          >
+            <RefreshCw
+              size={14}
+              strokeWidth={2}
+              className={cn(isManualSyncing && "animate-spin")}
+            />
+            <span>Sync</span>
+          </button>
+          <button
+            type="button"
+            className="lfes-btn-primary"
+            onClick={() => navigate("/fees")}
+          >
+            <IndianRupee size={14} strokeWidth={2} />
+            <span>Collect Fee</span>
+          </button>
+        </div>
+      </section>
 
       {/* ─────────────────────────────────────────────────────────────────
-          SECTION 2 — KPI STATS CARDS GRID (4 CARDS)
+          SECTION 2 — 4-COLUMN KPI STAT GRID
       ───────────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 items-start">
+      <section className="lfes-kpi-grid" aria-label="Key Metrics">
         {stats.map((stat, idx) =>
           stat.label === "Today's Collection" ? (
-            <CollectionWidget
-              key="todays-collection-widget"
-              openButtonRef={openPaymentsBtnRef}
-              totalPaise={resolveTotalPaise(todayCollectionData)}
-              transactionCount={todayCollectionData.transactionCount}
-              hasLoaded={todayCollectionHasLoaded}
-              loading={todayCollectionLoading}
-              isLive={todayCollectionIsLive}
-              error={todayCollectionError}
-              onRetry={() => fetchTodayCollection(false)}
-              onOpenPayments={() => {
-                setIsTodayCollectionModalOpen(true);
-              }}
-            />
-          ) : (
-            <div key={idx} className="sb-coll sb-coll-widget">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => navigate(stat.route)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    navigate(stat.route);
-                  }
-                }}
-                className="sb-coll-card sb-coll-card-link"
-              >
+            <div key="todays-collection-widget" className="lfes-kpi-card">
+              <div className="lfes-kpi-top">
+                <div className="lfes-kpi-icon-tile lfes-kpi-icon-tile--green">
+                  <IndianRupee size={19} strokeWidth={1.9} />
+                </div>
                 <span
-                  className={cn("sb-coll-icon-badge", `is-${stat.color}`)}
-                  aria-hidden="true"
+                  className={cn(
+                    "lfes-badge-live",
+                    showCollectionError && "lfes-badge-live--error",
+                  )}
                 >
-                  <stat.icon className="sb-ui-icon" strokeWidth={1.75} />
+                  {!showCollectionError && (
+                    <span className="lfes-dot-green lfes-dot-green--xs" />
+                  )}
+                  {showCollectionError
+                    ? "Offline"
+                    : todayCollectionIsLive
+                      ? "Live"
+                      : "Synced"}
                 </span>
-                <b className="sb-coll-label">{stat.label}</b>
+              </div>
+
+              <div>
+                <div className="lfes-kpi-label">Today's Collection</div>
+                {showCollectionAmount ? (
+                  <div className="lfes-kpi-value">
+                    {formatPaiseINR(todayCollectionPaise)}
+                  </div>
+                ) : showCollectionError ? (
+                  <div className="lfes-kpi-value">—</div>
+                ) : (
+                  <span
+                    className="lfes-kpi-skeleton"
+                    aria-label="Loading today's collection"
+                  />
+                )}
+              </div>
+
+              <div className="lfes-kpi-footer">
+                {showCollectionError ? (
+                  <>
+                    <span className="lfes-inline-link--danger">Unable to load</span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={() => todayCollectionQuery.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {showCollectionAmount
+                        ? formatPaymentCountToday(todayCollectionData.transactionCount)
+                        : "Loading payments…"}
+                    </span>
+                    <button
+                      ref={openPaymentsBtnRef}
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={() => setIsTodayCollectionModalOpen(true)}
+                    >
+                      View Payments{" "}
+                      <ArrowUpRight size={12} style={{ display: "inline", verticalAlign: "-2px" }} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div
+              key={idx}
+              role="button"
+              tabIndex={0}
+              onClick={() => navigate(stat.route)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  navigate(stat.route);
+                }
+              }}
+              className="lfes-kpi-card lfes-kpi-card--clickable"
+            >
+              <div className="lfes-kpi-top">
+                <div className="lfes-kpi-icon-tile">
+                  <stat.icon size={19} strokeWidth={1.9} />
+                </div>
+                <span className="lfes-badge-live">
+                  <span className="lfes-dot-green lfes-dot-green--xs" />
+                  {stat.change}
+                </span>
+              </div>
+
+              <div>
+                <div className="lfes-kpi-label">{stat.label}</div>
                 {loading ? (
                   <span
-                    className="sb-coll-skeleton"
-                    style={{ width: 72 }}
+                    className="lfes-kpi-skeleton"
                     aria-label={`Loading ${stat.label}`}
                   />
                 ) : (
-                  <strong className="sb-coll-amount">{stat.value}</strong>
+                  <div className="lfes-kpi-value">{stat.value}</div>
                 )}
-                <footer className="sb-coll-card-footer">
-                  <span>{stat.subtitle || stat.hint}</span>
-                  <span className="sb-coll-live">{stat.change}</span>
-                </footer>
+              </div>
+
+              <div className="lfes-kpi-footer">
+                <button
+                  type="button"
+                  className="lfes-inline-link"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(stat.route);
+                  }}
+                >
+                  {stat.hint}
+                </button>
               </div>
             </div>
-          )
+          ),
         )}
-      </div>
+      </section>
 
       {/* ─────────────────────────────────────────────────────────────────
-          PROMINENT EXTENDED ABSENCE EARLY WARNING BANNER
+          SECTION 3 — EXTENDED ABSENCE WARNING BANNER
       ───────────────────────────────────────────────────────────────── */}
-      <div 
+      <section
+        aria-label="Extended Absence Warning"
         onClick={() => setIsExtendedAbsenceModalOpen(true)}
         className={cn(
-          "cursor-pointer rounded-2xl p-3.5 sm:p-5 border transition-all shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4",
-          (extendedAbsenceData?.totalAlertCount || 0) > 0
-            ? "bg-amber-50 border-amber-300 hover:bg-amber-100/80"
-            : "bg-emerald-50 border-emerald-200 hover:bg-emerald-100/60"
+          "lfes-absence-banner",
+          hasExtendedAbsenceAlert && "lfes-absence-banner--alert",
         )}
       >
-        <div className="flex items-start sm:items-center gap-3">
-          <div className={cn(
-            "w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center font-black shrink-0 text-base sm:text-lg shadow-2xs mt-0.5 sm:mt-0",
-            (extendedAbsenceData?.totalAlertCount || 0) > 0
-              ? "bg-amber-500 text-white"
-              : "bg-emerald-600 text-white"
-          )}>
-            {(extendedAbsenceData?.totalAlertCount || 0) > 0 ? "⚠" : "✓"}
+        <div className="lfes-absence-left">
+          <div
+            className={cn(
+              "lfes-absence-icon",
+              hasExtendedAbsenceAlert && "lfes-absence-icon--alert",
+            )}
+            aria-hidden="true"
+          >
+            {hasExtendedAbsenceAlert ? (
+              <AlertTriangle size={19} strokeWidth={2.1} />
+            ) : (
+              <CheckCircle2 size={19} strokeWidth={2.1} />
+            )}
           </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-xs sm:text-sm font-black uppercase tracking-tight text-gray-900 leading-tight">
-                Extended Absence Warning System (&gt;7 Working Days)
-              </span>
-              <span className={cn(
-                "px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase tracking-wider shrink-0",
-                (extendedAbsenceData?.totalAlertCount || 0) > 0
-                  ? "bg-amber-200 text-amber-900 border border-amber-300"
-                  : "bg-emerald-200 text-emerald-900 border border-emerald-300"
-              )}>
-                {(extendedAbsenceData?.totalAlertCount || 0) > 0
-                  ? `${extendedAbsenceData.totalAlertCount} Student Alert`
-                  : "All Clear"}
+          <div className="min-w-0">
+            <div className="lfes-absence-title-row">
+              <span className="lfes-absence-title">Extended Absence Warning</span>
+              <span className="lfes-pill-tag">&gt;7 WORKING DAYS</span>
+              <span
+                className={
+                  hasExtendedAbsenceAlert ? "lfes-pill-alert" : "lfes-pill-clear"
+                }
+              >
+                {hasExtendedAbsenceAlert
+                  ? `${extendedAbsenceData.totalAlertCount} STUDENT ALERT`
+                  : "ALL CLEAR"}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs font-semibold text-gray-700 leading-normal">
-              {(extendedAbsenceData?.totalAlertCount || 0) > 0
+            <p className="lfes-absence-sub">
+              {hasExtendedAbsenceAlert
                 ? `${extendedAbsenceData.totalAlertCount} student(s) absent for 8+ working days. (Critical: ${extendedAbsenceData.criticalCount}, Warning: ${extendedAbsenceData.warningCount})`
-                : "No active student extended absence warnings detected. All students are within normal attendance."}
+                : "No students currently exceed 7 consecutive working days of absence."}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-200/50">
-          <AppButton
-            size="xs"
+        <div className="lfes-absence-divider">
+          <button
+            type="button"
             className={cn(
-              "w-full sm:w-auto text-xs py-2 sm:py-1.5 font-bold",
-              (extendedAbsenceData?.totalAlertCount || 0) > 0
-                ? "bg-amber-600 hover:bg-amber-700 text-white"
-                : "bg-emerald-700 hover:bg-emerald-800 text-white"
+              "lfes-btn-green",
+              hasExtendedAbsenceAlert && "lfes-btn-green--alert",
             )}
             onClick={(e) => {
               e.stopPropagation();
@@ -666,466 +599,393 @@ const AdminDashboard = () => {
             }}
           >
             View Absence Report →
-          </AppButton>
+          </button>
         </div>
-      </div>
+      </section>
 
       {/* ─────────────────────────────────────────────────────────────────
-          SECTION 3 — LIVE ATTENDANCE COMMAND CENTER
+          SECTION 4 — TODAY'S LIVE ATTENDANCE ANALYTICS
       ───────────────────────────────────────────────────────────────── */}
-      <AppSection
-        title="Today's Live Attendance Analytics"
-        subtitle="Real-time campus calculations across students, teachers, and pending class submissions."
-        action={
-          <AppButton
-            variant="ghost"
-            size="xs"
-            icon={RefreshCw}
-            loading={attendanceLoading}
-            onClick={fetchAttendanceAnalytics}
+      <section aria-label="Today's Live Attendance Analytics">
+        <div className="lfes-section-head">
+          <h2>Today's Live Attendance Analytics</h2>
+          <button
+            type="button"
+            className="lfes-btn-soft"
+            disabled={isManualAttendanceSyncing}
+            onClick={handleAttendanceSync}
           >
-            Sync Live Data
-          </AppButton>
-        }
-      >
+            <RefreshCw
+              size={13}
+              strokeWidth={2}
+              className={cn(isManualAttendanceSyncing && "animate-spin")}
+            />
+            <span>Sync Live Data</span>
+          </button>
+        </div>
+
         {attendanceLoading && !attendanceAnalytics ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <AppSkeleton count={3} className="h-40 rounded-2xl" />
+          <div className="lfes-att-grid">
+            <div className="lfes-att-skeleton" />
+            <div className="lfes-att-skeleton" />
+            <div className="lfes-att-skeleton" />
           </div>
         ) : attendanceErrorState ? (
-          <AppErrorState
-            title="Attendance Analytics Unavailable"
-            message={attendanceErrorState}
-            onRetry={fetchAttendanceAnalytics}
-          />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Student Attendance Card */}
-            <AppCard
-              hoverable
-              onClick={() => navigate("/reports/attendance")}
-              className="cursor-pointer space-y-4"
+          <div className="lfes-error-card">
+            <div>
+              <h3>Attendance Analytics Unavailable</h3>
+              <p>{attendanceErrorState}</p>
+            </div>
+            <button
+              type="button"
+              className="lfes-btn-soft"
+              onClick={handleAttendanceSync}
             >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest block">
-                    Student Attendance
-                  </span>
-                  <h3 className="text-2xl font-black text-gray-900 mt-1">
-                    {attendanceAnalytics?.studentPresent || 0} Present
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsAbsentStudentsModalOpen(true);
-                      }}
-                      className="px-2 py-0.5 bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px] rounded-lg hover:bg-rose-100 transition-colors"
-                    >
-                      Absent: {attendanceAnalytics?.studentAbsent || 0}
-                    </button>
-                    <span className="text-xs text-gray-400 font-semibold">
-                      Total: {attendanceAnalytics?.totalStudents || 0}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center font-extrabold text-emerald-700 text-sm shadow-2xs">
-                  {Math.round(
-                    attendanceAnalytics?.studentAttendancePercentage || 0,
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="lfes-att-grid">
+            {/* Student Attendance Card */}
+            <div
+              onClick={() => navigate("/reports/attendance")}
+              className="lfes-att-card"
+            >
+              <div className="lfes-att-header">
+                <span className="lfes-att-label">Student Attendance</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsAbsentStudentsModalOpen(true);
+                  }}
+                  className={cn(
+                    "lfes-status-pill",
+                    (attendanceAnalytics?.studentAbsent || 0) === 0
+                      ? "lfes-status-pill--green"
+                      : "lfes-status-pill--danger",
                   )}
-                  %
-                </div>
+                >
+                  Absent: {attendanceAnalytics?.studentAbsent || 0}
+                </button>
               </div>
-
-              <AppProgress
-                value={attendanceAnalytics?.studentAttendancePercentage || 0}
-                color={
-                  (attendanceAnalytics?.studentAttendancePercentage || 0) >= 90
-                    ? "emerald"
-                    : "amber"
-                }
-                showValue={false}
-              />
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
-                <AppStatusPill
-                  status={
-                    (attendanceAnalytics?.studentAttendancePercentage || 0) >=
-                    95
-                      ? "success"
-                      : "warning"
-                  }
-                  label={
-                    (attendanceAnalytics?.studentAttendancePercentage || 0) >=
-                    95
-                      ? "Excellent"
-                      : "Needs Follow-up"
-                  }
-                  size="sm"
+              <div className="lfes-att-main">
+                <h3>{attendanceAnalytics?.studentPresent || 0} Present</h3>
+                <span className="lfes-att-pct">{studentPct}%</span>
+              </div>
+              <div className="lfes-progress-track">
+                <div
+                  className="lfes-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, studentPct))}%` }}
                 />
-                <span 
-                  className="text-indigo-600 font-bold hover:underline cursor-pointer"
+              </div>
+              <div className="lfes-att-meta">
+                <span>Total: {attendanceAnalytics?.totalStudents || 0}</span>
+              </div>
+              <div className="lfes-att-footer">
+                <span
+                  className={cn(
+                    "lfes-status-pill",
+                    studentPct >= 95
+                      ? "lfes-status-pill--green"
+                      : "lfes-status-pill--amber",
+                  )}
+                >
+                  {studentPct >= 95 ? "Excellent" : "Needs Follow-up"}
+                </span>
+                <button
+                  type="button"
+                  className="lfes-inline-link"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsAbsentStudentsModalOpen(true);
                   }}
                 >
                   View Report →
-                </span>
+                </button>
               </div>
-            </AppCard>
+            </div>
 
             {/* Teacher Attendance Card */}
-            <AppCard
-              hoverable
+            <div
               onClick={() => navigate("/admin/staff/attendance-history")}
-              className="cursor-pointer space-y-4"
+              className="lfes-att-card"
             >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-widest block">
-                    Teacher Attendance
-                  </span>
-                  <h3 className="text-2xl font-black text-gray-900 mt-1">
-                    {attendanceAnalytics?.teacherPresent || 0} Present
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsAbsentTeachersModalOpen(true);
-                      }}
-                      className="px-2 py-0.5 bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px] rounded-lg hover:bg-rose-100 transition-colors"
-                    >
-                      Absent: {attendanceAnalytics?.teacherAbsent || 0}
-                    </button>
-                    <span className="text-xs text-emerald-700 font-bold">
-                      Marked: {attendanceAnalytics?.teacherMarkedCount ?? attendanceAnalytics?.teacherPresent ?? 0}
-                    </span>
-                    <span className="text-xs text-amber-700 font-bold">
-                      Not Marked: {attendanceAnalytics?.teacherNotMarkedCount ?? 0}
-                    </span>
-                    <span className="text-xs text-gray-400 font-semibold">
-                      Total: {attendanceAnalytics?.totalTeachers || 0}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center font-extrabold text-indigo-700 text-sm shadow-2xs">
-                  {Math.round(
-                    attendanceAnalytics?.teacherAttendancePercentage || 0,
+              <div className="lfes-att-header">
+                <span className="lfes-att-label">Teacher Attendance</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsAbsentTeachersModalOpen(true);
+                  }}
+                  className={cn(
+                    "lfes-status-pill",
+                    (attendanceAnalytics?.teacherAbsent || 0) === 0
+                      ? "lfes-status-pill--green"
+                      : "lfes-status-pill--danger",
                   )}
-                  %
-                </div>
+                >
+                  Absent: {attendanceAnalytics?.teacherAbsent || 0}
+                </button>
               </div>
-
-              <AppProgress
-                value={attendanceAnalytics?.teacherAttendancePercentage || 0}
-                color="indigo"
-                showValue={false}
-              />
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
-                <AppStatusPill
-                  status="active"
-                  label="Staff On Duty"
-                  size="sm"
+              <div className="lfes-att-main">
+                <h3>{attendanceAnalytics?.teacherPresent || 0} Present</h3>
+                <span className="lfes-att-pct">{teacherPct}%</span>
+              </div>
+              <div className="lfes-progress-track">
+                <div
+                  className="lfes-progress-fill lfes-progress-fill--green"
+                  style={{ width: `${Math.min(100, Math.max(0, teacherPct))}%` }}
                 />
-                <span 
-                  className="text-indigo-600 font-bold hover:underline cursor-pointer"
+              </div>
+              <div className="lfes-att-meta">
+                <span>
+                  Marked:{" "}
+                  {attendanceAnalytics?.teacherMarkedCount ??
+                    attendanceAnalytics?.teacherPresent ??
+                    0}
+                </span>
+                <span>•</span>
+                <span>
+                  Not Marked: {attendanceAnalytics?.teacherNotMarkedCount ?? 0}
+                </span>
+                <span>•</span>
+                <span>Total: {attendanceAnalytics?.totalTeachers || 0}</span>
+              </div>
+              <div className="lfes-att-footer">
+                <span className="lfes-status-pill lfes-status-pill--green">
+                  Staff On Duty
+                </span>
+                <button
+                  type="button"
+                  className="lfes-inline-link"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsTeacherAttendanceModalOpen(true);
                   }}
                 >
                   View Teacher Status →
+                </button>
+              </div>
+            </div>
+
+            {/* Class Submissions Card */}
+            <div
+              onClick={() => setIsPendingModalOpen(true)}
+              className="lfes-att-card"
+            >
+              <div className="lfes-att-header">
+                <span className="lfes-att-label">Class Submissions</span>
+                <span
+                  className={cn(
+                    "lfes-status-pill",
+                    (attendanceAnalytics?.attendancePending || 0) === 0
+                      ? "lfes-status-pill--green"
+                      : "lfes-status-pill--amber",
+                  )}
+                >
+                  Pending: {attendanceAnalytics?.attendancePending || 0} classes
                 </span>
               </div>
-            </AppCard>
-
-            {/* Attendance Completion Status */}
-            <AppCard
-              hoverable
-              onClick={() => setIsPendingModalOpen(true)}
-              className="cursor-pointer space-y-4"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest block">
-                    Class Submissions
-                  </span>
-                  <h3 className="text-2xl font-black text-gray-900 mt-1">
-                    {attendanceAnalytics?.attendanceCompleted || 0} /{" "}
-                    {attendanceAnalytics?.totalClasses || 0}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-semibold mt-1">
-                    Pending:{" "}
-                    <span className="text-amber-600 font-bold">
-                      {attendanceAnalytics?.attendancePending || 0} classes
-                    </span>
-                  </p>
-                </div>
-
-                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center font-extrabold text-amber-700 text-sm shadow-2xs">
-                  {Math.round(attendanceAnalytics?.completionPercentage || 0)}%
-                </div>
+              <div className="lfes-att-main">
+                <h3>
+                  {attendanceAnalytics?.attendanceCompleted || 0} /{" "}
+                  {attendanceAnalytics?.totalClasses || 0}
+                </h3>
+                <span className="lfes-att-pct">{completionPct}%</span>
               </div>
-
-              <AppProgress
-                value={attendanceAnalytics?.completionPercentage || 0}
-                color="amber"
-                showValue={false}
-              />
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
-                <AppStatusPill
-                  status={
-                    attendanceAnalytics?.attendancePending === 0
-                      ? "success"
-                      : "pending"
-                  }
-                  label={
-                    attendanceAnalytics?.attendancePending === 0
-                      ? "100% Submitted"
-                      : "Pending Actions"
-                  }
-                  size="sm"
+              <div className="lfes-progress-track">
+                <div
+                  className="lfes-progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, completionPct))}%`,
+                  }}
                 />
-                <span 
-                  className="text-indigo-600 font-bold hover:underline cursor-pointer"
+              </div>
+              <div className="lfes-att-meta">
+                <span>Daily class submissions</span>
+              </div>
+              <div className="lfes-att-footer">
+                <span
+                  className={cn(
+                    "lfes-status-pill",
+                    (attendanceAnalytics?.attendancePending || 0) === 0
+                      ? "lfes-status-pill--green"
+                      : "lfes-status-pill--amber",
+                  )}
+                >
+                  {(attendanceAnalytics?.attendancePending || 0) === 0
+                    ? "100% Submitted"
+                    : "Pending Actions"}
+                </span>
+                <button
+                  type="button"
+                  className="lfes-inline-link"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsPendingModalOpen(true);
                   }}
                 >
                   View Pending →
-                </span>
+                </button>
               </div>
-            </AppCard>
-
-            {/* Extended Absence Alert Card */}
-            {/* {extendedAbsenceData && (
-              <AppCard
-                hoverable
-                onClick={() => setIsExtendedAbsenceModalOpen(true)}
-                className="cursor-pointer space-y-4 border-amber-200 bg-amber-50/40"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-amber-700 uppercase tracking-widest block flex items-center gap-1">
-                      ⚠ Extended Absence Alert
-                    </span>
-                    <h3 className="text-2xl font-black text-gray-900 mt-1">
-                      {extendedAbsenceData?.totalAlertCount || 0} Students
-                    </h3>
-                    <p className="text-xs text-gray-600 font-semibold mt-1">
-                      {extendedAbsenceData?.criticalCount || 0} Critical (10+ Days) • {extendedAbsenceData?.warningCount || 0} Warning (8-9 Days)
-                    </p>
-                  </div>
-
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center font-black text-amber-800 text-sm shadow-2xs">
-                    {extendedAbsenceData?.totalAlertCount || 0}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 pt-2 border-t border-amber-100">
-                  {(extendedAbsenceData?.students || []).slice(0, 2).map((st, i) => (
-                    <div key={i} className="flex items-center justify-between text-xs font-medium">
-                      <span className="text-gray-900 font-bold truncate max-w-[150px]">{st.studentName} ({st.className})</span>
-                      <span className={cn(
-                        "px-2 py-0.5 rounded-md text-[10px] font-extrabold",
-                        st.severity === "critical" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"
-                      )}>
-                        {st.absenceStreak} Days Absent
-                      </span>
-                    </div>
-                  ))}
-                  {(!extendedAbsenceData?.students || extendedAbsenceData.students.length === 0) && (
-                    <div className="text-xs text-gray-500 font-medium py-1">
-                      ✓ No extended absence warnings
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-amber-100 text-xs">
-                  <AppStatusPill
-                    status="warning"
-                    label="Requires Attention"
-                    size="sm"
-                  />
-                  <span className="text-amber-800 font-bold hover:underline">
-                    View All →
-                  </span>
-                </div>
-              </AppCard>
-            )} */}
+            </div>
           </div>
         )}
-      </AppSection>
+      </section>
 
       {/* ─────────────────────────────────────────────────────────────────
-          SECTION 4 & 5 — QUICK ACTIONS GRID & CHARTS ROW
+          SECTION 5 — LOWER 2-COLUMN SPLIT GRID
       ───────────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Quick Action Matrix & Financial Analytics Chart */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Quick Actions Matrix */}
-          <AppSection
-            title="Quick Action Matrix"
-            subtitle="Direct shortcuts for daily campus operations."
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      <section className="lfes-lower-grid">
+        {/* Left Column: Quick Action Matrix & Monthly Fee Collection Chart */}
+        <div className="lfes-lower-col">
+          <div className="lfes-panel-card">
+            <h2 className="lfes-panel-title">Quick Action Matrix</h2>
+            <div className="lfes-quick-grid">
               {quickActionTiles.map((tile, i) => {
                 const Icon = tile.icon;
                 return (
-                  <div
+                  <button
                     key={i}
+                    type="button"
                     onClick={() => navigate(tile.route)}
-                    className="p-4 bg-white border border-gray-200/90 rounded-2xl shadow-2xs hover:shadow-md hover:border-indigo-300 hover-lift transition-all cursor-pointer flex items-center gap-3 select-none"
+                    className="lfes-quick-tile"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
-                      <Icon size={20} />
+                    <div className="lfes-quick-icon">
+                      <Icon size={17} strokeWidth={1.9} />
                     </div>
-                    <div className="truncate">
-                      <h4 className="text-xs sm:text-sm font-bold text-gray-900 truncate">
-                        {tile.label}
-                      </h4>
-                      <p className="text-[10px] text-gray-400 font-semibold truncate">
-                        Open console →
-                      </p>
-                    </div>
-                  </div>
+                    <h4>{tile.label}</h4>
+                    <span>Open console →</span>
+                  </button>
                 );
               })}
             </div>
-          </AppSection>
+          </div>
 
-          {/* Monthly Collection Trend Chart */}
-          <AppChartCard
-            title="Monthly Fee Collection Analytics"
-            subtitle="Overview of total fee revenue generated across current session months."
-            loading={financialLoading}
-            empty={financialData.length === 0}
-            action={
-              <AppButton
-                size="xs"
-                variant="secondary"
+          <div className="lfes-panel-card">
+            <div className="lfes-analytics-head">
+              <h3>Monthly Fee Collection Analytics</h3>
+              <button
+                type="button"
+                className="lfes-btn-soft"
                 onClick={() => navigate("/reports/fees")}
               >
                 Full Report
-              </AppButton>
-            }
-          >
-            <div className="space-y-4">
-              <div className="h-56 flex items-end justify-between gap-2 pt-6 px-2 border-b border-gray-100">
-                {financialData.map((item, idx) => {
-                  // API responses historically used `collected`; support both
-                  // names so the chart never calculates a NaN bar height.
-                  const collectedAmount = Math.max(
-                    0,
-                    Number(item?.totalCollected ?? item?.collected ?? 0) || 0,
-                  );
-                  const maxAmt = Math.max(
-                    1,
-                    ...financialData.map((entry) =>
-                      Math.max(
-                        0,
-                        Number(entry?.totalCollected ?? entry?.collected ?? 0) || 0,
-                      ),
-                    ),
-                  );
-                  const heightPct =
-                    collectedAmount > 0
-                      ? Math.max(4, Math.min(100, (collectedAmount / maxAmt) * 100))
-                      : 0;
-                  const isHovered = hoveredMonthIdx === idx;
-
-                  return (
-                    <div
-                      key={idx}
-                      onMouseEnter={() => setHoveredMonthIdx(idx)}
-                      onMouseLeave={() => setHoveredMonthIdx(null)}
-                      className="flex-1 flex flex-col items-center gap-2 group cursor-pointer relative"
-                    >
-                      {/* Tooltip Hover */}
-                      {isHovered && (
-                        <div className="absolute -top-10 bg-gray-900 text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-lg whitespace-nowrap z-20 animate-in fade-in duration-150">
-                          {item.month}: {formatToINR(collectedAmount)}
-                        </div>
-                      )}
-
-                      <div className="w-full max-w-[36px] bg-gray-100 rounded-t-xl overflow-hidden h-40 flex items-end">
-                        <div
-                          style={{ height: `${heightPct}%` }}
-                          className={cn(
-                            "w-full rounded-t-xl transition-all duration-300",
-                            isHovered
-                              ? "bg-indigo-600 shadow-md"
-                              : "bg-gradient-to-t from-indigo-500 to-indigo-600 opacity-85 group-hover:opacity-100",
-                          )}
-                        />
-                      </div>
-                      <span className="text-[10px] font-bold text-gray-500 truncate max-w-full">
-                        {item.month
-                          ? item.month.substring(0, 3)
-                          : `M${idx + 1}`}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-gray-500 font-semibold px-1">
-                <span>Monthly Overview</span>
-                <span className="text-indigo-600 font-bold">
-                  Total Months Tracked: {financialData.length}
-                </span>
-              </div>
+              </button>
             </div>
-          </AppChartCard>
-        </div>
 
-        {/* Right 1 Col: Hero Announcement Card & Pending Fees Shortcut */}
-        <div className="space-y-6">
-          {/* Hero Announcement Card */}
-          <div className="bg-gradient-to-br from-indigo-600 to-indigo-800 text-white rounded-3xl p-6 shadow-xl space-y-4 relative overflow-hidden flex flex-col justify-between min-h-[260px]">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest bg-white/15 px-3 py-1 rounded-full text-indigo-100">
-                  <Megaphone size={14} /> School Announcement
-                </span>
-                <span className="text-[10px] font-semibold text-indigo-200">
-                  {announcement.createdAt
-                    ? new Date(announcement.createdAt).toLocaleDateString()
-                    : "Active"}
-                </span>
-              </div>
-
-              {announcementLoading ? (
-                <AppSkeleton count={3} className="bg-white/20 h-4 rounded-lg" />
+            <div className="lfes-chart-wrap">
+              {financialLoading && financialData.length === 0 ? (
+                <div className="lfes-chart-empty">Loading monthly revenue…</div>
+              ) : financialData.length === 0 ? (
+                <div className="lfes-chart-empty">
+                  No fee collection records available yet.
+                </div>
               ) : (
-                <div className="space-y-1">
-                  <h3 className="text-lg font-black text-white leading-tight">
-                    {announcement.title}
-                  </h3>
-                  <p className="text-xs text-indigo-100 font-medium leading-relaxed line-clamp-4 whitespace-pre-line">
-                    {announcement.content}
-                  </p>
+                <div
+                  className="lfes-bar-chart"
+                  style={{
+                    gridTemplateColumns: `repeat(${financialData.length}, 1fr)`,
+                  }}
+                >
+                  {financialData.map((item, idx) => {
+                    // API responses historically used `collected`; support both
+                    // names so the chart never calculates a NaN bar height.
+                    const collectedAmount = Math.max(
+                      0,
+                      Number(item?.totalCollected ?? item?.collected ?? 0) || 0,
+                    );
+                    const maxAmt = Math.max(
+                      1,
+                      ...financialData.map((entry) =>
+                        Math.max(
+                          0,
+                          Number(entry?.totalCollected ?? entry?.collected ?? 0) || 0,
+                        ),
+                      ),
+                    );
+                    const heightPct =
+                      collectedAmount > 0
+                        ? Math.max(4, Math.min(100, (collectedAmount / maxAmt) * 100))
+                        : 0;
+                    const monthShort = item.month
+                      ? item.month.substring(0, 3)
+                      : `M${idx + 1}`;
+                    const isHovered = hoveredMonthIdx === idx;
+
+                    return (
+                      <div
+                        key={idx}
+                        onMouseEnter={() => setHoveredMonthIdx(idx)}
+                        onMouseLeave={() => setHoveredMonthIdx(null)}
+                        onClick={() => setHoveredMonthIdx(isHovered ? null : idx)}
+                        className={cn("lfes-bar-col", isHovered && "is-hovered")}
+                      >
+                        <span className="lfes-bar-tooltip">
+                          {monthShort}: {formatToINR(collectedAmount)}
+                        </span>
+                        <div className="lfes-bar-track">
+                          <div
+                            className="lfes-bar-fill"
+                            style={{ height: `${heightPct}%` }}
+                          />
+                        </div>
+                        <span className="lfes-bar-month">{monthShort}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            <div className="pt-4 border-t border-white/15 flex items-center justify-between">
-              <span className="text-[11px] text-indigo-200 font-medium">
-                By: {announcement.createdBy?.name || "Admin"}
+            <div className="lfes-analytics-footer">
+              <span>
+                <strong>Monthly Overview</strong>
               </span>
+              <span>
+                Total Months Tracked: <strong>{financialData.length}</strong>
+              </span>
+            </div>
+          </div>
+        </div>
 
-              <AppButton
-                size="xs"
-                variant="secondary"
+        {/* Right Column: School Announcement & Pending Dues */}
+        <div className="lfes-lower-col">
+          <div className="lfes-announce-card">
+            <div className="lfes-announce-top">
+              <span className="lfes-announce-pill">School Announcement</span>
+              <span className="lfes-announce-active">
+                <span className="lfes-dot-green lfes-dot-green--bright" />
+                {announcement.createdAt
+                  ? new Date(announcement.createdAt).toLocaleDateString()
+                  : "Active"}
+              </span>
+            </div>
+
+            {announcementLoading ? (
+              <div className="space-y-2.5">
+                <div className="lfes-announce-skeleton" style={{ width: "65%" }} />
+                <div className="lfes-announce-skeleton" style={{ width: "92%" }} />
+                <div className="lfes-announce-skeleton" style={{ width: "78%" }} />
+              </div>
+            ) : (
+              <div>
+                <h3>{announcement.title}</h3>
+                {announcement.content && (
+                  <p className="lfes-announce-content">{announcement.content}</p>
+                )}
+              </div>
+            )}
+
+            <div className="lfes-announce-footer">
+              <span className="lfes-announce-by">
+                By: {announcement.createdBy?.name || "System"}
+              </span>
+              <button
+                type="button"
+                className="lfes-btn-white"
                 onClick={() => {
                   setAnnouncementForm({
                     title:
@@ -1133,75 +993,70 @@ const AdminDashboard = () => {
                         ? ""
                         : announcement.title,
                     content:
-                      announcement.content.startsWith("Welcome") ||
-                      announcement.content.startsWith("Loading")
+                      (announcement.content || "").startsWith("Welcome") ||
+                      (announcement.content || "").startsWith("Loading")
                         ? ""
-                        : announcement.content,
+                        : announcement.content || "",
                   });
                   setAnnouncementError("");
                   setIsAnnouncementModalOpen(true);
                 }}
-                className="bg-white text-indigo-900 font-extrabold border-none hover:bg-gray-100"
               >
                 Post Update
-              </AppButton>
+              </button>
             </div>
           </div>
 
-          {/* Pending Fees Quick Card */}
-          <AppCard className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                  <Coins size={18} />
-                </div>
-                <div>
-                  <h4 className="text-sm font-extrabold text-gray-900">
-                    Pending Dues
-                  </h4>
-                  <p className="text-[11px] text-gray-400 font-semibold">
-                    {pendingStudents.length} students with balance
-                  </p>
-                </div>
+          <div className="lfes-panel-card">
+            <div className="lfes-dues-head">
+              <div>
+                <h4>Pending Dues</h4>
+                <p>{pendingStudents.length} students with balance</p>
               </div>
-
-              <AppButton
-                size="xs"
-                variant="outline"
+              <button
+                type="button"
+                className="lfes-btn-soft"
                 onClick={() => setIsPendingStudentsModalOpen(true)}
               >
                 View All
-              </AppButton>
+              </button>
             </div>
 
-            <div className="space-y-2">
-              {pendingStudents.slice(0, 3).map((std) => (
-                <div
-                  key={std.studentId}
-                  onClick={() =>
-                    navigate("/fees", {
-                      state: { searchStudentId: std.studentId },
-                    })
-                  }
-                  className="p-2.5 bg-gray-50 hover:bg-indigo-50/60 rounded-xl flex items-center justify-between text-xs cursor-pointer transition-colors"
-                >
-                  <div className="truncate">
-                    <p className="font-bold text-gray-900 truncate">
-                      {std.fullName}
-                    </p>
-                    <p className="text-[10px] text-gray-400 font-semibold">
-                      Class: {std.className}
-                    </p>
-                  </div>
-                  <span className="font-extrabold text-rose-600 shrink-0">
-                    {formatToINR(std.pendingAmount)}
-                  </span>
+            <div className="lfes-dues-wrap">
+              {pendingStudents.length === 0 ? (
+                <div className="lfes-due-empty">
+                  All student fees are currently cleared.
                 </div>
-              ))}
+              ) : (
+                pendingStudents.slice(0, 3).map((std) => (
+                  <button
+                    key={std.studentId}
+                    type="button"
+                    onClick={() =>
+                      navigate("/fees", {
+                        state: { searchStudentId: std.studentId },
+                      })
+                    }
+                    className="lfes-due-row"
+                  >
+                    <span className="lfes-due-meta">
+                      <span className="lfes-due-name">{std.fullName}</span>
+                      {std.className && (
+                        <span className="lfes-due-class">
+                          Class: {std.className}
+                        </span>
+                      )}
+                    </span>
+                    <span className="lfes-due-amt">
+                      {formatToINR(std.pendingAmount)}
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
-          </AppCard>
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* ─────────────────────────────────────────────────────────────────
           MODALS SECTION (Intact logic, design system styling)
@@ -1507,7 +1362,7 @@ const AdminDashboard = () => {
           </div>
         </div>
       </AppModal>
-    </AppPage>
+    </div>
   );
 };
 

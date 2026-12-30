@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Award,
   BookOpen,
@@ -21,35 +22,36 @@ import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import TeacherExamHub from '../../components/teacher-portal/TeacherExamHub';
+import { STALE_TIMES, queryKeys } from '../../lib/queryKeys';
 
 const AdminExamDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addToast } = useToast();
 
-  const [exams, setExams] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState('ALL');
 
-  const fetchExams = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get('/exams');
-      if (res.data && res.data.data) {
-        setExams(res.data.data);
-      }
-    } catch (err) {
-      console.error('Failed to load exams:', err);
-      addToast(err.response?.data?.message || 'Failed to load examinations', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const examsQuery = useQuery({
+    queryKey: queryKeys.exams.list(),
+    staleTime: STALE_TIMES.ANALYTICS,
+    queryFn: async ({ signal }) => {
+      const res = await api.get('/exams', { signal });
+      return res.data?.data || [];
+    },
+  });
+
+  const exams = useMemo(() => examsQuery.data || [], [examsQuery.data]);
+  const loading = examsQuery.isPending;
 
   useEffect(() => {
-    fetchExams();
-  }, []);
+    if (examsQuery.isError && !examsQuery.data) {
+      addToast(
+        examsQuery.error?.response?.data?.message || 'Failed to load examinations',
+        'error',
+      );
+    }
+  }, [examsQuery.isError, examsQuery.data, examsQuery.error, addToast]);
 
   // Compute Summary Metrics
   const metrics = useMemo(() => {

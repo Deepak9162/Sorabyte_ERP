@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
 import {
   FileText,
   Filter,
@@ -54,13 +56,47 @@ const FeeReports = () => {
   const [paymentStatus, setPaymentStatus] = useState("ALL");
   const [selectedStudent, setSelectedStudent] = useState(null);
 
-  // Master Data
-  const [classes, setClasses] = useState([]);
-  const [studentsList, setStudentsList] = useState([]);
+  // Master Data (shared TanStack Query caches)
+  const classesQuery = useQuery({
+    queryKey: queryKeys.classes.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/classes", { signal });
+      return res.data.success ? res.data.data || [] : [];
+    },
+  });
+
+  const studentsForReportQuery = useQuery({
+    queryKey: queryKeys.students.list({
+      reportCombobox: true,
+      classId: selectedClass,
+    }),
+    staleTime: STALE_TIMES.LIST,
+    enabled: reportType === "student-statement",
+    queryFn: async ({ signal }) => {
+      let url = "/students?limit=2000";
+      if (selectedClass && selectedClass !== "ALL") {
+        url += `&classId=${selectedClass}`;
+      }
+      const res = await api.get(url, { signal });
+      return res.data.success
+        ? res.data.data.students || res.data.data || []
+        : [];
+    },
+  });
+
+  const classes = classesQuery.data || [];
+  const studentsList = studentsForReportQuery.data || [];
 
   // Report Execution State
-  const [reportData, setReportData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [reportParams, setReportParams] = useState({
+    academicYear: "2026-2027",
+    classId: "ALL",
+    month: "ALL",
+    reportType: "class-month-detail",
+    paymentStatus: "ALL",
+    studentId: null,
+  });
   const [exportLoading, setExportLoading] = useState(null); // 'pdf' | 'excel'
   const [viewTab, setViewTab] = useState("transactions"); // 'transactions' | 'roster'
 
@@ -68,41 +104,23 @@ const FeeReports = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 50;
 
-  // 1. Fetch Classes on mount
-  useEffect(() => {
-    const fetchClasses = async () => {
-      try {
-        const res = await api.get("/admin/classes");
-        if (res.data.success) {
-          setClasses(res.data.data || []);
-        }
-      } catch (err) {
-        console.error("Failed to fetch classes for reports:", err);
+  const reportQuery = useQuery({
+    queryKey: queryKeys.fees.reports(reportParams),
+    staleTime: STALE_TIMES.ANALYTICS,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/fees/reports", {
+        params: reportParams,
+        signal,
+      });
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Failed to generate fee report");
       }
-    };
-    fetchClasses();
-  }, []);
+      return res.data.data;
+    },
+  });
 
-  // 2. Fetch Student List for student combobox when student-statement is chosen or class changes
-  useEffect(() => {
-    if (reportType !== "student-statement") return;
-    const fetchStudentsForSearch = async () => {
-      try {
-        let url = "/students?limit=2000";
-        if (selectedClass && selectedClass !== "ALL") {
-          url += `&classId=${selectedClass}`;
-        }
-        const res = await api.get(url);
-        if (res.data.success) {
-          const list = res.data.data.students || res.data.data || [];
-          setStudentsList(list);
-        }
-      } catch (err) {
-        console.error("Failed to fetch students for combobox:", err);
-      }
-    };
-    fetchStudentsForSearch();
-  }, [reportType, selectedClass]);
+  const reportData = reportQuery.data || null;
+  const loading = reportQuery.isFetching;
 
   // Options for Student Combobox
   const studentComboboxOptions = useMemo(() => {
@@ -122,40 +140,32 @@ const FeeReports = () => {
       return;
     }
 
-    setLoading(true);
+    const nextParams = {
+      academicYear,
+      classId: selectedClass,
+      month: selectedMonth,
+      reportType,
+      paymentStatus,
+      studentId: selectedStudent?.value || selectedStudent || null,
+    };
     setCurrentPage(1);
-    try {
-      const res = await api.get("/fees/reports", {
-        params: {
-          academicYear,
-          classId: selectedClass,
-          month: selectedMonth,
-          reportType,
-          paymentStatus,
-          studentId: selectedStudent?.value || selectedStudent || null,
-        },
-      });
-
-      if (res.data.success) {
-        setReportData(res.data.data);
+    const sameParams =
+      JSON.stringify(nextParams) === JSON.stringify(reportParams);
+    if (sameParams) {
+      const result = await reportQuery.refetch();
+      if (result.isSuccess) {
         addToast("Fee report generated successfully", "success");
+      } else if (result.error) {
+        addToast(
+          result.error?.response?.data?.message ||
+            "Failed to generate fee report",
+          "error",
+        );
       }
-    } catch (err) {
-      console.error("Error generating fee report:", err);
-      addToast(
-        err.response?.data?.message || "Failed to generate fee report",
-        "error",
-      );
-    } finally {
-      setLoading(false);
+    } else {
+      setReportParams(nextParams);
     }
   };
-
-  // Auto-generate on initial page load
-  useEffect(() => {
-    handleGenerateReport();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Status Badge styling helper
   const getStatusBadge = (status) => {

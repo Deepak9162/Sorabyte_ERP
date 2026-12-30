@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { queryClient, invalidateFeeQueries } from "../lib/queryClient";
 import {
   Search,
   User,
@@ -321,14 +323,19 @@ const FeeCollection = () => {
     }
   }, [location.state, addToast]);
 
-  // Fetch classes on mount
+  // Fetch classes on mount (reuse shared MASTER cache)
   useEffect(() => {
     const fetchClasses = async () => {
       try {
-        const res = await api.get("/admin/classes");
-        if (res.data.success) {
-          setClasses(res.data.data);
-        }
+        const data = await queryClient.fetchQuery({
+          queryKey: queryKeys.classes.list(),
+          staleTime: STALE_TIMES.MASTER,
+          queryFn: async () => {
+            const res = await api.get("/admin/classes");
+            return res.data.success ? res.data.data || [] : [];
+          },
+        });
+        setClasses(data);
       } catch (error) {
         console.error("Error fetching classes:", error);
       }
@@ -337,30 +344,59 @@ const FeeCollection = () => {
   }, []);
 
   // Fetch school stats, configured due date day, pending students and monthly collection summary
+  // Reuses shared TanStack Query caches from Dashboard / Fee Reports so navigation is instant.
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [statsRes, dueDateRes, pendingRes, summaryRes] = await Promise.all([
-          api.get("/admin/stats"),
-          api.get("/settings/fee-due-date"),
-          api.get("/fees/pending-students"),
-          api.get("/fees/monthly-summary")
-        ]);
-        if (statsRes.data.success) {
-          setSchoolStats(statsRes.data.data);
+        const [statsData, dueDateData, pendingData, summaryData] =
+          await Promise.all([
+            queryClient.fetchQuery({
+              queryKey: queryKeys.dashboard.stats(),
+              staleTime: STALE_TIMES.DASHBOARD,
+              queryFn: async () => {
+                const res = await api.get("/admin/stats");
+                return res.data.success ? res.data.data : null;
+              },
+            }),
+            queryClient.fetchQuery({
+              queryKey: queryKeys.settings.feeDueDate(),
+              staleTime: STALE_TIMES.MASTER,
+              queryFn: async () => {
+                const res = await api.get("/settings/fee-due-date");
+                return res.data.success ? res.data.data : null;
+              },
+            }),
+            queryClient.fetchQuery({
+              queryKey: queryKeys.dashboard.pendingStudents(),
+              staleTime: STALE_TIMES.DASHBOARD,
+              queryFn: async () => {
+                const res = await api.get("/fees/pending-students");
+                return res.data.success ? res.data.data || [] : [];
+              },
+            }),
+            queryClient.fetchQuery({
+              queryKey: queryKeys.dashboard.financialSummary(),
+              staleTime: STALE_TIMES.DASHBOARD,
+              queryFn: async () => {
+                const res = await api.get("/fees/monthly-summary");
+                return res.data.success
+                  ? res.data.data?.monthlyData || []
+                  : [];
+              },
+            }),
+          ]);
+        if (statsData) setSchoolStats(statsData);
+        if (dueDateData !== null && dueDateData !== undefined) {
+          setMonthlyFeeDueDate(dueDateData);
+          setSelectedDueDate(dueDateData);
         }
-        if (dueDateRes.data.success) {
-          setMonthlyFeeDueDate(dueDateRes.data.data);
-          setSelectedDueDate(dueDateRes.data.data);
-        }
-        if (pendingRes.data.success) {
-          setPendingStudents(pendingRes.data.data || []);
-        }
-        if (summaryRes.data.success) {
-          setMonthlySummary(summaryRes.data.data.monthlyData || []);
-        }
+        if (Array.isArray(pendingData)) setPendingStudents(pendingData);
+        if (Array.isArray(summaryData)) setMonthlySummary(summaryData);
       } catch (error) {
-        console.error("Error fetching initial dashboard statistics or settings:", error);
+        console.error(
+          "Error fetching initial dashboard statistics or settings:",
+          error,
+        );
       }
     };
     fetchInitialData();
@@ -373,6 +409,10 @@ const FeeCollection = () => {
         setMonthlyFeeDueDate(res.data.data);
         addToast("Monthly due date day updated successfully", "success");
         setIsSettingsModalOpen(false);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.settings.feeDueDate(),
+        });
+        void invalidateFeeQueries();
         // Refresh school stats, pending list, monthly summary and active student ledger (if loaded)
         const [statsRes, pendingRes, summaryRes] = await Promise.all([
           api.get("/admin/stats"),
@@ -499,6 +539,7 @@ const FeeCollection = () => {
         setCustomFeeName("");
         setCustomFeeAmount("");
         setCustomFeeRemarks("");
+        void invalidateFeeQueries();
         // Refresh student record
         handleSearch();
       }
@@ -518,6 +559,7 @@ const FeeCollection = () => {
       if (res.data.success) {
         addToast("Custom fee deleted successfully", "success");
         setSelectedCustomFees(prev => prev.filter(id => id !== customFeeId));
+        void invalidateFeeQueries();
         handleSearch();
       }
     } catch (err) {
@@ -711,6 +753,7 @@ const FeeCollection = () => {
       if (res.data.success) {
         addToast("Transport fee updated successfully", "success");
         setIsEditingTransportFee(false);
+        void invalidateFeeQueries();
         handleSearch();
       }
     } catch (error) {

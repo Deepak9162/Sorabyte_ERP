@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Search, Plus, Edit2, Trash2 } from "lucide-react";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -6,11 +7,11 @@ import Modal from "../components/ui/Modal";
 import EmptyState from "../components/ui/EmptyState";
 import { useToast } from "../context/ToastContext";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { invalidateSubjectQueries } from "../lib/queryClient";
 
 const SubjectMaster = () => {
   const { addToast } = useToast();
-  const [subjects, setSubjects] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -22,26 +23,30 @@ const SubjectMaster = () => {
     description: "",
   });
 
-  useEffect(() => {
-    fetchSubjects();
-  }, []);
-
-  const fetchSubjects = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get("/admin/academic/subjects");
-      if (res.data.success) {
-        setSubjects(res.data.data);
+  const subjectsQuery = useQuery({
+    queryKey: queryKeys.subjects.list(),
+    staleTime: STALE_TIMES.MASTER,
+    queryFn: async ({ signal }) => {
+      const res = await api.get("/admin/academic/subjects", { signal });
+      if (!res.data.success) {
+        throw new Error(res.data?.message || "Failed to fetch subjects");
       }
-    } catch (error) {
+      return res.data.data || [];
+    },
+  });
+
+  const subjects = subjectsQuery.data || [];
+  const loading = subjectsQuery.isPending;
+
+  useEffect(() => {
+    if (subjectsQuery.isError && !subjectsQuery.data) {
       addToast(
-        error.response?.data?.message || "Failed to fetch subjects",
+        subjectsQuery.error?.response?.data?.message ||
+          "Failed to fetch subjects",
         "error",
       );
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [subjectsQuery.isError, subjectsQuery.data, subjectsQuery.error, addToast]);
 
   const handleOpenModal = (subject = null) => {
     if (subject) {
@@ -77,7 +82,7 @@ const SubjectMaster = () => {
         addToast("Subject created successfully", "success");
       }
       setIsModalOpen(false);
-      fetchSubjects();
+      void invalidateSubjectQueries();
     } catch (error) {
       addToast(error.response?.data?.message || "Operation failed", "error");
     } finally {
@@ -91,7 +96,7 @@ const SubjectMaster = () => {
     try {
       await api.delete(`/admin/academic/subjects/${id}`);
       addToast("Subject deleted successfully", "success");
-      fetchSubjects();
+      void invalidateSubjectQueries();
     } catch (error) {
       addToast(
         error.response?.data?.message ||

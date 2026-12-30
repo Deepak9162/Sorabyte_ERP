@@ -35,6 +35,8 @@ import TeacherClassAttendance from "../components/teacher-portal/TeacherClassAtt
 import { cn } from "../utils/cn";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
+import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
+import { queryClient, invalidateAttendanceQueries } from "../lib/queryClient";
 import { checkHolidayStatus, getHolidays } from "../services/holidayApi";
 import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
@@ -479,35 +481,39 @@ const AdminAttendance = () => {
 
     const fetchClasses = async () => {
       try {
-        let endpoint;
-        if (user?.role === "teacher") {
-          // Only fetch the class(es) where this teacher is the Class Teacher
-          endpoint = "/attendance/my-class";
-        } else {
-          endpoint = "/admin/classes";
+        const isTeacher = user?.role === "teacher";
+        const endpoint = isTeacher ? "/attendance/my-class" : "/admin/classes";
+        const classData = await queryClient.fetchQuery({
+          queryKey: isTeacher
+            ? ["classes", "attendance-my-class"]
+            : queryKeys.classes.list(),
+          staleTime: STALE_TIMES.MASTER,
+          queryFn: async () => {
+            const res = await api.get(endpoint);
+            if (!res.data.success) {
+              throw new Error(res.data?.message || "Failed to fetch classes");
+            }
+            return res.data.data || [];
+          },
+        });
+
+        setClasses(classData);
+
+        if (isTeacher && classData.length === 0) {
+          // Teacher is not assigned as Class Teacher of any class
+          setIsClassTeacher(false);
+          setSelectedClass("");
+          setStudents([]);
+          setAttendanceData({});
+          return;
         }
+        setIsClassTeacher(true);
 
-        const res = await api.get(endpoint);
-        if (res.data.success) {
-          const classData = res.data.data;
-          setClasses(classData);
-
-          if (user?.role === "teacher" && classData.length === 0) {
-            // Teacher is not assigned as Class Teacher of any class
-            setIsClassTeacher(false);
-            setSelectedClass("");
-            setStudents([]);
-            setAttendanceData({});
-            return;
-          }
-          setIsClassTeacher(true);
-
-          const stateClassId = location.state?.classId;
-          if (stateClassId && classData.some((c) => c._id === stateClassId)) {
-            setSelectedClass(stateClassId);
-          } else if (classData.length > 0) {
-            setSelectedClass(classData[0]._id);
-          }
+        const stateClassId = location.state?.classId;
+        if (stateClassId && classData.some((c) => c._id === stateClassId)) {
+          setSelectedClass(stateClassId);
+        } else if (classData.length > 0) {
+          setSelectedClass(classData[0]._id);
         }
       } catch (error) {
         console.error("Fetch classes error:", error);
@@ -779,6 +785,7 @@ const AdminAttendance = () => {
         setHasExistingRecords(true);
         setIsEditing(false);
         setSessionStatus('submitted');
+        void invalidateAttendanceQueries();
         addToast(wasMarked ? "Attendance updated successfully" : "Attendance saved successfully", "success");
       }
     } catch (error) {
@@ -813,6 +820,7 @@ const AdminAttendance = () => {
       if (res.data.success) {
         setIsStaffMarked(true);
         setIsStaffEditing(false);
+        void invalidateAttendanceQueries();
         addToast(`Staff attendance ${isStaffMarked ? "updated" : "archived"} successfully`, "success");
       }
     } catch (error) {

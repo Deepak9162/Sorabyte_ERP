@@ -24,6 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import api from '../services/api';
+import { STALE_TIMES, queryKeys } from '../lib/queryKeys';
+import { queryClient, invalidateExamQueries } from '../lib/queryClient';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -257,15 +259,22 @@ const MarksEntry = () => {
   // ──────────────────────────────────────────────
   // 1. Fetch Dynamic Dropdown Options
   // ──────────────────────────────────────────────
-  const fetchOptions = async () => {
+  const fetchOptions = async ({ force = false } = {}) => {
     try {
       setOptionsLoading(true);
-      const res = await api.get('/exams/options');
-      if (res.data && res.data.data) {
-        const { sessions: sessList, classes: clsList, exams: exList } = res.data.data;
+      const data = await queryClient.fetchQuery({
+        queryKey: queryKeys.exams.list({ options: true }),
+        staleTime: force ? 0 : STALE_TIMES.ANALYTICS,
+        queryFn: async () => {
+          const res = await api.get('/exams/options');
+          return res.data?.data || {};
+        },
+      });
+      if (data) {
+        const { sessions: sessList, classes: clsList, exams: exList } = data;
         if (sessList && sessList.length > 0) setSessions(sessList);
         setAllClasses(clsList || []);
-        setTeacherSubjects(res.data.data.teacherSubjects || []);
+        setTeacherSubjects(data.teacherSubjects || []);
         setAllExams(exList || []);
 
         // Auto-select initial class if available
@@ -326,7 +335,8 @@ const MarksEntry = () => {
       setIsActionLoading(true);
       await api.post(`/exams/${currentExam._id}/finalize`);
       addToast('Exam result finalized successfully!', 'success');
-      await fetchOptions();
+      await invalidateExamQueries();
+      await fetchOptions({ force: true });
     } catch (err) {
       console.error('Finalize exam failed:', err);
       addToast(err.response?.data?.message || 'Failed to finalize exam result', 'error');
@@ -344,7 +354,8 @@ const MarksEntry = () => {
       setIsActionLoading(true);
       await api.post(`/exams/${currentExam._id}/publish`);
       addToast('Exam result published successfully!', 'success');
-      await fetchOptions();
+      await invalidateExamQueries();
+      await fetchOptions({ force: true });
     } catch (err) {
       console.error('Publish exam failed:', err);
       addToast(err.response?.data?.message || 'Failed to publish exam result', 'error');
@@ -366,7 +377,8 @@ const MarksEntry = () => {
       addToast('Exam result reopened successfully for corrections', 'success');
       setShowReopenModal(false);
       setReopenReason('');
-      await fetchOptions();
+      await invalidateExamQueries();
+      await fetchOptions({ force: true });
     } catch (err) {
       console.error('Reopen exam failed:', err);
       addToast(err.response?.data?.message || 'Failed to reopen exam result', 'error');
@@ -826,6 +838,7 @@ const MarksEntry = () => {
       if (res.data && res.data.success) {
         addToast(res.data.message || 'Marks saved successfully', 'success');
         setHasUnsavedChanges(false);
+        void invalidateExamQueries();
         // Refresh roster to mark saved status
         await fetchRoster();
       }
@@ -1006,7 +1019,8 @@ const MarksEntry = () => {
         addToast(`Monthly test '${newExam.name}' created for ${newExam.subjectsConfig?.[0]?.subject?.name || 'your subject'}.`, 'success');
         setShowAdminModal(false);
         setAdminExamName('');
-        await fetchOptions();
+        await invalidateExamQueries();
+        await fetchOptions({ force: true });
         setSelectedClassId(adminClassId);
         setSelectedExamType('MONTHLY');
         setSelectedExamId(newExam._id);
@@ -1033,7 +1047,8 @@ const MarksEntry = () => {
       setAdminExamName('');
 
       // Refresh options and select new exam
-      await fetchOptions();
+      await invalidateExamQueries();
+      await fetchOptions({ force: true });
       setSelectedClassId(adminClassId);
       setSelectedExamType(adminExamType);
       setSelectedExamId(newExam._id);
