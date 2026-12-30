@@ -728,7 +728,7 @@
 
 .lfes-hero-copy {
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 auto;
 }
 
 .lfes-hero-meta-row {
@@ -1001,7 +1001,7 @@
   align-items: center;
   gap: 13px;
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 auto;
 }
 
 .lfes-absence-icon {
@@ -1791,7 +1791,14 @@ button.lfes-status-pill:hover {
     padding: 16px 16px 36px;
   }
   .lfes-hero-card {
-    padding: 22px 20px;
+    padding: 20px 18px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .lfes-hero-copy {
+    flex: 0 0 auto;
+    width: 100%;
   }
   .lfes-hero-title {
     font-size: 24px;
@@ -1799,7 +1806,17 @@ button.lfes-status-pill:hover {
   .lfes-absence-banner {
     flex-direction: column;
     align-items: stretch;
-    gap: 14px;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .lfes-absence-left {
+    flex: 0 0 auto;
+    width: 100%;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .lfes-absence-title-row {
+    gap: 6px;
   }
   .lfes-absence-divider {
     width: 100%;
