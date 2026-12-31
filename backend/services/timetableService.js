@@ -3,8 +3,9 @@ const Class = require('../models/Class');
 const ClassSubject = require('../models/ClassSubject');
 const Teacher = require('../models/Teacher');
 const TimetableAuditLog = require('../models/TimetableAuditLog');
+const InstituteSettings = require('../models/InstituteSettings');
 const mongoose = require('mongoose');
-const PDFDocument = require('pdfkit');
+const { renderTimetableMatrixPDF } = require('./timetablePdf');
 
 /**
  * Checks if a teacher (User ID) is assigned to a class
@@ -195,193 +196,66 @@ exports.updateTimetable = async (id, updateData) => {
 
 exports.getTimetableByClass = async (classId) => {
   const timetable = await Timetable.findOne({ class: classId, isActive: true })
-    .populate('class', 'name')
-    .populate('weeklySchedule.slots.subject', 'name')
-    .populate('weeklySchedule.slots.teacher', 'firstName lastName'); 
-  
+    .populate({
+      path: 'class',
+      select: 'name section teacher',
+      populate: { path: 'teacher', select: 'firstName lastName' },
+    })
+    .populate('weeklySchedule.slots.subject', 'name code')
+    .populate('weeklySchedule.slots.teacher', 'firstName lastName');
+
   return timetable;
 };
 
 /**
- * Generates a professional PDF for the timetable
- */
-/**
- * Generates a professional PDF for the timetable
+ * Generates a professional A4 Landscape Weekly Matrix PDF for the timetable
  */
 exports.generateTimetablePDF = async (classId, outStream, filterTeacherUserId = null) => {
   const timetable = await this.getTimetableByClass(classId);
   if (!timetable) throw new Error('Timetable not found');
 
-  let weeklySchedule = timetable.weeklySchedule;
+  const plainTimetable = timetable.toObject ? timetable.toObject() : { ...timetable };
+  let weeklySchedule = Array.isArray(plainTimetable.weeklySchedule)
+    ? plainTimetable.weeklySchedule
+    : [];
 
+  let preparedBy = 'Academic Coordinator';
   if (filterTeacherUserId) {
-    const Teacher = require('../models/Teacher');
     const teacher = await Teacher.findOne({ user: filterTeacherUserId });
     if (teacher) {
-      weeklySchedule = weeklySchedule.map(dayData => {
-        const plainDay = dayData.toObject ? dayData.toObject() : dayData;
-        plainDay.slots = plainDay.slots.filter(slot => {
-          if (slot.type === 'Break') return true;
-          return slot.teacher && slot.teacher._id.toString() === teacher._id.toString();
-        });
-        return plainDay;
-      });
+      preparedBy = `${teacher.firstName || ''} ${teacher.lastName || ''}`.trim() || preparedBy;
+      weeklySchedule = weeklySchedule.map((dayData) => ({
+        ...dayData,
+        slots: (dayData.slots || []).filter((slot) => {
+          if (String(slot.type || '').toLowerCase() === 'break') return true;
+          const slotTid = slot.teacher?._id || slot.teacher;
+          return slotTid && slotTid.toString() === teacher._id.toString();
+        }),
+      }));
     }
   }
 
-  const doc = new PDFDocument({ margin: 40, size: 'A4' });
-  doc.pipe(outStream);
+  let settings = null;
+  try {
+    settings = await InstituteSettings.findOne().lean();
+  } catch {
+    settings = null;
+  }
 
-  // Helper to draw Header Banner
-  const drawHeader = () => {
-    // Top primary color accent strip
-    doc.rect(40, 25, 515, 4).fill('#ea580c'); // Primary Orange
+  const workingDays =
+    settings && Array.isArray(settings.workingDays) && settings.workingDays.length > 0
+      ? settings.workingDays
+      : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-    // School Name
-    doc.fillColor('#0f172a')
-       .fontSize(20)
-       .font('Helvetica-Bold')
-       .text('SORABYTE PUBLIC SCHOOL', 40, 36, { align: 'center' });
-
-    // Subtitle & Contact Info
-    doc.fillColor('#64748b')
-       .fontSize(9)
-       .font('Helvetica-Oblique')
-       .text('Quality Education for a Brighter Future', 40, 60, { align: 'center' });
-
-    doc.fillColor('#1e293b')
-       .fontSize(8.5)
-       .font('Helvetica-Bold')
-       .text('Contact: +91 00000 00000 (Dir: Principal)  |  Email: lfes@gmail.com', 40, 73, { align: 'center' });
-
-    // Divider Line
-    doc.moveTo(40, 88).lineTo(555, 88).strokeColor('#e2e8f0').lineWidth(1).stroke();
-  };
-
-  drawHeader();
-
-  // Official Timetable Title Card
-  doc.roundedRect(40, 96, 515, 26, 6).fill('#1e293b');
-  const classNameStr = timetable.class ? (timetable.class.name || timetable.class) : '';
-  doc.fillColor('#ffffff')
-     .fontSize(11)
-     .font('Helvetica-Bold')
-     .text(`OFFICIAL ACADEMIC TIMETABLE — CLASS ${classNameStr.toUpperCase()}`, 40, 104, { align: 'center' });
-
-  // Metadata Card
-  doc.roundedRect(40, 128, 515, 22, 6).fill('#f8fafc');
-  doc.rect(40, 128, 515, 22).strokeColor('#cbd5e1').lineWidth(0.7).stroke();
-
-  doc.fillColor('#334155').fontSize(8.5).font('Helvetica-Bold');
-  doc.text(`Academic Term: ${timetable.semester || 'Annual Term'}`, 52, 135);
-  doc.text(`Academic Year: ${timetable.academicYear || new Date().getFullYear()}`, 240, 135);
-  const genDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-  doc.text(`Generated: ${genDateStr}`, 430, 135);
-
-  let currentY = 160;
-
-  const checkPageOverflow = (neededHeight) => {
-    if (currentY + neededHeight > 770) {
-      doc.addPage();
-      drawHeader();
-      currentY = 100;
-    }
-  };
-
-  // Render Day-wise Timetable Tables
-  weeklySchedule.forEach((dayData) => {
-    const slots = dayData.slots || [];
-    if (slots.length === 0) return; // Skip empty days
-
-    const dayHeaderHeight = 22;
-    const rowHeight = 20;
-    const tableHeaderHeight = 18;
-    const totalBlockHeight = dayHeaderHeight + tableHeaderHeight + (slots.length * rowHeight) + 12;
-
-    // Check if whole day block fits or needs a new page
-    checkPageOverflow(totalBlockHeight > 180 ? dayHeaderHeight + tableHeaderHeight + (2 * rowHeight) : totalBlockHeight);
-
-    // Day Header Banner
-    doc.roundedRect(40, currentY, 515, dayHeaderHeight, 4).fill('#ea580c');
-    doc.fillColor('#ffffff')
-       .fontSize(10)
-       .font('Helvetica-Bold')
-       .text(dayData.day.toUpperCase(), 50, currentY + 6);
-    currentY += dayHeaderHeight + 2;
-
-    // Table Column Headers
-    doc.rect(40, currentY, 515, tableHeaderHeight).fill('#f1f5f9');
-    doc.fillColor('#475569').fontSize(8).font('Helvetica-Bold');
-    doc.text('TIME SLOT', 50, currentY + 5, { width: 110 });
-    doc.text('TYPE', 165, currentY + 5, { width: 60 });
-    doc.text('SUBJECT', 235, currentY + 5, { width: 155 });
-    doc.text('FACULTY / INSTRUCTOR', 395, currentY + 5, { width: 150 });
-    
-    currentY += tableHeaderHeight;
-
-    // Slots Rows
-    slots.forEach((slot, idx) => {
-      checkPageOverflow(rowHeight + 5);
-
-      // Alternate row background
-      if (idx % 2 === 0) {
-        doc.rect(40, currentY, 515, rowHeight).fill('#ffffff');
-      } else {
-        doc.rect(40, currentY, 515, rowHeight).fill('#f8fafc');
-      }
-      doc.rect(40, currentY, 515, rowHeight).strokeColor('#f1f5f9').lineWidth(0.5).stroke();
-
-      // Time Range
-      doc.fillColor('#1e293b').fontSize(8).font('Helvetica-Bold');
-      doc.text(`${slot.startTime || ''} - ${slot.endTime || ''}`, 50, currentY + 5, { width: 110 });
-
-      // Type Badge
-      const typeStr = (slot.type || 'Theory').toUpperCase();
-      let badgeBg = '#e0f2fe'; // Light Blue
-      let badgeText = '#0369a1';
-      if (typeStr === 'THEORY') {
-        badgeBg = '#fff7ed';
-        badgeText = '#c2410c';
-      } else if (typeStr === 'LAB') {
-        badgeBg = '#f3e8ff';
-        badgeText = '#7e22ce';
-      } else if (typeStr === 'BREAK') {
-        badgeBg = '#fef3c7';
-        badgeText = '#b45309';
-      }
-      doc.roundedRect(165, currentY + 3, 56, 14, 3).fill(badgeBg);
-      doc.fillColor(badgeText).fontSize(7).font('Helvetica-Bold').text(typeStr, 165, currentY + 6, { width: 56, align: 'center' });
-
-      // Subject
-      const subjectName = slot.subject ? (slot.subject.name || slot.subject) : (slot.label || slot.type || 'N/A');
-      const subjectCode = slot.subject && slot.subject.code ? ` (${slot.subject.code})` : '';
-      doc.fillColor('#0f172a').fontSize(8.5).font('Helvetica-Bold');
-      doc.text(`${subjectName}${subjectCode}`, 235, currentY + 5, { width: 155, ellipsis: true });
-
-      // Faculty / Teacher
-      let teacherName = 'N/A';
-      if (slot.teacher) {
-        teacherName = slot.teacher.firstName ? `${slot.teacher.firstName} ${slot.teacher.lastName || ''}`.trim() : (slot.teacher.name || 'N/A');
-      } else if (slot.type === 'Break') {
-        teacherName = '-';
-      }
-      doc.fillColor('#475569').fontSize(8).font('Helvetica');
-      doc.text(teacherName, 395, currentY + 5, { width: 150, ellipsis: true });
-
-      currentY += rowHeight;
-    });
-
-    currentY += 10; // Gap between days
-  });
-
-  // Footer at bottom of document
-  doc.fillColor('#94a3b8').fontSize(7.5).font('Helvetica-Oblique').text(
-    'This is an official computer-generated academic document. | Sorabyte Public School',
-    40, 800, { align: 'center', width: 515 }
+  return renderTimetableMatrixPDF(
+    { ...plainTimetable, weeklySchedule },
+    {
+      settings: settings || {},
+      workingDays,
+      preparedBy,
+    },
+    outStream
   );
-
-  doc.end();
-  return doc;
 };
 
 // ──────────────────────────────────────────────

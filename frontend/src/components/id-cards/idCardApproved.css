@@ -1,0 +1,1015 @@
+/* ==========================================================================
+   LFES ERP — Approved CR80 ID Cards (Student & Staff) + Admin Workspace
+   Strictly scoped under .lfes-id-* and .lfes-idm-*
+   Print artwork stays theme-isolated (never inverted in Dark Mode).
+   ========================================================================== */
+
+/* ── Admin Management Page Shell (synced to lfes-themes.css) ── */
+.lfes-idm-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 22px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--text-primary);
+}
+
+.lfes-idm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.lfes-idm-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lfes-idm-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--accent-indigo-soft);
+  border: 1px solid var(--accent-indigo-border);
+  color: var(--accent-indigo);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lfes-idm-title-wrap h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.lfes-idm-title-wrap p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.lfes-idm-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lfes-idm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.lfes-idm-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lfes-idm-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.lfes-idm-btn--primary {
+  background: var(--accent-indigo);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.lfes-idm-btn--primary:hover:not(:disabled) {
+  background: var(--accent-indigo-hover);
+}
+
+.lfes-idm-btn--soft {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-raised-sm);
+}
+
+.lfes-idm-btn--soft:hover:not(:disabled) {
+  border-color: var(--accent-indigo-border);
+}
+
+.lfes-idm-btn--danger {
+  background: var(--red-soft);
+  color: var(--red-solid);
+  border: 1px solid var(--red-border);
+}
+
+.lfes-idm-btn--amber {
+  background: var(--amber-soft);
+  color: var(--amber-solid);
+  border: 1px solid var(--amber-border);
+}
+
+.lfes-idm-btn--sm {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+/* Toolbar */
+.lfes-idm-toolbar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: 18px;
+  box-shadow: var(--shadow-raised-sm);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lfes-idm-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  gap: 3px;
+}
+
+.lfes-idm-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.lfes-idm-tab.is-active {
+  background: var(--accent-indigo);
+  color: #ffffff;
+  box-shadow: var(--shadow-raised-sm);
+}
+
+.lfes-idm-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lfes-idm-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.lfes-idm-search-wrap svg {
+  position: absolute;
+  left: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.lfes-idm-input,
+.lfes-idm-select {
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.lfes-idm-input {
+  padding: 0 12px 0 34px;
+  width: 220px;
+}
+
+.lfes-idm-select {
+  padding: 0 10px;
+}
+
+.lfes-idm-input:focus,
+.lfes-idm-select:focus {
+  border-color: var(--accent-indigo);
+}
+
+/* Bulk Selection Bar */
+.lfes-idm-bulk-bar {
+  background: var(--accent-indigo-soft);
+  border: 1px solid var(--accent-indigo-border);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Main 2-column workspace */
+.lfes-idm-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(350px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.lfes-idm-card-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+  box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+
+.lfes-idm-table-wrap {
+  overflow-x: auto;
+  max-height: 70vh;
+}
+
+.lfes-idm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.lfes-idm-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.lfes-idm-table tbody tr {
+  border-bottom: 1px solid var(--border-hairline);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.lfes-idm-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.lfes-idm-table tbody tr.is-selected {
+  background: var(--accent-indigo-soft);
+}
+
+.lfes-idm-table tbody td {
+  padding: 10px 12px;
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.lfes-idm-person-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 150px;
+}
+
+.lfes-idm-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.lfes-idm-thumb-fallback {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lfes-idm-person-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.lfes-idm-person-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.lfes-idm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.lfes-idm-pill--active {
+  background: var(--green-soft);
+  color: var(--green-solid);
+  border-color: var(--green-border);
+}
+
+.lfes-idm-pill--revoked {
+  background: var(--red-soft);
+  color: var(--red-solid);
+  border-color: var(--red-border);
+}
+
+.lfes-idm-pill--replaced,
+.lfes-idm-pill--expired {
+  background: var(--amber-soft);
+  color: var(--amber-solid);
+  border-color: var(--amber-border);
+}
+
+.lfes-idm-pill--unissued {
+  background: var(--bg-inset);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+}
+
+/* Right Preview Panel */
+.lfes-idm-preview-panel {
+  position: sticky;
+  top: 78px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lfes-idm-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lfes-idm-preview-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lfes-idm-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lfes-idm-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lfes-idm-toggle-chip.is-on {
+  background: var(--accent-indigo-soft);
+  border-color: var(--accent-indigo-border);
+  color: var(--accent-indigo);
+}
+
+/* Neutral Studio Mat (keeps print card colors truthful in Dark Mode) */
+.lfes-idm-studio-mat {
+  border-radius: 16px;
+  padding: 20px 14px;
+  background: #dfe4f0;
+  background-image: radial-gradient(rgba(34, 38, 77, 0.08) 1px, transparent 1px);
+  background-size: 14px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 540px;
+  overflow: auto;
+}
+
+[data-theme="dark"] .lfes-idm-studio-mat {
+  background: #23283d;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+}
+
+.lfes-idm-preview-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lfes-idm-preview-actions .is-span-2 {
+  grid-column: span 2;
+}
+
+.lfes-idm-qr-note {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 8px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Modals */
+.lfes-idm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--bg-backdrop);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.lfes-idm-modal {
+  width: 100%;
+  max-width: 460px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(4, 6, 14, 0.5);
+  padding: 20px;
+  color: var(--text-primary);
+}
+
+.lfes-idm-modal h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lfes-idm-modal-textarea {
+  width: 100%;
+  border-radius: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  font-size: 13px;
+  outline: none;
+  margin-top: 10px;
+}
+
+.lfes-idm-modal-textarea:focus {
+  border-color: var(--accent-indigo);
+}
+
+/* Offscreen export stage */
+.lfes-idm-export-stage {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  pointer-events: none;
+  opacity: 1;
+  z-index: -1;
+}
+
+/* ==========================================================================
+   PHYSICAL CR80 ID CARD ARTWORK (Theme-isolated — Print Ready 54mm × 85.6mm)
+   ========================================================================== */
+.lfes-id-card {
+  --id-w: 320px;
+  --id-h: 507px;
+  position: relative;
+  width: var(--id-w);
+  height: var(--id-h);
+  border-radius: 19px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  font-family: 'Poppins', 'Montserrat', 'Inter', Arial, sans-serif;
+  color-scheme: light;
+  user-select: none;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.24), 0 3px 10px rgba(15, 23, 42, 0.12);
+  -webkit-font-smoothing: antialiased;
+  background: #ffffff;
+}
+
+.lfes-id-card[data-exporting="true"] {
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+.lfes-id-card--svg {
+  filter: drop-shadow(0 18px 34px rgba(18, 42, 22, 0.22));
+  overflow: visible;
+}
+
+.lfes-id-card--svg[data-exporting="true"] .lfes-id-slot-svg {
+  display: none !important;
+}
+
+.lfes-id-card * {
+  box-sizing: border-box;
+}
+
+/* Student — Glossy Satin-Glass Botanical Forest Green & Mint-Lime */
+.lfes-id-card--student {
+  background: linear-gradient(175deg, #f3faf0 0%, #fbfff8 38%, #f4faf0 68%, #ebf5e1 100%);
+  color: #182919;
+  box-shadow:
+    0 22px 48px rgba(18, 42, 22, 0.24),
+    0 4px 12px rgba(18, 42, 22, 0.12),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.55),
+    inset -1.5px 0 0 rgba(255, 255, 255, 0.45),
+    inset 0 -2px 4px rgba(18, 46, 22, 0.26);
+}
+
+/* Soft PVC specular glaze sheen along top-left & right edge */
+.lfes-id-card--student::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 8;
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  background: linear-gradient(
+    132deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.04) 22%,
+    transparent 44%,
+    rgba(255, 255, 255, 0.08) 78%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+/* Staff — Royal Purple & Silver-Gray */
+.lfes-id-card--staff {
+  background: #ffffff;
+  color: #18181b;
+}
+
+.lfes-id-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  display: block;
+}
+
+.lfes-id-slot-guide {
+  position: absolute;
+  top: 4.3%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 24%;
+  height: 3.1%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #cfd5d8 0%, #eaeeef 100%);
+  border: 0.8px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 2px 4px rgba(15, 23, 42, 0.24),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+  z-index: 4;
+}
+
+.lfes-id-card[data-exporting="true"] .lfes-id-slot-guide {
+  display: none !important;
+}
+
+.lfes-id-pill {
+  position: absolute;
+  top: 13.4%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  height: 25px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.lfes-id-card--student .lfes-id-pill {
+  width: 108px;
+  height: 25px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  filter: drop-shadow(0 3px 6px rgba(20, 48, 22, 0.32));
+}
+
+.lfes-id-pill-svg {
+  display: block;
+  width: 108px;
+  height: 25px;
+  overflow: visible;
+}
+
+.lfes-id-card--staff .lfes-id-pill {
+  padding: 0 18px;
+  border-radius: 12.5px;
+  background: #2b1a44;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  line-height: 25px;
+  box-shadow: 0 2px 6px rgba(43, 26, 68, 0.26);
+}
+
+.lfes-id-photo-ring {
+  position: absolute;
+  top: 20.6%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 140px;
+  height: 140px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  z-index: 5;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lfes-id-card--student .lfes-id-photo-ring {
+  background: linear-gradient(155deg, #8cc072 0%, #487d44 28%, #214524 62%, #19341b 85%, #6da35a 100%);
+  box-shadow:
+    0 10px 22px rgba(24, 52, 26, 0.26),
+    0 2px 5px rgba(24, 52, 26, 0.16),
+    inset 0 1.5px 1.5px rgba(236, 255, 224, 0.72),
+    inset 0 -1.5px 2px rgba(15, 36, 17, 0.48);
+}
+
+.lfes-id-card--staff .lfes-id-photo-ring {
+  background: #3a235b;
+  box-shadow: 0 4px 12px rgba(45, 19, 82, 0.18);
+}
+
+.lfes-id-photo-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lfes-id-card--student .lfes-id-photo-inner {
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 2px 6px rgba(16, 40, 18, 0.14);
+}
+
+.lfes-id-photo-inner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.lfes-id-photo-initials {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.lfes-id-card--student .lfes-id-photo-initials {
+  color: #214524;
+}
+
+.lfes-id-card--staff .lfes-id-photo-initials {
+  color: #3a235b;
+}
+
+.lfes-id-identity {
+  position: absolute;
+  top: 50.2%;
+  left: 14px;
+  right: 14px;
+  z-index: 5;
+  text-align: center;
+}
+
+.lfes-id-name {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  line-height: 1.12;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lfes-id-card--student .lfes-id-name {
+  color: #1f3c24;
+}
+
+.lfes-id-card--staff .lfes-id-name {
+  color: #2d1352;
+}
+
+.lfes-id-subtitle {
+  margin: 3px 0 0;
+  font-size: 10.2px;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.lfes-id-card--student .lfes-id-subtitle {
+  color: #2f5534;
+}
+
+.lfes-id-card--staff .lfes-id-subtitle {
+  color: #3a235b;
+}
+
+.lfes-id-details {
+  position: absolute;
+  top: 59.2%;
+  left: 34px;
+  right: 84px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lfes-id-row {
+  display: grid;
+  grid-template-columns: 68px 9px minmax(0, 1fr);
+  align-items: start;
+  font-size: 8.6px;
+  line-height: 1.28;
+  text-transform: uppercase;
+  color: #182319;
+}
+
+.lfes-id-row-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lfes-id-row-colon {
+  font-weight: 700;
+  text-align: center;
+}
+
+.lfes-id-row-value {
+  font-weight: 600;
+  word-break: break-word;
+}
+
+/* Square Scannable QR Code (>= 10.5mm on CR80 print) */
+.lfes-id-qr-box {
+  position: absolute;
+  right: 16px;
+  bottom: 24.4%;
+  width: 66px;
+  height: 66px;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1.2px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 6px 16px rgba(18, 42, 22, 0.16),
+    0 1px 3px rgba(18, 42, 22, 0.10);
+  padding: 4px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lfes-id-qr-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.lfes-id-qr-pending {
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  border: 1px dashed #94a3b8;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 7px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  text-transform: uppercase;
+}
+
+/* Principal Signature */
+.lfes-id-sign-block {
+  position: absolute;
+  left: 34px;
+  bottom: 23.4%;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 72px;
+}
+
+.lfes-id-sign-block img {
+  height: 24px;
+  max-width: 70px;
+  object-fit: contain;
+  display: block;
+  filter: contrast(1.45) brightness(0.75);
+}
+
+.lfes-id-sign-block span {
+  font-size: 8px;
+  font-weight: 600;
+  color: #182319;
+  margin-top: 1px;
+  line-height: 1;
+}
+
+/* Official Circular LFES Crest Seal */
+.lfes-id-seal {
+  position: absolute;
+  bottom: 13.4%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 74px;
+  height: 74px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 2.5px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 6px 16px rgba(16, 38, 19, 0.28),
+    0 1px 4px rgba(16, 38, 19, 0.16),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+
+.lfes-id-card--student .lfes-id-seal {
+  border: 2.5px solid #2b5629;
+  box-shadow:
+    0 0 0 2px rgba(248, 255, 242, 0.92),
+    0 6px 16px rgba(16, 38, 19, 0.28);
+}
+
+.lfes-id-card--staff .lfes-id-seal {
+  border: 2px solid #3a235b;
+}
+
+.lfes-id-seal img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  display: block;
+}
+
+/* Footer School Name & Location */
+.lfes-id-footer {
+  position: absolute;
+  bottom: 3.4%;
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  text-align: center;
+  color: #ffffff;
+}
+
+.lfes-id-footer-name {
+  margin: 0;
+  font-size: 13.4px;
+  font-weight: 800;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  line-height: 1.15;
+  text-shadow: 0 1px 3px rgba(8, 24, 10, 0.42);
+}
+
+.lfes-id-footer-city {
+  margin: 2px 0 0;
+  font-size: 9.2px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.95;
+  text-shadow: 0 1px 2px rgba(8, 24, 10, 0.35);
+}
+
+/* Responsive */
+@media (max-width: 1080px) {
+  .lfes-idm-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .lfes-idm-preview-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .lfes-idm-page {
+    padding: 14px 12px 32px;
+  }
+
+  .lfes-idm-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .lfes-idm-filters {
+    width: 100%;
+  }
+
+  .lfes-idm-search-wrap {
+    flex: 1 1 100%;
+  }
+
+  .lfes-idm-select {
+    flex: 1 1 calc(50% - 5px);
+  }
+
+  .lfes-idm-studio-mat {
+    padding: 14px 8px;
+    min-height: 460px;
+  }
+}

@@ -1,75 +1,246 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { getTodayDateString } from "../../utils/dateUtils";
-import { normalizeImageUrl, resolveStudentPhotoUrl } from "../../utils/imageUtils";
+import { normalizeImageUrl } from "../../utils/imageUtils";
 import {
   ArrowLeft,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   Save,
   User,
   GraduationCap,
   Users2,
   MapPin,
   UploadCloud,
-  FileImage,
   X,
   Sparkles,
   Plus,
   Trash2,
+  Check,
+  CheckCircle2,
+  FileCheck2,
+  Search,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
-import Button from "../../components/ui/Button";
-import { cn } from "../../utils/cn";
+import "./enrollStudent.css";
 
-// Form steps definition
+const DRAFT_STORAGE_KEY = "lfes_enroll_student_draft_v1";
+
 const STEPS = [
-  { id: "personal", title: "Personal Details", icon: User },
-  { id: "academic", title: "Academic Details", icon: GraduationCap },
-  { id: "parent", title: "Parent Details", icon: Users2 },
-  { id: "address", title: "Address & Photo", icon: MapPin },
+  { id: "personal", title: "Personal Details", shortTitle: "Personal", icon: User },
+  { id: "academic", title: "Academic Details", shortTitle: "Academic", icon: GraduationCap },
+  { id: "parent", title: "Parent Details", shortTitle: "Parents", icon: Users2 },
+  { id: "address", title: "Address & Photo", shortTitle: "Address & Photo", icon: MapPin },
 ];
+
+const REQUIRED_SUMMARY_FIELDS = [
+  { key: "fullName", label: "Full Name" },
+  { key: "gender", label: "Gender" },
+  { key: "dob", label: "Date of Birth" },
+  { key: "admissionNumber", label: "Admission No" },
+  { key: "className", label: "Class" },
+  { key: "rollNumber", label: "Roll Number" },
+  { key: "session", label: "Session" },
+  { key: "admissionDate", label: "Admission Date" },
+  { key: "fatherName", label: "Father's Name" },
+  { key: "motherName", label: "Mother's Name" },
+  { key: "emergencyContact", label: "Emergency Contact" },
+  { key: "address", label: "Address" },
+];
+
+const getInitials = (name) =>
+  String(name || "?")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase() || "S";
+
+/**
+ * Custom theme-synced portal dropdown replacing native OS <select>.
+ */
+function FormSelect({
+  value,
+  options = [],
+  placeholder = "Select...",
+  onChange,
+  searchable = false,
+  searchPlaceholder = "Search...",
+  error = false,
+  ariaLabel,
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pos, setPos] = useState({ top: 0, left: 0, width: 220 });
+  const triggerRef = useRef(null);
+  const portalRef = useRef(null);
+  const searchRef = useRef(null);
+
+  const selected = useMemo(
+    () => options.find((opt) => String(opt.value) === String(value)) || null,
+    [options, value],
+  );
+
+  const filtered = useMemo(() => {
+    if (!query.trim()) return options;
+    const q = query.trim().toLowerCase();
+    return options.filter((opt) => String(opt.label).toLowerCase().includes(q));
+  }, [options, query]);
+
+  const updatePos = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const estHeight = Math.min(272, (searchable ? 48 : 0) + filtered.length * 38 + 14);
+    const width = Math.max(rect.width, 180);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    let top = rect.bottom + 6;
+    if (spaceBelow < estHeight && rect.top > estHeight) {
+      top = rect.top - estHeight - 6;
+    }
+    const left = Math.min(
+      Math.max(8, rect.left),
+      Math.max(8, window.innerWidth - width - 8),
+    );
+    setPos({ top, left, width });
+  }, [filtered.length, searchable]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    updatePos();
+    const onResize = () => updatePos();
+    const onScroll = () => updatePos();
+    const onOutside = (e) => {
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(e.target) &&
+        portalRef.current &&
+        !portalRef.current.contains(e.target)
+      ) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onKey);
+    if (searchable) setTimeout(() => searchRef.current?.focus(), 40);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, updatePos, searchable]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel || placeholder}
+        onClick={() => {
+          if (!open) updatePos();
+          setOpen((v) => !v);
+        }}
+        className={`es-dd-trigger ${!selected || selected.value === "" ? "is-placeholder" : ""} ${open ? "is-open" : ""} ${error ? "is-error" : ""}`}
+      >
+        <span className="es-dd-value">{selected ? selected.label : placeholder}</span>
+        <ChevronDown size={15} className="es-dd-chevron" />
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={portalRef}
+            className="es-dd-portal"
+            role="listbox"
+            style={{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }}
+          >
+            {searchable && (
+              <div className="es-dd-search-wrap">
+                <Search size={13} className="es-dd-search-icon" />
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="es-dd-search-input"
+                />
+              </div>
+            )}
+            <div className="es-dd-list">
+              {filtered.length === 0 ? (
+                <div style={{ padding: 14, textAlign: "center", fontSize: 12, color: "var(--text-muted)" }}>
+                  No options found
+                </div>
+              ) : (
+                filtered.map((opt) => {
+                  const active = String(opt.value) === String(value);
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`es-dd-option ${active ? "is-selected" : ""}`}
+                      onClick={() => {
+                        onChange?.(opt.value);
+                        setOpen(false);
+                        setQuery("");
+                      }}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {opt.label}
+                      </span>
+                      {active && <Check size={14} style={{ flexShrink: 0 }} />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 const AddStudent = () => {
   const navigate = useNavigate();
   const { id } = useParams();
-  const isEditMode = !!id;
+  const isEditMode = Boolean(id);
   const { addToast } = useToast();
 
   const [currentStep, setCurrentStep] = useState(0);
+  const stepChangedAtRef = useRef(0);
   const [loading, setLoading] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
-  const [photoFile, setPhotoFile] = useState(null);
+  const [failedPhotoSrc, setFailedPhotoSrc] = useState("");
   const [photoError, setPhotoError] = useState("");
-  const [photoSource, setPhotoSource] = useState("link");
   const [photoUrlInput, setPhotoUrlInput] = useState("");
   const [photoUrlError, setPhotoUrlError] = useState("");
-
-  const handlePhotoUrlChange = (val) => {
-    setPhotoUrlError("");
-    setPhotoUrlInput(val);
-
-    if (!val.trim()) {
-      setPhotoPreview(null);
-      return;
-    }
-
-    if (val.length > 500) {
-      setPhotoUrlError("URL length cannot exceed 500 characters");
-      return;
-    }
-
-    const normalized = normalizeImageUrl(val);
-    if (normalized) {
-      setPhotoPreview(normalized);
-    } else {
-      setPhotoUrlError("Invalid URL protocol. Please enter a valid HTTPS URL.");
-    }
-  };
-
   const [isDragActive, setIsDragActive] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [draftAvailable, setDraftAvailable] = useState(false);
+
   const [classes, setClasses] = useState([]);
   const [totalStudents, setTotalStudents] = useState(0);
   const [lastAdmissionNumber, setLastAdmissionNumber] = useState(null);
@@ -77,13 +248,12 @@ const AddStudent = () => {
   const [rollPreviewLoading, setRollPreviewLoading] = useState(false);
   const [rollPreviewError, setRollPreviewError] = useState("");
   const rollNumberManuallyEditedRef = useRef(false);
-  
+
   // Custom dynamic fields state
   const [customFields, setCustomFields] = useState([]);
   const [newFieldKey, setNewFieldKey] = useState("");
   const [isAddingField, setIsAddingField] = useState(false);
 
-  // Initialize React Hook Form
   const {
     register,
     handleSubmit,
@@ -91,6 +261,7 @@ const AddStudent = () => {
     reset,
     setValue,
     watch,
+    getValues,
     formState: { errors },
   } = useForm({
     defaultValues: {
@@ -121,21 +292,109 @@ const AddStudent = () => {
     mode: "onTouched",
   });
 
-  const watchClassName = watch("className");
-  const watchSection = watch("section");
-  const watchSession = watch("session");
+  const watchedAll = watch();
+  const watchClassName = watchedAll.className;
+  const watchSection = watchedAll.section;
+  const watchSession = watchedAll.session;
 
-  // Dynamic API host resolution for static assets (studentPhoto)
-  const apiHost = api.defaults.baseURL ? api.defaults.baseURL.replace('/api', '') : "";
+  const apiHost = api.defaults.baseURL
+    ? api.defaults.baseURL.replace("/api", "")
+    : "";
+
+  // Check for saved draft on new admission mount
+  useEffect(() => {
+    if (isEditMode) return;
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.values) setDraftAvailable(true);
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+  }, [isEditMode]);
+
+  // Collapse summary on narrow screens by default so form gets top priority
+  useEffect(() => {
+    if (window.innerWidth <= 1080) {
+      setSummaryOpen(false);
+    }
+  }, []);
+
+  const handleSaveDraft = () => {
+    if (isEditMode) return;
+    try {
+      localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          values: getValues(),
+          customFields,
+          photoUrlInput,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+      setDraftAvailable(false);
+      addToast("Admission draft saved locally!", "success");
+    } catch {
+      addToast("Unable to save draft", "error");
+    }
+  };
+
+  const handleRestoreDraft = () => {
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed?.values) {
+        reset({ ...getValues(), ...parsed.values });
+      }
+      if (Array.isArray(parsed?.customFields)) {
+        setCustomFields(parsed.customFields);
+      }
+      if (parsed?.photoUrlInput) {
+        setPhotoUrlInput(parsed.photoUrlInput);
+        setPhotoPreview(normalizeImageUrl(parsed.photoUrlInput));
+      }
+      setDraftAvailable(false);
+      addToast("Draft restored successfully!", "success");
+    } catch {
+      addToast("Failed to restore draft", "error");
+    }
+  };
+
+  const handleDiscardDraft = () => {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    setDraftAvailable(false);
+    addToast("Saved draft discarded", "success");
+  };
+
+  const handlePhotoUrlChange = (val) => {
+    setPhotoUrlError("");
+    setPhotoUrlInput(val);
+
+    if (!val.trim()) {
+      setPhotoPreview(null);
+      return;
+    }
+    if (val.length > 500) {
+      setPhotoUrlError("URL length cannot exceed 500 characters");
+      return;
+    }
+    const normalized = normalizeImageUrl(val);
+    if (normalized) {
+      setPhotoPreview(normalized);
+    } else {
+      setPhotoUrlError("Invalid URL protocol. Please enter a valid HTTPS URL.");
+    }
+  };
 
   // Fetch classes on mount
   useEffect(() => {
     const fetchClasses = async () => {
       try {
         const res = await api.get("/admin/classes");
-        if (res.data.success) {
-          setClasses(res.data.data || []);
-        }
+        if (res.data.success) setClasses(res.data.data || []);
       } catch (error) {
         console.error("Error fetching classes:", error);
       }
@@ -143,46 +402,51 @@ const AddStudent = () => {
     fetchClasses();
   }, []);
 
-  // Fetch the next available roll number whenever class/section/session changes.
-  // The server revalidates and allocates it again during save to avoid race conditions.
+  // Fetch next available roll number when class/section/session changes
   useEffect(() => {
     if (isEditMode || !watchClassName || !watchSession) {
       setRollPreviewError("");
       return undefined;
     }
-
     let cancelled = false;
     rollNumberManuallyEditedRef.current = false;
     setRollNumberMode("auto");
     setRollPreviewLoading(true);
     setRollPreviewError("");
 
-    api.get("/students/roll-number/next", {
-      params: {
-        className: watchClassName,
-        section: watchSection || "",
-        session: watchSession
-      }
-    }).then((res) => {
-      if (cancelled) return;
-      const nextRollNumber = res.data?.data?.nextRollNumber;
-      if (!nextRollNumber) throw new Error("Next roll number was not returned by the server");
-      if (rollNumberManuallyEditedRef.current) return;
-      setValue("rollNumber", String(nextRollNumber), {
-        shouldValidate: true,
-        shouldDirty: false
+    api
+      .get("/students/roll-number/next", {
+        params: {
+          className: watchClassName,
+          section: watchSection || "",
+          session: watchSession,
+        },
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const nextRollNumber = res.data?.data?.nextRollNumber;
+        if (!nextRollNumber) throw new Error("Next roll number not returned");
+        if (rollNumberManuallyEditedRef.current) return;
+        setValue("rollNumber", String(nextRollNumber), {
+          shouldValidate: true,
+          shouldDirty: false,
+        });
+        setRollNumberMode("auto");
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setRollPreviewError(
+          error.response?.data?.message ||
+            "Could not calculate next roll number. You can enter it manually.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setRollPreviewLoading(false);
       });
-      setRollNumberMode("auto");
-    }).catch((error) => {
-      if (cancelled) return;
-      setRollPreviewError(
-        error.response?.data?.message || "Could not calculate the next roll number. You can retry or enter it manually."
-      );
-    }).finally(() => {
-      if (!cancelled) setRollPreviewLoading(false);
-    });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [isEditMode, watchClassName, watchSection, watchSession, setValue]);
 
   // Fetch latest admission stats for new student
@@ -192,11 +456,18 @@ const AddStudent = () => {
       try {
         const res = await api.get("/students/stats/latest-admission");
         if (res.data.success) {
-          const { totalStudents, lastAdmissionNumber, nextAdmissionNumber } = res.data.data;
-          setTotalStudents(totalStudents);
-          setLastAdmissionNumber(lastAdmissionNumber);
-          if (nextAdmissionNumber) {
-            setValue("admissionNumber", nextAdmissionNumber, { shouldValidate: true, shouldDirty: true });
+          const {
+            totalStudents: totalCount,
+            lastAdmissionNumber: lastAdm,
+            nextAdmissionNumber,
+          } = res.data.data;
+          setTotalStudents(totalCount);
+          setLastAdmissionNumber(lastAdm);
+          if (nextAdmissionNumber && !getValues("admissionNumber")) {
+            setValue("admissionNumber", nextAdmissionNumber, {
+              shouldValidate: true,
+              shouldDirty: false,
+            });
           }
         }
       } catch (error) {
@@ -204,26 +475,24 @@ const AddStudent = () => {
       }
     };
     fetchLatestAdmission();
-  }, [isEditMode, setValue]);
+  }, [isEditMode, setValue, getValues]);
 
   // Fetch student details for edit mode
   useEffect(() => {
     if (!isEditMode) return;
-
     const fetchStudent = async () => {
       setLoading(true);
       try {
         const res = await api.get(`/students/${id}`);
         if (res.data.success) {
           const student = res.data.data;
-          
-          // Populate custom fields from Map/Object
           if (student.customFields) {
-            const fieldsArray = Object.entries(student.customFields).map(([key, val]) => ({
-              key,
-              value: String(val)
-            }));
-            setCustomFields(fieldsArray);
+            setCustomFields(
+              Object.entries(student.customFields).map(([key, value]) => ({
+                key,
+                value: String(value),
+              })),
+            );
           } else {
             setCustomFields([]);
           }
@@ -249,21 +518,23 @@ const AddStudent = () => {
             motherName: student.motherName || "",
             emergencyContact: student.emergencyContact || "",
             address: student.address || "",
-            admissionDate: student.admissionDate ? student.admissionDate.split("T")[0] : getTodayDateString(),
+            admissionDate: student.admissionDate
+              ? student.admissionDate.split("T")[0]
+              : getTodayDateString(),
             discountPercentage: student.discountPercentage || 0,
             previousSchool: student.previousSchool || "",
           });
 
-          if (student.photoSource === 'link' && student.photoUrl) {
-            setPhotoSource('link');
+          if (student.photoSource === "link" && student.photoUrl) {
             setPhotoUrlInput(student.photoUrl);
             setPhotoPreview(normalizeImageUrl(student.photoUrl));
           } else if (student.studentPhoto) {
-            setPhotoSource(student.photoSource || 'upload');
-            const photoUrl = student.studentPhoto.startsWith("http") || student.studentPhoto.startsWith("data:")
-              ? student.studentPhoto
-              : `${apiHost}${student.studentPhoto}`;
-            setPhotoPreview(photoUrl);
+            const url =
+              student.studentPhoto.startsWith("http") ||
+              student.studentPhoto.startsWith("data:")
+                ? student.studentPhoto
+                : `${apiHost}${student.studentPhoto}`;
+            setPhotoPreview(url);
           }
         }
       } catch (error) {
@@ -273,57 +544,74 @@ const AddStudent = () => {
         setLoading(false);
       }
     };
-
     fetchStudent();
-  }, [id, isEditMode, reset, apiHost]);
+  }, [id, isEditMode, reset, apiHost, addToast]);
+
+  const validateStep = async (stepIdx) => {
+    if (stepIdx === 0) {
+      return trigger(["fullName", "gender", "dob", "email"]);
+    }
+    if (stepIdx === 1) {
+      return trigger([
+        "admissionNumber",
+        "admissionDate",
+        "rollNumber",
+        "className",
+        "section",
+        "session",
+      ]);
+    }
+    if (stepIdx === 2) {
+      return trigger(["fatherName", "motherName", "emergencyContact"]);
+    }
+    return true;
+  };
 
   const handleNext = async () => {
-    let isValid = false;
-    if (currentStep === 0) {
-      isValid = await trigger(["fullName", "gender", "dob", "email"]);
-    } else if (currentStep === 1) {
-      isValid = await trigger(["admissionNumber", "rollNumber", "className", "section", "session"]);
-    } else if (currentStep === 2) {
-      isValid = await trigger(["fatherName", "motherName", "emergencyContact", "address"]);
-    }
-
-    if (isValid) {
+    const ok = await validateStep(currentStep);
+    if (ok) {
+      stepChangedAtRef.current = Date.now();
       setCurrentStep((prev) => Math.min(prev + 1, STEPS.length - 1));
     } else {
-      addToast("Please fix validation errors before proceeding", "error");
+      addToast("Please fix the highlighted fields before continuing", "error");
     }
   };
 
-  const handleBack = () => {
-    if (currentStep > 0) {
-      setCurrentStep((prev) => prev - 1);
+  const handleStepClick = async (targetIdx) => {
+    if (targetIdx <= currentStep) {
+      stepChangedAtRef.current = Date.now();
+      setCurrentStep(targetIdx);
+      return;
     }
+    const ok = await validateStep(currentStep);
+    if (ok) {
+      stepChangedAtRef.current = Date.now();
+      setCurrentStep(targetIdx);
+    } else addToast("Complete current required fields first", "error");
+  };
+
+  const handleBack = () => {
+    if (currentStep > 0) setCurrentStep((prev) => prev - 1);
   };
 
   // Image validation rules
   const validateAndSetImage = (file) => {
     setPhotoError("");
-    
     if (!file) return;
-
-    // Validate type (JPEG, PNG, WEBP)
     const validTypes = ["image/jpeg", "image/png", "image/webp"];
     if (!validTypes.includes(file.type)) {
-      setPhotoError("Unsupported file type. Please upload a JPEG, PNG, or WEBP image.");
+      setPhotoError("Unsupported file type. Use JPEG, PNG, or WEBP.");
       addToast("Invalid photo type", "error");
       return;
     }
-
-    // Validate size (max 2MB)
-    const maxSize = 2 * 1024 * 1024; // 2MB
-    if (file.size > maxSize) {
-      setPhotoError("File size exceeds 2MB limit. Please upload a smaller image.");
+    if (file.size > 2 * 1024 * 1024) {
+      setPhotoError("File size exceeds 2MB limit.");
       addToast("Photo exceeds 2MB limit", "error");
       return;
     }
-
-    // Set preview and file
-    setPhotoFile(file);
+    setPhotoUrlInput("");
+    setPhotoUrlError("");
+    setFailedPhotoSrc("");
     const reader = new FileReader();
     reader.onloadend = () => {
       setPhotoPreview(reader.result);
@@ -331,560 +619,624 @@ const AddStudent = () => {
     reader.readAsDataURL(file);
   };
 
-  // Drag and Drop handlers
   const handleDrag = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.type === "dragenter" || e.type === "dragover") {
-      setIsDragActive(true);
-    } else if (e.type === "dragleave") {
-      setIsDragActive(false);
-    }
+    if (e.type === "dragenter" || e.type === "dragover") setIsDragActive(true);
+    else if (e.type === "dragleave") setIsDragActive(false);
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      validateAndSetImage(e.dataTransfer.files[0]);
-    }
+    if (e.dataTransfer.files?.[0]) validateAndSetImage(e.dataTransfer.files[0]);
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      validateAndSetImage(e.target.files[0]);
-    }
+    if (e.target.files?.[0]) validateAndSetImage(e.target.files[0]);
   };
 
   const removePhoto = () => {
     setPhotoPreview(null);
-    setPhotoFile(null);
     setPhotoUrlInput("");
     setPhotoError("");
     setPhotoUrlError("");
   };
 
-  // Submit handler
   const onSubmit = async (data) => {
+    // Prevent accidental form auto-submit when switching into Step 4
+    if (
+      currentStep !== STEPS.length - 1 ||
+      Date.now() - stepChangedAtRef.current < 350
+    ) {
+      return;
+    }
     if (photoError || photoUrlError) {
       addToast("Please resolve student photo errors first", "error");
       return;
     }
-
     setLoading(true);
     try {
-      // Convert custom fields array back into an object mapping
       const customFieldsObj = {};
-      customFields.forEach(f => {
-        if (f.key.trim()) {
-          customFieldsObj[f.key.trim()] = f.value;
-        }
+      customFields.forEach((f) => {
+        if (f.key.trim()) customFieldsObj[f.key.trim()] = f.value;
       });
+
+      const isUploadedDataUrl =
+        typeof photoPreview === "string" && photoPreview.startsWith("data:image/");
+      const hasUrlLink = Boolean(photoUrlInput.trim()) && !isUploadedDataUrl;
 
       const payload = {
         ...data,
         rollNumberMode: isEditMode ? "manual" : rollNumberMode,
-        photoSource: 'link',
-        photoUrl: photoUrlInput || '',
-        studentPhoto: photoUrlInput || photoPreview || "",
+        photoSource: hasUrlLink ? "link" : "upload",
+        photoUrl: hasUrlLink ? photoUrlInput.trim() : "",
+        studentPhoto: hasUrlLink ? photoUrlInput.trim() : photoPreview || "",
         customFields: customFieldsObj,
       };
 
-      let res;
-      if (isEditMode) {
-        res = await api.put(`/students/${id}`, payload);
-      } else {
-        res = await api.post("/students/create", payload);
-      }
-      
+      const res = isEditMode
+        ? await api.put(`/students/${id}`, payload)
+        : await api.post("/students/create", payload);
+
       if (res.data.success) {
+        if (!isEditMode) localStorage.removeItem(DRAFT_STORAGE_KEY);
         addToast(
           isEditMode
             ? "Student profile updated successfully!"
             : "Student enrolled successfully! Credentials created.",
-          "success"
+          "success",
         );
         navigate("/students");
       }
     } catch (error) {
       console.error("Save student error:", error);
-      const msg = error.response?.data?.message || "Failed to save student. Please verify input fields.";
+      const msg =
+        error.response?.data?.message ||
+        "Failed to save student. Please verify input fields.";
       addToast(msg, "error");
     } finally {
       setLoading(false);
     }
   };
 
+  // Live Completion Summary
+  const missingFields = useMemo(
+    () =>
+      REQUIRED_SUMMARY_FIELDS.filter(
+        (f) => !String(watchedAll[f.key] ?? "").trim(),
+      ),
+    [watchedAll],
+  );
+  const completedCount = REQUIRED_SUMMARY_FIELDS.length - missingFields.length;
+  const completionPct = Math.round(
+    (completedCount / REQUIRED_SUMMARY_FIELDS.length) * 100,
+  );
+
+  const selectedClassGroupValue = useMemo(() => {
+    const match = classes.find(
+      (c) =>
+        c.name === `${watchClassName}-${watchSection}` ||
+        c.name === watchClassName,
+    );
+    return match ? match.name : "";
+  }, [classes, watchClassName, watchSection]);
+
+  const classLabelDisplay = watchClassName
+    ? `${watchClassName}${watchSection ? ` – ${watchSection}` : ""}`
+    : "Not selected";
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
-      
-      {/* 1. Header */}
-      <div className="flex items-center gap-4">
-        <button
-          onClick={() => navigate("/students")}
-          className="p-3 text-gray-400 hover:text-gray-900 bg-white border border-gray-100 hover:border-gray-200 rounded-2xl transition-all shadow-sm active:scale-95"
-        >
-          <ArrowLeft size={18} />
-        </button>
-        <div>
-          <span className="text-[10px] font-black text-indigo-600 uppercase tracking-widest leading-none">
-            {isEditMode ? "ERP Student Editor" : "ERP Student Registrations"}
+    <div className="es-page">
+      {/* 1. Deep Navy Hero Box (matches Admin Dashboard Welcome Banner) */}
+      <header className="es-hero">
+        <div className="es-hero-left">
+          <button
+            type="button"
+            onClick={() => navigate("/students")}
+            className="es-hero-back"
+            aria-label="Back to Student Registry"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <span className="es-eyebrow">
+              {isEditMode ? "STUDENT EDITOR" : "STUDENT ADMISSION"}
+            </span>
+            <h1 className="es-hero-title">
+              {isEditMode ? "Edit Student Profile" : "New Student Admission"}
+            </h1>
+            <p className="es-hero-subtitle">
+              {isEditMode
+                ? "Update student records, academic placement, guardian contacts, and portrait photo."
+                : "Register a new student and complete the admission process in four simple steps."}
+            </p>
+          </div>
+        </div>
+
+        <div className="es-hero-actions">
+          <div className="es-hero-progress">
+            <span>{completionPct}% Complete</span>
+            <span className="es-hero-progress-bar">
+              <span
+                className="es-hero-progress-fill"
+                style={{ width: `${completionPct}%` }}
+              />
+            </span>
+          </div>
+
+          {!isEditMode && (
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              className="es-hero-btn es-hero-btn--draft"
+            >
+              <Save size={14} />
+              <span>Save as Draft</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate("/students")}
+            className="es-hero-btn es-hero-btn--ghost"
+          >
+            Cancel
+          </button>
+        </div>
+      </header>
+
+      {/* Draft Restore Banner */}
+      {!isEditMode && draftAvailable && (
+        <div className="es-draft-banner">
+          <span>A saved admission draft was found on this device.</span>
+          <div className="es-draft-banner-actions">
+            <button
+              type="button"
+              className="es-draft-link es-draft-link--primary"
+              onClick={handleRestoreDraft}
+            >
+              Restore Draft
+            </button>
+            <button
+              type="button"
+              className="es-draft-link"
+              onClick={handleDiscardDraft}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Four-Step Admission Wizard Card */}
+      <nav className="es-stepper-card" aria-label="Admission Steps">
+        <div className="es-stepper-top">
+          <span>
+            Step {currentStep + 1} of {STEPS.length} — {STEPS[currentStep].title}
           </span>
-          <h2 className="text-3xl font-black text-gray-900 tracking-tight mt-1">
-            {isEditMode ? "Edit Student Profile" : "Enroll New Student"}
-          </h2>
+          <span className="es-stepper-pct">{completionPct}% Form Progress</span>
         </div>
-      </div>
 
-      {/* 2. Visual Stepper Tracker */}
-      <div className="bg-white rounded-3xl p-6 border border-gray-100 shadow-sm">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          {STEPS.map((step, index) => (
-            <React.Fragment key={step.id}>
-              <div className="flex items-center gap-3">
-                <div
-                  className={cn(
-                    "w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm transition-all duration-300",
-                    index === currentStep
-                      ? "bg-indigo-600 text-white shadow-lg shadow-indigo-100"
-                      : index < currentStep
-                        ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                        : "bg-gray-50 text-gray-400 border border-transparent"
-                  )}
+        <div className="es-stepper-row">
+          {STEPS.map((step, idx) => {
+            const isActive = idx === currentStep;
+            const isDone = idx < currentStep;
+            const Icon = step.icon;
+            return (
+              <React.Fragment key={step.id}>
+                <button
+                  type="button"
+                  onClick={() => handleStepClick(idx)}
+                  className={`es-step-item ${isActive ? "is-active" : isDone ? "is-done" : "is-upcoming"}`}
                 >
-                  <step.icon size={18} />
-                </div>
-                <div className="text-left leading-tight">
-                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider leading-none">
-                    Step {index + 1}
-                  </p>
-                  <h5 className="text-xs font-black text-gray-700 uppercase tracking-tight mt-1">
-                    {step.title}
-                  </h5>
-                </div>
-              </div>
-              
-              {index < STEPS.length - 1 && (
-                <div className="hidden sm:block flex-1 h-px bg-gray-100 mx-4" />
-              )}
-            </React.Fragment>
-          ))}
+                  <span className="es-step-icon">
+                    {isDone ? <Check size={17} strokeWidth={2.6} /> : <Icon size={17} />}
+                  </span>
+                  <span>
+                    <span className="es-step-kicker">Step {idx + 1}</span>
+                    <span className="es-step-label">{step.title}</span>
+                  </span>
+                </button>
+                {idx < STEPS.length - 1 && (
+                  <div className="es-step-connector" aria-hidden="true">
+                    <div
+                      className="es-step-connector-fill"
+                      style={{ width: idx < currentStep ? "100%" : "0%" }}
+                    />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
-      </div>
+      </nav>
 
-      {/* 3. Stepper Form Container */}
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
-        <div className="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm p-6 sm:p-10 min-h-[380px] flex flex-col justify-between">
-          
-          <div className="space-y-8">
-            {/* STEP 1: PERSONAL DETAILS */}
-            {currentStep === 0 && (
-              <div className="space-y-6 animate-in fade-in duration-300">
-                <div className="border-b border-gray-50 pb-2">
-                  <h4 className="text-md font-black text-gray-800 uppercase tracking-tight">
-                    1. Student Personal Information
+      {/* 3. Main 2-Column Layout (Form 70% + Sticky Summary 30%) */}
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        onKeyDown={(e) => {
+          // Prevent Enter key in inputs from prematurely submitting before final step
+          if (e.key === "Enter" && e.target.tagName === "INPUT") {
+            e.preventDefault();
+          }
+        }}
+        className="es-workspace"
+      >
+        {/* LEFT: Main Admission Form Card */}
+        <section className="es-form-card">
+          {/* STEP 1: PERSONAL DETAILS */}
+          {currentStep === 0 && (
+            <>
+              <div className="es-step-header">
+                <h3>Personal Details</h3>
+                <p>Enter legal name, demographic info, contact details, and identification.</p>
+              </div>
+
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <User size={14} /> Basic Student Information
                   </h4>
-                  <p className="text-xs text-gray-400 font-medium">Please enter legal names, biological details, and primary emails.</p>
+                  <span>* Required fields</span>
                 </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+                <div className="es-grid-2">
                   {/* Full Name */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Full Name *</label>
+                  <div className="es-field">
+                    <label className="es-label">
+                      Full Name <span className="es-label-req">*</span>
+                    </label>
                     <input
                       type="text"
-                      placeholder="e.g. John Doe"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.fullName && "border-red-200 bg-red-50/30"
-                      )}
+                      placeholder="e.g. Aarav Kumar"
+                      className={`es-input ${errors.fullName ? "is-error" : ""}`}
                       {...register("fullName", { required: "Full name is required" })}
                     />
-                    {errors.fullName && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.fullName.message}</p>}
+                    {errors.fullName && <p className="es-error">{errors.fullName.message}</p>}
                   </div>
 
                   {/* Gender */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Gender *</label>
-                    <select
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer",
-                        errors.gender && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("gender", { required: "Gender is required" })}
-                    >
-                      <option value="">Select Gender</option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    {errors.gender && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.gender.message}</p>}
+                  <div className="es-field">
+                    <label className="es-label">
+                      Gender <span className="es-label-req">*</span>
+                    </label>
+                    <input type="hidden" {...register("gender", { required: "Gender is required" })} />
+                    <FormSelect
+                      value={watchedAll.gender}
+                      placeholder="Select Gender"
+                      error={Boolean(errors.gender)}
+                      ariaLabel="Select Gender"
+                      options={[
+                        { value: "Male", label: "Male" },
+                        { value: "Female", label: "Female" },
+                        { value: "Other", label: "Other" },
+                      ]}
+                      onChange={(val) => setValue("gender", val, { shouldValidate: true, shouldDirty: true })}
+                    />
+                    {errors.gender && <p className="es-error">{errors.gender.message}</p>}
                   </div>
 
                   {/* Date of Birth */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Date of Birth *</label>
+                  <div className="es-field">
+                    <label className="es-label">
+                      Date of Birth <span className="es-label-req">*</span>
+                    </label>
                     <input
                       type="date"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.dob && "border-red-200 bg-red-50/30"
-                      )}
+                      className={`es-input ${errors.dob ? "is-error" : ""}`}
                       {...register("dob", { required: "Date of birth is required" })}
                     />
-                    {errors.dob && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.dob.message}</p>}
+                    {errors.dob && <p className="es-error">{errors.dob.message}</p>}
                   </div>
 
                   {/* Blood Group */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Blood Group</label>
-                    <select
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer"
-                      {...register("bloodGroup")}
-                    >
-                      <option value="Unknown">Unknown</option>
-                      <option value="A+">A+</option>
-                      <option value="A-">A-</option>
-                      <option value="B+">B+</option>
-                      <option value="B-">B-</option>
-                      <option value="AB+">AB+</option>
-                      <option value="AB-">AB-</option>
-                      <option value="O+">O+</option>
-                      <option value="O-">O-</option>
-                    </select>
+                  <div className="es-field">
+                    <label className="es-label">Blood Group</label>
+                    <input type="hidden" {...register("bloodGroup")} />
+                    <FormSelect
+                      value={watchedAll.bloodGroup}
+                      placeholder="Select Blood Group"
+                      ariaLabel="Select Blood Group"
+                      options={["Unknown", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
+                        (bg) => ({ value: bg, label: bg }),
+                      )}
+                      onChange={(val) => setValue("bloodGroup", val, { shouldDirty: true })}
+                    />
                   </div>
 
                   {/* Email */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Personal Email</label>
+                  <div className="es-field">
+                    <label className="es-label">Personal Email</label>
                     <input
                       type="text"
-                      placeholder="john.doe@example.com"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.email && "border-red-200 bg-red-50/30"
-                      )}
+                      placeholder="student@example.com"
+                      className={`es-input ${errors.email ? "is-error" : ""}`}
                       {...register("email", {
                         pattern: {
                           value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                          message: "Please enter a valid email format",
+                          message: "Please enter a valid email address",
                         },
                       })}
                     />
-                    {errors.email && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.email.message}</p>}
+                    {errors.email && <p className="es-error">{errors.email.message}</p>}
                   </div>
 
                   {/* Phone */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Personal Phone</label>
+                  <div className="es-field">
+                    <label className="es-label">Personal Phone</label>
                     <input
                       type="text"
-                      placeholder="10-digit Phone number"
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all"
+                      inputMode="numeric"
+                      placeholder="10-digit mobile number"
+                      className="es-input"
                       onInput={(e) => {
-                        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
                       }}
                       {...register("phone")}
                     />
                   </div>
 
-                  {/* Cast */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Cast / Category</label>
-                    <select
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer"
-                      {...register("cast")}
-                    >
-                      <option value="">Select Category</option>
-                      <option value="General">General</option>
-                      <option value="OBC">OBC</option>
-                      <option value="SC">SC</option>
-                      <option value="ST">ST</option>
-                    </select>
+                  {/* Cast / Category */}
+                  <div className="es-field">
+                    <label className="es-label">Cast / Category</label>
+                    <input type="hidden" {...register("cast")} />
+                    <FormSelect
+                      value={watchedAll.cast}
+                      placeholder="Select Category"
+                      ariaLabel="Select Category"
+                      options={[
+                        { value: "", label: "Select Category" },
+                        { value: "General", label: "General" },
+                        { value: "OBC", label: "OBC" },
+                        { value: "SC", label: "SC" },
+                        { value: "ST", label: "ST" },
+                      ]}
+                      onChange={(val) => setValue("cast", val, { shouldDirty: true })}
+                    />
                   </div>
 
-                  {/* Aadhar Number */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Aadhar Number</label>
+                  {/* Aadhaar */}
+                  <div className="es-field">
+                    <label className="es-label">Aadhaar Number</label>
                     <input
                       type="text"
-                      placeholder="12-digit Aadhar No"
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all"
+                      inputMode="numeric"
+                      placeholder="12-digit Aadhaar number"
+                      className="es-input"
                       onInput={(e) => {
-                        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 12);
+                        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12);
                       }}
                       {...register("aadhar")}
                     />
                   </div>
+                </div>
+              </div>
 
-                   {/* Student Photo Section (Photo Link Only) */}
-                   <div className="md:col-span-2 space-y-3 bg-gray-50/50 p-5 rounded-2xl border border-gray-100 mt-2">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                      <div>
-                        <label className="text-xs font-black text-gray-700 uppercase tracking-wider">
-                          Student Photograph
-                        </label>
-                        <p className="text-[10px] text-gray-400 font-medium">
-                          Paste Google Drive / public HTTPS image URL.
-                        </p>
-                      </div>
-                    </div>
+              {/* Additional Custom Fields */}
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <Sparkles size={14} /> Additional Custom Fields
+                  </h4>
+                  {!isAddingField && (
+                    <button
+                      type="button"
+                      className="es-custom-add-btn"
+                      onClick={() => setIsAddingField(true)}
+                    >
+                      <Plus size={13} /> Add Field
+                    </button>
+                  )}
+                </div>
 
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                        Student Photo URL (Google Drive / Public Image Link)
-                      </label>
+                {isAddingField && (
+                  <div className="es-custom-inline">
+                    <div className="es-field" style={{ flex: "1 1 200px" }}>
+                      <label className="es-label">New Field Name</label>
                       <input
-                        type="url"
-                        placeholder="https://drive.google.com/file/d/.../view or https://example.com/photo.jpg"
-                        value={photoUrlInput}
-                        onChange={(e) => handlePhotoUrlChange(e.target.value)}
-                        maxLength={500}
-                        className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-4 focus:ring-indigo-100"
+                        type="text"
+                        placeholder="e.g. Passport Number"
+                        value={newFieldKey}
+                        onChange={(e) => setNewFieldKey(e.target.value)}
+                        className="es-input"
                       />
-                      {photoUrlError && (
-                        <p className="text-[10px] font-bold text-rose-500">{photoUrlError}</p>
-                      )}
-                      <p className="text-[10px] text-gray-400 font-semibold">
-                        Supports Google Drive public links & direct HTTPS image URLs.
-                      </p>
                     </div>
+                    <button
+                      type="button"
+                      className="es-btn es-btn--primary"
+                      onClick={() => {
+                        if (!newFieldKey.trim()) {
+                          addToast("Field name cannot be empty", "error");
+                          return;
+                        }
+                        if (
+                          customFields.some(
+                            (f) => f.key.toLowerCase() === newFieldKey.trim().toLowerCase(),
+                          )
+                        ) {
+                          addToast("Field name already exists", "error");
+                          return;
+                        }
+                        setCustomFields((prev) => [
+                          ...prev,
+                          { key: newFieldKey.trim(), value: "" },
+                        ]);
+                        setNewFieldKey("");
+                        setIsAddingField(false);
+                      }}
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      className="es-btn es-btn--soft"
+                      onClick={() => {
+                        setIsAddingField(false);
+                        setNewFieldKey("");
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
 
-                    {/* Live Image Preview */}
-                    {photoPreview && (
-                      <div className="flex items-center gap-3 pt-2">
-                        <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-gray-200 bg-white shadow-2xs">
-                          <img
-                            src={photoPreview}
-                            alt="Student Preview"
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.target.onerror = null;
-                              setPhotoUrlError("Unable to load image. Please verify the image URL.");
+                {customFields.length > 0 ? (
+                  <div className="es-grid-2">
+                    {customFields.map((field) => (
+                      <div key={field.key} className="es-field">
+                        <label className="es-label">{field.key}</label>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <input
+                            type="text"
+                            placeholder={`Enter ${field.key}...`}
+                            value={field.value}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCustomFields((prev) =>
+                                prev.map((f) =>
+                                  f.key === field.key ? { ...f, value: val } : f,
+                                ),
+                              );
                             }}
-                            onLoad={() => setPhotoUrlError("")}
+                            className="es-input"
                           />
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-xs font-bold text-emerald-600">✓ Image Preview Loaded</span>
                           <button
                             type="button"
-                            onClick={removePhoto}
-                            className="text-[10px] font-bold text-rose-600 hover:underline text-left mt-0.5 cursor-pointer"
+                            className="es-icon-del"
+                            title="Delete field"
+                            onClick={() =>
+                              setCustomFields((prev) =>
+                                prev.filter((f) => f.key !== field.key),
+                              )
+                            }
                           >
-                            Remove Photo
+                            <Trash2 size={15} />
                           </button>
                         </div>
                       </div>
-                    )}
+                    ))}
                   </div>
-                </div>
-
-                {/* Additional Custom Fields Panel */}
-                <div className="mt-8 pt-6 border-t border-gray-50 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h4 className="text-sm font-black text-gray-800 uppercase tracking-tight flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-indigo-600 animate-pulse" />
-                        Additional Custom Fields
-                      </h4>
-                      <p className="text-[10px] text-gray-400 font-medium">Add dynamic information like Aadhar Card, Passport No, etc.</p>
-                    </div>
-
-                    {!isAddingField ? (
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingField(true)}
-                        className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100/30 text-indigo-700 hover:text-indigo-800 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Plus size={14} />
-                        <span>Add Custom Field</span>
-                      </button>
-                    ) : null}
+                ) : (
+                  <div className="es-empty-hint">
+                    No custom fields added yet. Use &ldquo;Add Field&rdquo; if extra student info is needed.
                   </div>
-
-                  {/* Inline key entry block */}
-                  {isAddingField && (
-                    <div className="p-4 bg-gray-50/60 border border-gray-105 rounded-2xl flex flex-col sm:flex-row items-end gap-3.5 max-w-lg animate-in zoom-in-95 duration-200">
-                      <div className="space-y-1.5 flex-1 w-full">
-                        <label className="text-[9px] font-black text-gray-400 uppercase tracking-widest">New Field Name</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Aadhar Number"
-                          value={newFieldKey}
-                          onChange={(e) => setNewFieldKey(e.target.value)}
-                          className="w-full px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-2 focus:ring-indigo-100"
-                        />
-                      </div>
-                      <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!newFieldKey.trim()) {
-                              addToast("Field name cannot be empty", "error");
-                              return;
-                            }
-                            if (customFields.some(f => f.key.toLowerCase() === newFieldKey.trim().toLowerCase())) {
-                              addToast("Field name already exists", "error");
-                              return;
-                            }
-                            setCustomFields(prev => [...prev, { key: newFieldKey.trim(), value: "" }]);
-                            setNewFieldKey("");
-                            setIsAddingField(false);
-                            addToast(`Field "${newFieldKey.trim()}" created!`);
-                          }}
-                          className="flex-1 sm:flex-initial px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl active:scale-95 transition-all cursor-pointer"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAddingField(false);
-                            setNewFieldKey("");
-                          }}
-                          className="flex-1 sm:flex-initial px-4 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-500 text-xs font-bold rounded-xl active:scale-95 transition-all cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* List of Custom Inputs */}
-                  {customFields.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-gray-50/25 p-5 border border-dashed border-gray-100 rounded-3xl animate-in fade-in duration-300">
-                      {customFields.map((field) => (
-                        <div key={field.key} className="space-y-1.5 relative group animate-in slide-in-from-bottom-2 duration-200">
-                          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1 block">
-                            {field.key}
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              placeholder={`Enter ${field.key}...`}
-                              value={field.value}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setCustomFields(prev => prev.map(f => f.key === field.key ? { ...f, value: val } : f));
-                              }}
-                              className="flex-1 px-5 py-3.5 bg-white border border-gray-200 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-50/50 transition-all"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCustomFields(prev => prev.filter(f => f.key !== field.key));
-                                addToast(`Field "${field.key}" removed`);
-                              }}
-                              className="p-3 text-rose-500 hover:text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-all active:scale-90 cursor-pointer"
-                              title="Delete Field"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-6 bg-gray-50/30 border border-dashed border-gray-100 rounded-2xl text-xs font-bold text-gray-400 italic">
-                      No custom fields added yet.
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
-            )}
+            </>
+          )}
 
-            {/* STEP 2: ACADEMIC DETAILS */}
-            {currentStep === 1 && (
-              <div className="space-y-6 animate-in fade-in duration-300">
-                <div className="border-b border-gray-50 pb-2">
-                  <h4 className="text-md font-black text-gray-800 uppercase tracking-tight">
-                    2. Academic Alignment & Classroom details
+          {/* STEP 2: ACADEMIC DETAILS */}
+          {currentStep === 1 && (
+            <>
+              <div className="es-step-header">
+                <h3>Academic Details</h3>
+                <p>Configure admission info, class placement, roll number, and additional logistics.</p>
+              </div>
+
+              {/* Section A: Admission Information */}
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <FileCheck2 size={14} /> Section A · Admission Information
                   </h4>
-                  <p className="text-xs text-gray-400 font-medium">Configure admission credentials, class assignments, and logistics.</p>
+                  {!isEditMode && (
+                    <span>
+                      {lastAdmissionNumber
+                        ? `Last: ${lastAdmissionNumber} · Total: ${totalStudents}`
+                        : `Total: ${totalStudents}`}
+                    </span>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {/* Admission Number */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between ml-1">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Admission Number *</label>
-                      {!isEditMode && (
-                        <span className="text-[10px] font-bold text-indigo-500">
-                          {lastAdmissionNumber ? `(Last: ${lastAdmissionNumber} | Total: ${totalStudents})` : `(Total: ${totalStudents})`}
-                        </span>
-                      )}
-                    </div>
+                <div className="es-grid-3">
+                  <div className="es-field">
+                    <label className="es-label">
+                      Admission Number <span className="es-label-req">*</span>
+                    </label>
                     <input
                       type="text"
                       placeholder="e.g. ADM-2026-0044"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.admissionNumber && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("admissionNumber", { required: "Admission number is required" })}
-                    />
-                    {errors.admissionNumber && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.admissionNumber.message}</p>}
-                  </div>
-
-                  {/* Roll Number: automatic suggestion with an explicit manual override */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between ml-1">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Roll Number *</label>
-                      {!isEditMode && (
-                        <span className="text-[10px] font-bold text-emerald-600">
-                          {rollPreviewLoading ? "Calculating..." : rollNumberMode === "auto" ? "Auto suggested" : "Manual entry"}
-                        </span>
-                      )}
-                    </div>
-
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder={!isEditMode && !watchClassName ? "Select class to auto-fill" : "Enter roll number"}
-                      className={cn(
-                        "w-full px-5 py-3.5 border rounded-2xl text-sm font-bold outline-none transition-all bg-white focus:ring-4 focus:ring-indigo-100",
-                        errors.rollNumber && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("rollNumber", {
-                        required: "Roll number is required",
-                        onChange: () => {
-                          rollNumberManuallyEditedRef.current = true;
-                          setRollNumberMode("manual");
-                        }
+                      className={`es-input ${errors.admissionNumber ? "is-error" : ""}`}
+                      {...register("admissionNumber", {
+                        required: "Admission number is required",
                       })}
                     />
-                    {!isEditMode && (
-                      <p className="text-[10px] text-gray-500">
-                        {rollPreviewLoading
-                          ? "Finding the next available roll number..."
-                          : rollNumberMode === "manual"
-                            ? "You can edit this number manually. Change class to get a fresh automatic suggestion."
-                            : "Automatically filled for the selected class. You can edit this number if needed."}
-                      </p>
+                    {errors.admissionNumber && (
+                      <p className="es-error">{errors.admissionNumber.message}</p>
                     )}
-                    {rollPreviewError && (
-                      <p className="text-[10px] text-amber-700 font-semibold">{rollPreviewError}</p>
-                    )}
-                    {errors.rollNumber && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.rollNumber.message}</p>}
                   </div>
 
-                  {/* Hidden input to hold className for react-hook-form */}
-                  <input type="hidden" {...register("className", { required: "Class name is required" })} />
-                  <input type="hidden" {...register("section", { required: "Section is required" })} />
+                  <div className="es-field">
+                    <label className="es-label">
+                      Admission Date <span className="es-label-req">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      className={`es-input ${errors.admissionDate ? "is-error" : ""}`}
+                      {...register("admissionDate", {
+                        required: "Admission date is required",
+                      })}
+                    />
+                    {errors.admissionDate && (
+                      <p className="es-error">{errors.admissionDate.message}</p>
+                    )}
+                  </div>
 
-                  {/* Class Group Dropdown */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Class Group *</label>
-                    <select
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer",
-                        errors.className && "border-red-200 bg-red-50/30"
-                      )}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                  <div className="es-field">
+                    <label className="es-label">
+                      Academic Session <span className="es-label-req">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 2026-2027"
+                      className={`es-input ${errors.session ? "is-error" : ""}`}
+                      {...register("session", {
+                        required: "Academic session is required",
+                      })}
+                    />
+                    {errors.session && (
+                      <p className="es-error">{errors.session.message}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Section B: Academic Placement */}
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <GraduationCap size={14} /> Section B · Academic Placement
+                  </h4>
+                </div>
+
+                <input
+                  type="hidden"
+                  {...register("className", { required: "Class is required" })}
+                />
+                <input
+                  type="hidden"
+                  {...register("section", { required: "Section is required" })}
+                />
+
+                <div className="es-grid-3">
+                  <div className="es-field">
+                    <label className="es-label">
+                      Class <span className="es-label-req">*</span>
+                    </label>
+                    <FormSelect
+                      value={selectedClassGroupValue}
+                      placeholder="Select Class Group"
+                      searchable={classes.length > 6}
+                      searchPlaceholder="Search class..."
+                      error={Boolean(errors.className)}
+                      ariaLabel="Select Class Group"
+                      options={classes.map((cls) => ({
+                        value: cls.name,
+                        label: cls.name,
+                      }))}
+                      onChange={(val) => {
                         if (!val) {
                           setValue("className", "", { shouldValidate: true });
                           setValue("section", "", { shouldValidate: true });
@@ -897,331 +1249,583 @@ const AddStudent = () => {
                           setValue("section", "A", { shouldValidate: true });
                         }
                       }}
-                      value={(() => {
-                        const matches = classes.find(c => c.name === `${watchClassName}-${watchSection}` || c.name === watchClassName);
-                        return matches ? matches.name : "";
-                      })()}
-                    >
-                      <option value="">Select Class Group</option>
-                      {classes.map((cls) => (
-                        <option key={cls._id} value={cls.name}>
-                          {cls.name}
-                        </option>
-                      ))}
-                    </select>
-                    {errors.className && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.className.message}</p>}
+                    />
+                    {errors.className && (
+                      <p className="es-error">{errors.className.message}</p>
+                    )}
                   </div>
 
-                  {/* Session */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Academic Session *</label>
+                  <div className="es-field">
+                    <label className="es-label">
+                      Section <span className="es-label-req">*</span>
+                    </label>
                     <input
                       type="text"
-                      placeholder="e.g. 2026-2027"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.session && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("session", { required: "Academic session is required" })}
+                      placeholder="e.g. A"
+                      className={`es-input ${errors.section ? "is-error" : ""}`}
+                      value={watchSection}
+                      onChange={(e) =>
+                        setValue("section", e.target.value.toUpperCase(), {
+                          shouldValidate: true,
+                          shouldDirty: true,
+                        })
+                      }
                     />
-                    {errors.session && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.session.message}</p>}
+                    {errors.section && (
+                      <p className="es-error">{errors.section.message}</p>
+                    )}
                   </div>
 
-                  {/* Status */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Enrollment Status</label>
-                    <select
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer"
-                      {...register("status")}
-                    >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                      <option value="Suspended">Suspended</option>
-                      <option value="Alumni">Alumni</option>
-                    </select>
-                  </div>
-
-                  {/* Transport Mode */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Transport Mode</label>
-                    <select
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-bold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all appearance-none cursor-pointer"
-                      {...register("transportMode")}
-                    >
-                      <option value="Private">Private</option>
-                      <option value="School Bus">School Bus</option>
-                      <option value="Self">Self</option>
-                      <option value="Walking">Walking</option>
-                    </select>
-                  </div>
-
-                  {/* Admission Date */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Admission Date *</label>
-                    <input
-                      type="date"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.admissionDate && "border-red-200 bg-red-50/30"
+                  <div className="es-field">
+                    <div className="es-label-row">
+                      <label className="es-label">
+                        Roll Number <span className="es-label-req">*</span>
+                      </label>
+                      {!isEditMode && (
+                        <span className="es-label-hint es-label-hint--green">
+                          {rollPreviewLoading
+                            ? "Calculating..."
+                            : rollNumberMode === "auto"
+                              ? "Auto"
+                              : "Manual"}
+                        </span>
                       )}
-                      {...register("admissionDate", { required: "Admission date is required" })}
-                    />
-                    {errors.admissionDate && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.admissionDate.message}</p>}
-                  </div>
-
-                  {/* Fee Discount */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Fee Discount (%)</label>
+                    </div>
                     <input
-                      type="number"
-                      placeholder="e.g. 10"
-                      min="0"
-                      max="100"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.discountPercentage && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("discountPercentage", {
-                        min: { value: 0, message: "Discount cannot be negative" },
-                        max: { value: 100, message: "Discount cannot exceed 100" }
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={
+                        !isEditMode && !watchClassName
+                          ? "Select class first"
+                          : "Enter roll number"
+                      }
+                      className={`es-input ${errors.rollNumber ? "is-error" : ""}`}
+                      {...register("rollNumber", {
+                        required: "Roll number is required",
+                        onChange: () => {
+                          rollNumberManuallyEditedRef.current = true;
+                          setRollNumberMode("manual");
+                        },
                       })}
                     />
-                    {errors.discountPercentage && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.discountPercentage.message}</p>}
+                    {rollPreviewError ? (
+                      <p className="es-warn">{rollPreviewError}</p>
+                    ) : (
+                      !isEditMode && (
+                        <p className="es-helper">
+                          {rollNumberMode === "auto"
+                            ? "Auto-suggested; editable if needed."
+                            : "Manual roll number enabled."}
+                        </p>
+                      )
+                    )}
+                    {errors.rollNumber && (
+                      <p className="es-error">{errors.rollNumber.message}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Section C: Additional Information */}
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <Sparkles size={14} /> Section C · Additional Information
+                  </h4>
+                </div>
+
+                <div className="es-grid-3">
+                  <div className="es-field">
+                    <label className="es-label">Enrollment Status</label>
+                    <input type="hidden" {...register("status")} />
+                    <FormSelect
+                      value={watchedAll.status}
+                      ariaLabel="Enrollment Status"
+                      options={[
+                        { value: "Active", label: "Active" },
+                        { value: "Inactive", label: "Inactive" },
+                        { value: "Suspended", label: "Suspended" },
+                        { value: "Alumni", label: "Alumni" },
+                      ]}
+                      onChange={(val) => setValue("status", val, { shouldDirty: true })}
+                    />
                   </div>
 
-                  {/* Previous School */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Previous School Details</label>
+                  <div className="es-field">
+                    <label className="es-label">Transport Mode</label>
+                    <input type="hidden" {...register("transportMode")} />
+                    <FormSelect
+                      value={watchedAll.transportMode}
+                      ariaLabel="Transport Mode"
+                      options={[
+                        { value: "Private", label: "Private" },
+                        { value: "School Bus", label: "School Bus" },
+                        { value: "Self", label: "Self" },
+                        { value: "Walking", label: "Walking" },
+                      ]}
+                      onChange={(val) =>
+                        setValue("transportMode", val, { shouldDirty: true })
+                      }
+                    />
+                  </div>
+
+                  <div className="es-field">
+                    <label className="es-label">Fee Discount (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      placeholder="0"
+                      className={`es-input ${errors.discountPercentage ? "is-error" : ""}`}
+                      {...register("discountPercentage", {
+                        min: { value: 0, message: "Cannot be negative" },
+                        max: { value: 100, message: "Cannot exceed 100" },
+                      })}
+                    />
+                    {errors.discountPercentage && (
+                      <p className="es-error">{errors.discountPercentage.message}</p>
+                    )}
+                  </div>
+
+                  <div className="es-field es-col-span-2">
+                    <label className="es-label">Previous School</label>
                     <input
                       type="text"
-                      placeholder="e.g. Saint Mary Convent"
-                      className="w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all"
+                      placeholder="e.g. Saint Mary Convent School"
+                      className="es-input"
                       {...register("previousSchool")}
                     />
                   </div>
 
-                  {/* Hostel Required */}
-                  <div className="flex items-center gap-3 md:col-span-3 md:pt-4 pl-1">
-                    <input
-                      type="checkbox"
-                      id="hostelRequired"
-                      className="w-5 h-5 rounded-lg border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                      {...register("hostelRequired")}
-                    />
-                    <label htmlFor="hostelRequired" className="text-xs font-bold text-gray-600 select-none cursor-pointer">
-                      Hostel Accommodations Required
+                  <div className="es-field" style={{ justifyContent: "flex-end" }}>
+                    <label htmlFor="hostelRequired" className="es-checkbox-card">
+                      <input
+                        id="hostelRequired"
+                        type="checkbox"
+                        className="es-checkbox"
+                        {...register("hostelRequired")}
+                      />
+                      <span className="es-checkbox-text">Hostel Required</span>
                     </label>
                   </div>
                 </div>
               </div>
-            )}
+            </>
+          )}
 
-            {/* STEP 3: PARENT DETAILS */}
-            {currentStep === 2 && (
-              <div className="space-y-6 animate-in fade-in duration-300">
-                <div className="border-b border-gray-50 pb-2">
-                  <h4 className="text-md font-black text-gray-800 uppercase tracking-tight">
-                    3. Parent / Guardian Guardianship credentials
+          {/* STEP 3: PARENT DETAILS */}
+          {currentStep === 2 && (
+            <>
+              <div className="es-step-header">
+                <h3>Parent Details</h3>
+                <p>Enter father, mother, and primary emergency contact information.</p>
+              </div>
+
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <User size={14} /> Father&apos;s Information
                   </h4>
-                  <p className="text-xs text-gray-400 font-medium">Provide emergency contact references and parental information.</p>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Father's Name */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Father's Name *</label>
-                    <input
-                      type="text"
-                      placeholder="Father's full name"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.fatherName && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("fatherName", { required: "Father's name is required" })}
-                    />
-                    {errors.fatherName && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.fatherName.message}</p>}
-                  </div>
-
-                  {/* Mother's Name */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Mother's Name *</label>
-                    <input
-                      type="text"
-                      placeholder="Mother's full name"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.motherName && "border-red-200 bg-red-50/30"
-                      )}
-                      {...register("motherName", { required: "Mother's name is required" })}
-                    />
-                    {errors.motherName && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.motherName.message}</p>}
-                  </div>
-
-                  {/* Emergency Contact */}
-                  <div className="space-y-1.5 md:col-span-2">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Emergency Contact Number *</label>
-                    <input
-                      type="text"
-                      placeholder="Primary phone number (10 digits)"
-                      className={cn(
-                        "w-full px-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all",
-                        errors.emergencyContact && "border-red-200 bg-red-50/30"
-                      )}
-                      onInput={(e) => {
-                        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
-                      }}
-                      {...register("emergencyContact", {
-                        required: "Emergency contact is required",
-                        pattern: {
-                          value: /^\d{10}$/,
-                          message: "Please enter a valid 10-digit contact number",
-                        },
-                      })}
-                    />
-                    {errors.emergencyContact && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.emergencyContact.message}</p>}
-                  </div>
+                <div className="es-field">
+                  <label className="es-label">
+                    Father&apos;s Name <span className="es-label-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter father's full name"
+                    className={`es-input ${errors.fatherName ? "is-error" : ""}`}
+                    {...register("fatherName", {
+                      required: "Father's name is required",
+                    })}
+                  />
+                  {errors.fatherName && (
+                    <p className="es-error">{errors.fatherName.message}</p>
+                  )}
                 </div>
               </div>
-            )}
 
-            {/* STEP 4: ADDRESS DETAILS & PHOTO UPLOAD */}
-            {currentStep === 3 && (
-              <div className="space-y-6 animate-in fade-in duration-300">
-                <div className="border-b border-gray-50 pb-2">
-                  <h4 className="text-md font-black text-gray-800 uppercase tracking-tight">
-                    4. Permanent Address & Student Portrait
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <User size={14} /> Mother&apos;s Information
                   </h4>
-                  <p className="text-xs text-gray-400 font-medium">Verify structural address files and upload drag-and-drop imagery.</p>
+                </div>
+                <div className="es-field">
+                  <label className="es-label">
+                    Mother&apos;s Name <span className="es-label-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter mother's full name"
+                    className={`es-input ${errors.motherName ? "is-error" : ""}`}
+                    {...register("motherName", {
+                      required: "Mother's name is required",
+                    })}
+                  />
+                  {errors.motherName && (
+                    <p className="es-error">{errors.motherName.message}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <Users2 size={14} /> Guardian / Emergency Contact
+                  </h4>
+                </div>
+                <div className="es-field">
+                  <label className="es-label">
+                    Primary Contact Number <span className="es-label-req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="10-digit mobile number"
+                    className={`es-input ${errors.emergencyContact ? "is-error" : ""}`}
+                    onInput={(e) => {
+                      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+                    }}
+                    {...register("emergencyContact", {
+                      required: "Emergency contact is required",
+                      pattern: {
+                        value: /^\d{10}$/,
+                        message: "Please enter a valid 10-digit contact number",
+                      },
+                    })}
+                  />
+                  {errors.emergencyContact && (
+                    <p className="es-error">{errors.emergencyContact.message}</p>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* STEP 4: ADDRESS & PHOTO */}
+          {currentStep === 3 && (
+            <>
+              <div className="es-step-header">
+                <h3>Address &amp; Photo</h3>
+                <p>Provide complete residential address and upload or link the student&apos;s portrait photo.</p>
+              </div>
+
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <MapPin size={14} /> Residential / Permanent Address
+                  </h4>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-                  {/* Address Area */}
-                  <div className="md:col-span-7 space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Residential Address *</label>
-                      <textarea
-                        rows={6}
-                        placeholder="House/Plot no., Street name, City, State, Country, Postal Code..."
-                        className={cn(
-                          "w-full px-5 py-4 bg-gray-50/50 border border-gray-100 rounded-3xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 focus:bg-white transition-all resize-none",
-                          errors.address && "border-red-200 bg-red-50/30"
-                        )}
-                        {...register("address", { required: "Residential address is required" })}
-                      />
-                      {errors.address && <p className="text-[10px] text-red-500 font-bold ml-1">{errors.address.message}</p>}
-                    </div>
-                  </div>
+                <div className="es-field">
+                  <label className="es-label">
+                    Full Address <span className="es-label-req">*</span>
+                  </label>
+                  <textarea
+                    rows={5}
+                    placeholder="House/Plot no., Village/Street, Post Office, City, District, State, PIN Code..."
+                    className={`es-textarea ${errors.address ? "is-error" : ""}`}
+                    {...register("address", {
+                      required: "Residential address is required",
+                    })}
+                  />
+                  {errors.address && (
+                    <p className="es-error">{errors.address.message}</p>
+                  )}
+                </div>
+              </div>
 
-                  {/* Drag and Drop Zone Area */}
-                  <div className="md:col-span-5 space-y-2">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Student Photo Portrait</label>
-                    
+              <div className="es-section-box">
+                <div className="es-section-title">
+                  <h4>
+                    <UploadCloud size={14} /> Student Photograph
+                  </h4>
+                  <span>JPEG, PNG, WEBP · Max 2MB</span>
+                </div>
+
+                <div className="es-grid-2">
+                  {/* Left: Drag & Drop or Live Preview */}
+                  <div className="es-field">
+                    <label className="es-label">Photo Upload / Preview</label>
                     {photoPreview ? (
-                      /* Live Image Preview Mode */
-                      <div className="relative border border-indigo-100 rounded-3xl p-2 bg-indigo-50/20 overflow-hidden flex flex-col items-center justify-center group h-44">
-                        <img
-                          src={photoPreview}
-                          alt="Student Portrait preview"
-                          className="h-full rounded-2xl object-cover"
+                      <div className="es-preview-box">
+                        <div className="es-preview-img-wrap">
+                          <img
+                            src={photoPreview}
+                            alt="Student preview"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              e.target.onerror = null;
+                              setPhotoUrlError(
+                                "Unable to load image. Verify the URL or upload a file.",
+                              );
+                            }}
+                            onLoad={() => setPhotoUrlError("")}
+                          />
+                        </div>
+                        <div className="es-preview-actions">
+                          <button
+                            type="button"
+                            className="es-btn es-btn--soft es-btn--sm"
+                            style={{ flex: 1 }}
+                            onClick={() => document.getElementById("es-file-upload")?.click()}
+                          >
+                            <RefreshCw size={12} /> Replace
+                          </button>
+                          <button
+                            type="button"
+                            className="es-btn es-btn--soft es-btn--sm"
+                            style={{ flex: 1, color: "var(--red-solid)" }}
+                            onClick={removePhoto}
+                          >
+                            <X size={12} /> Remove
+                          </button>
+                        </div>
+                        <input
+                          id="es-file-upload"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: "none" }}
+                          onChange={handleFileChange}
                         />
-                        <button
-                          type="button"
-                          onClick={removePhoto}
-                          className="absolute top-4 right-4 p-2 bg-white/90 backdrop-blur-sm text-rose-600 rounded-full hover:bg-rose-50 border border-gray-100 shadow-md transition-all active:scale-90"
-                          title="Remove Photo"
-                        >
-                          <X size={14} />
-                        </button>
                       </div>
                     ) : (
-                      /* Drag & Drop Upload Zone */
                       <div
+                        role="button"
+                        tabIndex={0}
                         onDragEnter={handleDrag}
                         onDragOver={handleDrag}
                         onDragLeave={handleDrag}
                         onDrop={handleDrop}
-                        className={cn(
-                          "border-2 border-dashed rounded-3xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-300 h-44 group",
-                          isDragActive
-                            ? "border-indigo-600 bg-indigo-50/30 scale-98"
-                            : "border-gray-200 hover:border-indigo-500 hover:bg-gray-50/40"
-                        )}
-                        onClick={() => document.getElementById("file-upload").click()}
+                        onClick={() => document.getElementById("es-file-upload")?.click()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            document.getElementById("es-file-upload")?.click();
+                          }
+                        }}
+                        className={`es-upload-zone ${isDragActive ? "is-drag" : ""}`}
                       >
                         <input
-                          id="file-upload"
+                          id="es-file-upload"
                           type="file"
-                          accept="image/*"
-                          className="hidden"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: "none" }}
                           onChange={handleFileChange}
                         />
-                        <UploadCloud className={cn("w-10 h-10 transition-transform duration-300 group-hover:-translate-y-1", isDragActive ? "text-indigo-600" : "text-gray-400")} />
-                        <span className="text-xs font-bold text-gray-700 mt-3 block">
-                          Drag & drop portrait photo, or <span className="text-indigo-600 underline">browse</span>
+                        <span className="es-upload-icon-wrap">
+                          <UploadCloud size={22} />
                         </span>
-                        <span className="text-[9px] font-bold text-gray-400 uppercase tracking-tight mt-1.5 leading-none block">
-                          Supports JPEG, PNG, WEBP (Max 2MB)
+                        <span className="es-upload-title">
+                          Drag &amp; drop photo, or <span>browse</span>
+                        </span>
+                        <span className="es-upload-sub">
+                          Supports JPEG, PNG, WEBP up to 2MB
                         </span>
                       </div>
                     )}
-                    {photoError && (
-                      <p className="text-[10px] text-red-500 font-bold ml-1">{photoError}</p>
+                    {photoError && <p className="es-error">{photoError}</p>}
+                  </div>
+
+                  {/* Right: Google Drive / Public URL input */}
+                  <div className="es-field" style={{ justifyContent: "center" }}>
+                    <label className="es-label">Or Paste Photo URL (Recommended)</label>
+                    <input
+                      type="url"
+                      placeholder="https://drive.google.com/file/d/.../view"
+                      value={photoUrlInput}
+                      onChange={(e) => handlePhotoUrlChange(e.target.value)}
+                      maxLength={500}
+                      className={`es-input ${photoUrlError ? "is-error" : ""}`}
+                    />
+                    {photoUrlError ? (
+                      <p className="es-error">{photoUrlError}</p>
+                    ) : (
+                      <p className="es-helper">
+                        Supports public Google Drive links &amp; direct HTTPS image URLs.
+                        Preview loads immediately on the left and in the summary card.
+                      </p>
                     )}
                   </div>
                 </div>
               </div>
-            )}
-          </div>
+            </>
+          )}
 
-          {/* Stepper Navigation Actions */}
-          <div className="flex items-center justify-between border-t border-gray-50 pt-8 mt-10">
+          {/* Footer Navigation */}
+          <div className="es-footer-nav">
             <div>
               {currentStep > 0 && (
-                <Button
+                <button
                   type="button"
-                  variant="secondary"
-                  icon={ChevronLeft}
-                  className="h-12 rounded-2xl px-5 text-xs font-bold border border-gray-100 hover:bg-gray-50"
                   onClick={handleBack}
+                  className="es-btn es-btn--secondary"
                 >
-                  Previous Step
-                </Button>
+                  <ChevronLeft size={16} />
+                  <span>Previous Step</span>
+                </button>
               )}
             </div>
 
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-12 rounded-2xl px-5 text-xs"
-                onClick={() => navigate("/students")}
-              >
-                Cancel
-              </Button>
-              
-              {currentStep < STEPS.length - 1 ? (
+            <div className="es-footer-right">
+              {!isEditMode && (
                 <button
                   type="button"
-                  onClick={handleNext}
-                  className="h-12 rounded-2xl px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md active:scale-95 cursor-pointer"
+                  onClick={handleSaveDraft}
+                  className="es-btn es-btn--soft"
+                >
+                  <Save size={15} />
+                  <span>Save Draft</span>
+                </button>
+              )}
+
+              {currentStep < STEPS.length - 1 ? (
+                <button
+                  key="es-btn-next"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleNext();
+                  }}
+                  className="es-btn es-btn--primary"
                 >
                   <span>Next Step</span>
-                  <ChevronRight size={14} />
+                  <ChevronRight size={16} />
                 </button>
               ) : (
-                <Button
+                <button
+                  key="es-btn-submit"
                   type="submit"
-                  icon={Save}
-                  loading={loading}
-                  className="h-12 rounded-2xl px-7 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100"
+                  disabled={loading}
+                  className="es-btn es-btn--primary"
                 >
-                  {isEditMode ? "Save Changes" : "Submit Registration"}
-                </Button>
+                  {loading ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Save size={16} />
+                  )}
+                  <span>
+                    {loading
+                      ? "Saving..."
+                      : isEditMode
+                        ? "Save Changes"
+                        : "Submit Admission"}
+                  </span>
+                </button>
               )}
             </div>
           </div>
+        </section>
 
-        </div>
+        {/* RIGHT: Sticky Student Admission Summary Panel */}
+        <aside className="es-summary-card" aria-label="Student Admission Summary">
+          <button
+            type="button"
+            className="es-summary-toggle"
+            onClick={() => setSummaryOpen((v) => !v)}
+          >
+            <h3>Admission Summary</h3>
+            <span className="es-summary-chevron">
+              <ChevronDown
+                size={16}
+                style={{
+                  transform: summaryOpen ? "rotate(180deg)" : "rotate(0deg)",
+                  transition: "transform 0.15s ease",
+                }}
+              />
+            </span>
+          </button>
+
+          {summaryOpen && (
+            <>
+              <div className="es-summary-profile">
+                <div className="es-summary-avatar">
+                  {photoPreview && failedPhotoSrc !== photoPreview ? (
+                    <img
+                      src={photoPreview}
+                      alt={watchedAll.fullName || "Student"}
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedPhotoSrc(photoPreview)}
+                    />
+                  ) : (
+                    <span>{getInitials(watchedAll.fullName)}</span>
+                  )}
+                </div>
+                <p className="es-summary-name">
+                  {watchedAll.fullName?.trim() || "New Student"}
+                </p>
+                <p className="es-summary-sub">
+                  Step {currentStep + 1} · {STEPS[currentStep].title}
+                </p>
+              </div>
+
+              <div className="es-progress-wrap">
+                <div className="es-progress-head">
+                  <span>Form Completion</span>
+                  <span style={{ color: "var(--accent-indigo)" }}>{completionPct}%</span>
+                </div>
+                <div className="es-progress-track">
+                  <div
+                    className="es-progress-fill"
+                    style={{ width: `${completionPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="es-summary-rows">
+                <div className="es-summary-row">
+                  <span className="es-summary-row-label">Admission No</span>
+                  <span className="es-summary-row-val">
+                    {watchedAll.admissionNumber || "Auto / Pending"}
+                  </span>
+                </div>
+                <div className="es-summary-row">
+                  <span className="es-summary-row-label">Class</span>
+                  <span className="es-summary-row-val">{classLabelDisplay}</span>
+                </div>
+                <div className="es-summary-row">
+                  <span className="es-summary-row-label">Roll No</span>
+                  <span className="es-summary-row-val">
+                    {watchedAll.rollNumber || "—"}
+                  </span>
+                </div>
+                <div className="es-summary-row">
+                  <span className="es-summary-row-label">Session</span>
+                  <span className="es-summary-row-val">
+                    {watchedAll.session || "—"}
+                  </span>
+                </div>
+                <div className="es-summary-row">
+                  <span className="es-summary-row-label">Transport</span>
+                  <span className="es-summary-row-val">
+                    {watchedAll.transportMode || "Private"}
+                  </span>
+                </div>
+              </div>
+
+              {missingFields.length > 0 ? (
+                <div className="es-missing-box">
+                  <span className="es-missing-title">
+                    Missing Required ({missingFields.length})
+                  </span>
+                  <div className="es-missing-chips">
+                    {missingFields.map((f) => (
+                      <span key={f.key} className="es-missing-chip">
+                        {f.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="es-ready-chip">
+                  <CheckCircle2 size={15} />
+                  <span>Ready to submit admission</span>
+                </div>
+              )}
+            </>
+          )}
+        </aside>
       </form>
     </div>
   );

@@ -1,30 +1,46 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
+  Download,
   History,
   IdCard,
   Loader2,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
+  Scissors,
   Search,
   ShieldCheck,
   X,
+  ZoomIn,
 } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { normalizeImageUrl, resolveStudentPhotoUrl } from "../../utils/imageUtils";
+import {
+  StaffIdCardCR80,
+  StudentIdCardCR80,
+} from "../../components/id-cards/ApprovedIdCard";
+import {
+  exportBulkCardsPdf,
+  exportSingleCardPdf,
+  printCardElements,
+} from "../../utils/idCardExport";
+import "../../components/id-cards/idCardApproved.css";
 
 const STATUS_BADGE = {
-  active: { label: "Active", bg: "#ECFDF5", color: "#065F46", border: "#A7F3D0" },
-  revoked: { label: "Revoked", bg: "#FEF2F2", color: "#991B1B", border: "#FECACA" },
-  replaced: { label: "Replaced", bg: "#FFFBEB", color: "#92400E", border: "#FDE68A" },
-  expired: { label: "Expired", bg: "#FFF7ED", color: "#9A3412", border: "#FED7AA" },
+  active: { label: "Active", cls: "lfes-idm-pill--active" },
+  revoked: { label: "Revoked", cls: "lfes-idm-pill--revoked" },
+  replaced: { label: "Replaced", cls: "lfes-idm-pill--replaced" },
+  expired: { label: "Expired", cls: "lfes-idm-pill--expired" },
 };
 
 function fmtDate(val) {
-  if (!val) return "No expiry";
+  if (!val) return "March 2027";
   try {
     return new Date(val).toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -32,6 +48,28 @@ function fmtDate(val) {
   } catch {
     return "—";
   }
+}
+
+function getDisplayName(subject) {
+  if (!subject) return "—";
+  return (
+    subject.fullName ||
+    `${subject.firstName || ""} ${subject.lastName || ""}`.trim() ||
+    "—"
+  );
+}
+
+function getInitials(name) {
+  return (
+    String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0])
+      .join("")
+      .toUpperCase() || "?"
+  );
 }
 
 export default function IdentityCardManagement() {
@@ -45,19 +83,65 @@ export default function IdentityCardManagement() {
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
 
-  // One-time issued QR modal
+  // Preview + CR80 Controls
+  const [selectedSubjectId, setSelectedSubjectId] = useState("");
+  const [qrCache, setQrCache] = useState({});
+  const [showSlotGuide, setShowSlotGuide] = useState(true);
+  const [zoomed, setZoomed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
+
+  // Multi-select checkboxes for A4 9-Up bulk export / print
+  const [checkedIds, setCheckedIds] = useState([]);
+  const [bulkRenderItems, setBulkRenderItems] = useState([]);
+  const bulkStageRef = useRef(null);
+
+  // Modals (preserved existing QR verification workflows)
   const [issuedResult, setIssuedResult] = useState(null);
-  // Audit drawer/modal
-  const [auditModal, setAuditModal] = useState({ open: false, card: null, logs: [], loading: false });
-  // Confirm revoke / reissue modal
-  const [confirmModal, setConfirmModal] = useState({ open: false, type: "", card: null, reason: "" });
+  const [auditModal, setAuditModal] = useState({
+    open: false,
+    card: null,
+    logs: [],
+    loading: false,
+  });
+  const [confirmModal, setConfirmModal] = useState({
+    open: false,
+    type: "",
+    card: null,
+    reason: "",
+  });
+
+  const apiHost = api.defaults.baseURL
+    ? api.defaults.baseURL.replace(/\/api\/?$/, "")
+    : "";
+
+  const getPhotoUrl = useCallback(
+    (subject) => {
+      if (!subject) return "";
+      if (tab === "student") {
+        return resolveStudentPhotoUrl(subject, apiHost) || "";
+      }
+      const raw = subject.photo || "";
+      if (!raw) return "";
+      const norm = normalizeImageUrl(raw);
+      if (!norm) return "";
+      if (/^(https?:|data:|blob:)/i.test(norm)) return norm;
+      return apiHost ? `${apiHost}${norm}` : norm;
+    },
+    [tab, apiHost],
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [firstCardsRes, subjectsRes] = await Promise.all([
         api.get("/identity/cards", {
-          params: { subjectType: tab, status: statusFilter || undefined, page: 1, limit: 100 },
+          params: {
+            subjectType: tab,
+            status: statusFilter || undefined,
+            page: 1,
+            limit: 100,
+          },
         }),
         tab === "student"
           ? api.get("/students", { params: { limit: 1000 } })
@@ -93,7 +177,12 @@ export default function IdentityCardManagement() {
         subjectsRes?.data?.students ||
         subjectsRes?.data?.teachers ||
         [];
-      setSubjects(Array.isArray(rawList) ? rawList : []);
+      const normalized = Array.isArray(rawList) ? rawList : [];
+      setSubjects(normalized);
+      setSelectedSubjectId((prev) => {
+        if (prev && normalized.some((s) => String(s._id) === prev)) return prev;
+        return normalized[0]?._id ? String(normalized[0]._id) : "";
+      });
     } catch {
       addToast("Failed to load identity card records", "error");
     } finally {
@@ -105,48 +194,127 @@ export default function IdentityCardManagement() {
     loadData();
   }, [loadData]);
 
-  const cardBySubjectId = new Map();
-  cards.forEach((c) => {
-    const key = String(c.subjectId);
-    const existing = cardBySubjectId.get(key);
-    if (!existing || c.status === "active" || (existing.status !== "active" && new Date(c.createdAt) > new Date(existing.createdAt))) {
-      cardBySubjectId.set(key, c);
-    }
-  });
+  // Build map of latest/active card per subjectId
+  const cardBySubjectId = useMemo(() => {
+    const map = new Map();
+    cards.forEach((c) => {
+      const key = String(c.subjectId);
+      const existing = map.get(key);
+      if (
+        !existing ||
+        c.status === "active" ||
+        (existing.status !== "active" &&
+          new Date(c.createdAt) > new Date(existing.createdAt))
+      ) {
+        map.set(key, c);
+      }
+    });
+    return map;
+  }, [cards]);
 
   const getStudentClassKey = (s) =>
     [s?.className, s?.section].filter(Boolean).join(" - ").trim();
 
-  const classOptions =
-    tab === "student"
-      ? Array.from(new Set(subjects.map(getStudentClassKey).filter(Boolean))).sort((a, b) =>
-          a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }),
-        )
-      : [];
+  const classOptions = useMemo(
+    () =>
+      tab === "student"
+        ? Array.from(
+            new Set(subjects.map(getStudentClassKey).filter(Boolean)),
+          ).sort((a, b) =>
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }),
+          )
+        : [],
+    [tab, subjects],
+  );
 
-  const filteredSubjects = subjects.filter((s) => {
-    if (tab === "student" && classFilter && getStudentClassKey(s) !== classFilter) {
-      return false;
+  const filteredSubjects = useMemo(
+    () =>
+      subjects.filter((s) => {
+        if (
+          tab === "student" &&
+          classFilter &&
+          getStudentClassKey(s) !== classFilter
+        ) {
+          return false;
+        }
+        const card = cardBySubjectId.get(String(s._id));
+        if (statusFilter && (!card || card.status !== statusFilter)) return false;
+        if (!search.trim()) return true;
+        const q = search.trim().toLowerCase();
+        const name = getDisplayName(s).toLowerCase();
+        const adm = String(
+          s.admissionNumber || s.studentId || s.subject || "",
+        ).toLowerCase();
+        const serial = String(card?.cardNumber || "").toLowerCase();
+        return name.includes(q) || adm.includes(q) || serial.includes(q);
+      }),
+    [subjects, tab, classFilter, cardBySubjectId, statusFilter, search],
+  );
+
+  const missingInScopeIds = useMemo(
+    () =>
+      subjects
+        .filter((s) => {
+          if (
+            tab === "student" &&
+            classFilter &&
+            getStudentClassKey(s) !== classFilter
+          ) {
+            return false;
+          }
+          const card = cardBySubjectId.get(String(s._id));
+          return !card || card.status !== "active";
+        })
+        .map((s) => s._id),
+    [subjects, tab, classFilter, cardBySubjectId],
+  );
+
+  const previewSubject = useMemo(
+    () =>
+      filteredSubjects.find((s) => String(s._id) === selectedSubjectId) ||
+      subjects.find((s) => String(s._id) === selectedSubjectId) ||
+      filteredSubjects[0] ||
+      null,
+    [filteredSubjects, subjects, selectedSubjectId],
+  );
+
+  const previewCard = previewSubject
+    ? cardBySubjectId.get(String(previewSubject._id)) || null
+    : null;
+
+  const previewQrKey = previewSubject ? `${tab}:${previewSubject._id}` : "";
+  const previewQrUrl = previewQrKey ? qrCache[previewQrKey] || "" : "";
+
+  // Automatically fetch existing server-issued active QR PNG for the previewed card
+  useEffect(() => {
+    if (
+      !previewSubject ||
+      !previewCard ||
+      previewCard.status !== "active" ||
+      qrCache[previewQrKey]
+    ) {
+      return undefined;
     }
-    const card = cardBySubjectId.get(String(s._id));
-    if (statusFilter && (!card || card.status !== statusFilter)) return false;
-    if (!search.trim()) return true;
-    const q = search.trim().toLowerCase();
-    const name = (s.fullName || `${s.firstName || ""} ${s.lastName || ""}`).toLowerCase();
-    const adm = String(s.admissionNumber || s.studentId || s.subject || "").toLowerCase();
-    const serial = String(card?.cardNumber || "").toLowerCase();
-    return name.includes(q) || adm.includes(q) || serial.includes(q);
-  });
 
-  const missingInScopeIds = subjects
-    .filter((s) => {
-      if (tab === "student" && classFilter && getStudentClassKey(s) !== classFilter) {
-        return false;
+    let cancelled = false;
+    const fetchActiveQr = async () => {
+      try {
+        const res = await api.get("/identity/cards/active-qr", {
+          params: { subjectType: tab, subjectId: previewSubject._id },
+        });
+        const qrDataUrl = res?.data?.data?.qrDataUrl || "";
+        if (!cancelled && qrDataUrl) {
+          setQrCache((prev) => ({ ...prev, [previewQrKey]: qrDataUrl }));
+        }
+      } catch {
+        // Leave pending indicator cleanly when QR is unavailable
       }
-      const card = cardBySubjectId.get(String(s._id));
-      return !card || card.status !== "active";
-    })
-    .map((s) => s._id);
+    };
+    fetchActiveQr();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewSubject, previewCard, previewQrKey, qrCache, tab]);
 
   const handleIssue = async (subject) => {
     setActionBusy(true);
@@ -156,9 +324,14 @@ export default function IdentityCardManagement() {
         subjectId: subject._id,
       });
       const payload = res?.data?.data;
+      const cacheKey = `${tab}:${subject._id}`;
+      if (payload?.qrDataUrl) {
+        setQrCache((prev) => ({ ...prev, [cacheKey]: payload.qrDataUrl }));
+      }
+      setSelectedSubjectId(String(subject._id));
       setIssuedResult({
         title: "ID Card Issued — Save QR Now",
-        subjectName: subject.fullName || `${subject.firstName || ""} ${subject.lastName || ""}`.trim(),
+        subjectName: getDisplayName(subject),
         card: payload?.card,
         qrDataUrl: payload?.qrDataUrl,
       });
@@ -180,12 +353,26 @@ export default function IdentityCardManagement() {
 
     setActionBusy(true);
     try {
+      const cacheKey = `${tab}:${card.subjectId}`;
       if (type === "revoke") {
-        await api.post(`/identity/cards/${card._id}/revoke`, { reason: reason.trim() });
+        await api.post(`/identity/cards/${card._id}/revoke`, {
+          reason: reason.trim(),
+        });
+        setQrCache((prev) => {
+          const next = { ...prev };
+          delete next[cacheKey];
+          return next;
+        });
         addToast("ID card revoked", "success");
       } else if (type === "reissue") {
-        const res = await api.post(`/identity/cards/${card._id}/reissue`, { reason: reason.trim() });
+        const res = await api.post(`/identity/cards/${card._id}/reissue`, {
+          reason: reason.trim(),
+        });
         const payload = res?.data?.data;
+        if (payload?.qrDataUrl) {
+          setQrCache((prev) => ({ ...prev, [cacheKey]: payload.qrDataUrl }));
+        }
+        setSelectedSubjectId(String(card.subjectId));
         setIssuedResult({
           title: "ID Card Reissued — Old QR Invalidated",
           subjectName: card.cardNumber,
@@ -207,7 +394,12 @@ export default function IdentityCardManagement() {
     setAuditModal({ open: true, card, logs: [], loading: true });
     try {
       const res = await api.get(`/identity/cards/${card._id}/audit`);
-      setAuditModal({ open: true, card, logs: res?.data?.data || [], loading: false });
+      setAuditModal({
+        open: true,
+        card,
+        logs: res?.data?.data || [],
+        loading: false,
+      });
     } catch {
       addToast("Failed to load audit logs", "error");
       setAuditModal((prev) => ({ ...prev, loading: false }));
@@ -223,7 +415,10 @@ export default function IdentityCardManagement() {
           : { subjectType: tab };
 
       if (tab === "student" && classFilter && missingInScopeIds.length === 0) {
-        addToast(`All students in ${classFilter} already have active QR cards`, "info");
+        addToast(
+          `All students in ${classFilter} already have active QR cards`,
+          "info",
+        );
         setActionBusy(false);
         return;
       }
@@ -242,67 +437,221 @@ export default function IdentityCardManagement() {
     }
   };
 
-  return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="text-rose-900" size={26} />
-            Identity Card Management
-          </h1>
-          <p className="text-sm text-slate-500">
-            Issue, reissue, revoke, and audit cryptographically signed Student &amp; Teacher QR ID cards.
-          </p>
-        </div>
+  const handleSinglePdfDownload = async () => {
+    if (!previewSubject) return;
+    const node = document.getElementById("lfes-active-id-card-preview");
+    if (!node) return;
+    setExporting(true);
+    try {
+      const safeName = getDisplayName(previewSubject).replace(/[^a-z0-9]+/gi, "_");
+      const prefix = tab === "student" ? "LFES_Student_ID" : "LFES_Staff_ID";
+      await exportSingleCardPdf(node, `${prefix}_${safeName}.pdf`);
+      addToast("CR80 ID Card PDF downloaded!", "success");
+    } catch (err) {
+      console.error(err);
+      addToast("Unable to export ID Card PDF. Please try again.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
-        <div className="flex items-center gap-2">
+  const handleSinglePrint = async () => {
+    const node = document.getElementById("lfes-active-id-card-preview");
+    if (!node) return;
+    setExporting(true);
+    try {
+      await printCardElements([node], "single");
+    } catch (err) {
+      console.error(err);
+      addToast("Unable to prepare card for printing.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const toggleAllFiltered = () => {
+    const filteredIds = filteredSubjects.map((s) => String(s._id));
+    const allSelected =
+      filteredIds.length > 0 && filteredIds.every((id) => checkedIds.includes(id));
+    if (allSelected) {
+      setCheckedIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setCheckedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const toggleRowCheck = (id) => {
+    const str = String(id);
+    setCheckedIds((prev) =>
+      prev.includes(str) ? prev.filter((x) => x !== str) : [...prev, str],
+    );
+  };
+
+  const prepareAndRunBulk = async (actionType) => {
+    const selectedList = subjects.filter((s) =>
+      checkedIds.includes(String(s._id)),
+    );
+    if (selectedList.length === 0) {
+      addToast("Select at least one record first.", "warning");
+      return;
+    }
+
+    setExporting(true);
+    setExportProgress(`Preparing ${selectedList.length} card(s)...`);
+    try {
+      let qrMap = {};
+      try {
+        const res = await api.post("/identity/cards/batch-qr", {
+          subjectType: tab,
+          subjectIds: selectedList.map((s) => s._id),
+        });
+        qrMap = res?.data?.data?.qrMap || {};
+      } catch {
+        // Proceed with cached QRs or QR Pending state
+      }
+
+      const items = selectedList.map((subject) => {
+        const sid = String(subject._id);
+        return {
+          subject,
+          card: cardBySubjectId.get(sid) || null,
+          qrDataUrl: qrMap[sid] || qrCache[`${tab}:${sid}`] || "",
+        };
+      });
+
+      setBulkRenderItems(items);
+      // Wait for React paint + images inside offscreen export stage
+      await new Promise((r) => setTimeout(r, 350));
+
+      const stage = bulkStageRef.current;
+      const nodes = stage
+        ? Array.from(stage.querySelectorAll(".lfes-id-card"))
+        : [];
+
+      if (actionType === "pdf") {
+        await exportBulkCardsPdf(
+          nodes,
+          `LFES_${tab === "student" ? "Student" : "Staff"}_IDs_A4_${Date.now()}.pdf`,
+          (done, total) => setExportProgress(`Rendering ${done} / ${total}...`),
+        );
+        addToast(`${items.length} ID cards exported to A4 9-Up PDF!`, "success");
+      } else {
+        await printCardElements(nodes, "bulk");
+      }
+    } catch (err) {
+      console.error(err);
+      addToast("Bulk ID card export failed.", "error");
+    } finally {
+      setBulkRenderItems([]);
+      setExportProgress("");
+      setExporting(false);
+    }
+  };
+
+  const renderCardNode = (subject, card, qrUrl, nodeId, allowGuide, cardScale = 1) => {
+    const photoUrl = getPhotoUrl(subject);
+    if (tab === "student") {
+      return (
+        <StudentIdCardCR80
+          id={nodeId}
+          name={getDisplayName(subject)}
+          className={subject.className || ""}
+          section={subject.section || ""}
+          rollNumber={subject.rollNumber || ""}
+          studentId={subject.studentId || subject.admissionNumber || ""}
+          admissionNumber={subject.admissionNumber || subject.studentId || ""}
+          fatherName={subject.fatherName || ""}
+          dob={subject.dob}
+          phone={subject.phone || subject.emergencyContact || ""}
+          address={subject.address || ""}
+          photoUrl={photoUrl}
+          qrDataUrl={qrUrl}
+          showSlotGuide={allowGuide}
+          scale={cardScale}
+        />
+      );
+    }
+    return (
+      <StaffIdCardCR80
+        id={nodeId}
+        name={getDisplayName(subject)}
+        designation={subject.subject || "FACULTY"}
+        employeeId={card?.cardNumber || subject.employeeId || subject.staffId || ""}
+        bloodGroup={subject.bloodGroup || ""}
+        joiningDate={subject.joiningDate || subject.createdAt}
+        contact={subject.phone || ""}
+        validUntil={card?.expiresAt || null}
+        photoUrl={photoUrl}
+        qrDataUrl={qrUrl}
+        showSlotGuide={allowGuide}
+        scale={cardScale}
+      />
+    );
+  };
+
+  const allFilteredChecked =
+    filteredSubjects.length > 0 &&
+    filteredSubjects.every((s) => checkedIds.includes(String(s._id)));
+
+  return (
+    <div className="lfes-idm-page">
+      {/* Top Actions (duplicate heading removed) */}
+      <div className="lfes-idm-header" style={{ justifyContent: "flex-end" }}>
+        <div className="lfes-idm-head-actions">
           <button
             type="button"
-            disabled={actionBusy}
+            disabled={actionBusy || exporting}
             onClick={handleBulkIssueMissing}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-900 text-white text-sm font-semibold hover:bg-rose-800 disabled:opacity-50"
+            className="lfes-idm-btn lfes-idm-btn--primary"
           >
             <Plus size={15} />
-            {tab === "student" && classFilter
-              ? `Issue Class ${classFilter} (${missingInScopeIds.length})`
-              : `Issue All Missing (${tab === "student" ? "Students" : "Teachers"})`}
+            <span>
+              {tab === "student" && classFilter
+                ? `Issue ${classFilter} (${missingInScopeIds.length})`
+                : `Issue All Missing (${tab === "student" ? "Students" : "Staff"})`}
+            </span>
           </button>
 
           <button
             type="button"
+            disabled={loading}
             onClick={loadData}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="lfes-idm-btn lfes-idm-btn--soft"
           >
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-            Refresh
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* Tabs + Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
-        <div className="inline-flex rounded-lg bg-slate-100 p-1">
-          {["student", "teacher"].map((key) => (
+      {/* Toolbar */}
+      <div className="lfes-idm-toolbar">
+        <div className="lfes-idm-tabs" role="tablist" aria-label="ID card type">
+          {[
+            { key: "student", label: "Student ID Cards" },
+            { key: "teacher", label: "Staff ID Cards" },
+          ].map((item) => (
             <button
-              key={key}
+              key={item.key}
               type="button"
+              role="tab"
+              aria-selected={tab === item.key}
               onClick={() => {
-                setTab(key);
+                setTab(item.key);
                 setClassFilter("");
+                setCheckedIds([]);
+                setSelectedSubjectId("");
               }}
-              className={`px-4 py-1.5 rounded-md text-sm font-semibold transition ${
-                tab === key ? "bg-rose-900 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
-              }`}
+              className={`lfes-idm-tab ${tab === item.key ? "is-active" : ""}`}
             >
-              {key === "student" ? "Student ID Cards" : "Teacher ID Cards"}
+              {item.label}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <div className="lfes-idm-filters">
+          <div className="lfes-idm-search-wrap">
+            <Search size={14} />
             <input
               id="idcard-search"
               name="search"
@@ -311,7 +660,7 @@ export default function IdentityCardManagement() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, ID, serial..."
-              className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-200 w-full sm:w-64"
+              className="lfes-idm-input"
             />
           </div>
 
@@ -322,7 +671,7 @@ export default function IdentityCardManagement() {
               aria-label="Filter by class"
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-200"
+              className="lfes-idm-select"
             >
               <option value="">All Classes</option>
               {classOptions.map((cls) => (
@@ -339,7 +688,7 @@ export default function IdentityCardManagement() {
             aria-label="Filter by card status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-200"
+            className="lfes-idm-select"
           >
             <option value="">All Statuses</option>
             <option value="active">Active</option>
@@ -350,143 +699,353 @@ export default function IdentityCardManagement() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        {loading ? (
-          <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-            <Loader2 size={18} className="animate-spin" /> Loading records...
+      {/* Bulk Selection Bar */}
+      {checkedIds.length > 0 && (
+        <div className="lfes-idm-bulk-bar">
+          <span>
+            {checkedIds.length} {tab === "student" ? "student" : "staff"} card(s) selected
+            {exportProgress ? ` · ${exportProgress}` : ""}
+          </span>
+          <div className="lfes-idm-head-actions">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => prepareAndRunBulk("pdf")}
+              className="lfes-idm-btn lfes-idm-btn--primary lfes-idm-btn--sm"
+            >
+              {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+              <span>Download A4 9-Up PDF</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => prepareAndRunBulk("print")}
+              className="lfes-idm-btn lfes-idm-btn--soft lfes-idm-btn--sm"
+            >
+              <Printer size={13} />
+              <span>Print Selected</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCheckedIds([])}
+              className="lfes-idm-btn lfes-idm-btn--soft lfes-idm-btn--sm"
+            >
+              Clear
+            </button>
           </div>
-        ) : filteredSubjects.length === 0 ? (
-          <div className="p-12 text-center text-slate-500 text-sm">No matching records found.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">{tab === "student" ? "Class / Adm." : "Subject"}</th>
-                  <th className="px-4 py-3">Card Serial</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Valid Until</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredSubjects.map((s) => {
-                  const card = cardBySubjectId.get(String(s._id));
-                  const badge = card ? STATUS_BADGE[card.status] || STATUS_BADGE.active : null;
-                  const displayName = s.fullName || `${s.firstName || ""} ${s.lastName || ""}`.trim() || "—";
-                  const meta =
-                    tab === "student"
-                      ? `${s.className || ""} ${s.section ? `- ${s.section}` : ""} · ${s.admissionNumber || s.studentId || "—"}`
-                      : s.subject || "—";
+        </div>
+      )}
 
-                  return (
-                    <tr key={s._id} className="hover:bg-slate-50/60">
-                      <td className="px-4 py-3 font-semibold text-slate-900">{displayName}</td>
-                      <td className="px-4 py-3 text-slate-600">{meta}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">{card?.cardNumber || "Not issued"}</td>
-                      <td className="px-4 py-3">
-                        {badge ? (
-                          <span
-                            className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold border"
-                            style={{ background: badge.bg, color: badge.color, borderColor: badge.border }}
-                          >
-                            {badge.label} (v{card.tokenVersion})
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">Unissued</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">{card ? fmtDate(card.expiresAt) : "—"}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {!card || card.status !== "active" ? (
-                            <button
-                              type="button"
-                              disabled={actionBusy}
-                              onClick={() => handleIssue(s)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-900 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50"
-                            >
-                              <Plus size={13} /> Issue
-                            </button>
+      {/* 2-Column Workspace */}
+      <div className="lfes-idm-workspace">
+        {/* Left Directory Table */}
+        <div className="lfes-idm-card-panel">
+          {loading ? (
+            <div style={{ padding: 48, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, color: "var(--text-secondary)", fontSize: 13 }}>
+              <Loader2 size={18} className="animate-spin" /> Loading records...
+            </div>
+          ) : filteredSubjects.length === 0 ? (
+            <div style={{ padding: 48, textAlign: "center", color: "var(--text-secondary)", fontSize: 13 }}>
+              No matching records found.
+            </div>
+          ) : (
+            <div className="lfes-idm-table-wrap">
+              <table className="lfes-idm-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 34 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all filtered records"
+                        checked={allFilteredChecked}
+                        onChange={toggleAllFiltered}
+                      />
+                    </th>
+                    <th>Person</th>
+                    <th>{tab === "student" ? "Class / Adm." : "Subject"}</th>
+                    <th>QR Status</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSubjects.map((s) => {
+                    const sid = String(s._id);
+                    const card = cardBySubjectId.get(sid);
+                    const badge = card ? STATUS_BADGE[card.status] || STATUS_BADGE.active : null;
+                    const displayName = getDisplayName(s);
+                    const photoUrl = getPhotoUrl(s);
+                    const meta =
+                      tab === "student"
+                        ? `${s.className || ""}${s.section ? ` - ${s.section}` : ""} · ${s.admissionNumber || s.studentId || "—"}`
+                        : s.subject || "—";
+
+                    return (
+                      <tr
+                        key={sid}
+                        className={previewSubject && String(previewSubject._id) === sid ? "is-selected" : ""}
+                        onClick={() => setSelectedSubjectId(sid)}
+                      >
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${displayName}`}
+                            checked={checkedIds.includes(sid)}
+                            onChange={() => toggleRowCheck(sid)}
+                          />
+                        </td>
+                        <td>
+                          <div className="lfes-idm-person-cell">
+                            {photoUrl ? (
+                              <img
+                                src={photoUrl}
+                                alt={displayName}
+                                className="lfes-idm-thumb"
+                                referrerPolicy="no-referrer"
+                                crossOrigin="anonymous"
+                              />
+                            ) : (
+                              <span className="lfes-idm-thumb-fallback">
+                                {getInitials(displayName)}
+                              </span>
+                            )}
+                            <div>
+                              <div className="lfes-idm-person-name">{displayName}</div>
+                              <div className="lfes-idm-person-meta">
+                                {card?.cardNumber || "Unissued"}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="lfes-idm-person-meta">{meta}</td>
+                        <td>
+                          {badge ? (
+                            <span className={`lfes-idm-pill ${badge.cls}`}>
+                              {badge.label} v{card.tokenVersion}
+                            </span>
                           ) : (
-                            <>
+                            <span className="lfes-idm-pill lfes-idm-pill--unissued">
+                              Not Issued
+                            </span>
+                          )}
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, flexWrap: "nowrap" }}>
+                            {!card || card.status !== "active" ? (
                               <button
                                 type="button"
                                 disabled={actionBusy}
-                                onClick={() => setConfirmModal({ open: true, type: "reissue", card, reason: "" })}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100"
+                                onClick={() => handleIssue(s)}
+                                className="lfes-idm-btn lfes-idm-btn--primary lfes-idm-btn--sm"
                               >
-                                <RefreshCw size={12} /> Reissue
+                                <Plus size={12} /> Issue
                               </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() =>
+                                    setConfirmModal({
+                                      open: true,
+                                      type: "reissue",
+                                      card,
+                                      reason: "",
+                                    })
+                                  }
+                                  className="lfes-idm-btn lfes-idm-btn--amber lfes-idm-btn--sm"
+                                >
+                                  <RefreshCw size={11} /> Reissue
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() =>
+                                    setConfirmModal({
+                                      open: true,
+                                      type: "revoke",
+                                      card,
+                                      reason: "",
+                                    })
+                                  }
+                                  className="lfes-idm-btn lfes-idm-btn--danger lfes-idm-btn--sm"
+                                >
+                                  <Ban size={11} /> Revoke
+                                </button>
+                              </>
+                            )}
+                            {card && (
                               <button
                                 type="button"
-                                disabled={actionBusy}
-                                onClick={() => setConfirmModal({ open: true, type: "revoke", card, reason: "" })}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100"
+                                onClick={() => openAudit(card)}
+                                className="lfes-idm-btn lfes-idm-btn--soft lfes-idm-btn--sm"
+                                title="View audit log"
                               >
-                                <Ban size={12} /> Revoke
+                                <History size={11} />
                               </button>
-                            </>
-                          )}
-                          {card && (
-                            <button
-                              type="button"
-                              onClick={() => openAudit(card)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
-                            >
-                              <History size={12} /> Audit
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Right Live CR80 Preview Panel */}
+        <div className="lfes-idm-card-panel lfes-idm-preview-panel">
+          <div className="lfes-idm-preview-head">
+            <h2>Live CR80 Preview (54 × 85.6 mm)</h2>
+            <div className="lfes-idm-toggle-row">
+              <button
+                type="button"
+                className={`lfes-idm-toggle-chip ${showSlotGuide ? "is-on" : ""}`}
+                onClick={() => setShowSlotGuide((v) => !v)}
+              >
+                <Scissors size={11} /> Slot Guide
+              </button>
+              <button
+                type="button"
+                className={`lfes-idm-toggle-chip ${zoomed ? "is-on" : ""}`}
+                onClick={() => setZoomed((v) => !v)}
+              >
+                <ZoomIn size={11} /> {zoomed ? "115%" : "100%"}
+              </button>
+            </div>
           </div>
-        )}
+
+          <div className="lfes-idm-studio-mat">
+            {previewSubject ? (
+              renderCardNode(
+                previewSubject,
+                previewCard,
+                previewQrUrl,
+                "lfes-active-id-card-preview",
+                showSlotGuide,
+                zoomed ? 1.15 : 1,
+              )
+            ) : (
+              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                Select a {tab === "student" ? "student" : "staff member"} to preview their ID card.
+              </div>
+            )}
+          </div>
+
+          {previewSubject && (
+            <>
+              <div className="lfes-idm-qr-note">
+                <span>
+                  <QrCode size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />
+                  {previewCard?.status === "active"
+                    ? `Active QR · ${previewCard.cardNumber} (v${previewCard.tokenVersion}) · Valid till ${fmtDate(previewCard.expiresAt)}`
+                    : "No active QR issued yet — click Issue QR to embed a signed code."}
+                </span>
+              </div>
+
+              <div className="lfes-idm-preview-actions">
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleSinglePdfDownload}
+                  className="lfes-idm-btn lfes-idm-btn--primary"
+                >
+                  {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  <span>Download CR80 PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleSinglePrint}
+                  className="lfes-idm-btn lfes-idm-btn--soft"
+                >
+                  <Printer size={14} />
+                  <span>Print Card</span>
+                </button>
+                {(!previewCard || previewCard.status !== "active") && (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => handleIssue(previewSubject)}
+                    className="lfes-idm-btn lfes-idm-btn--soft is-span-2"
+                  >
+                    <ShieldCheck size={14} />
+                    <span>Issue Verified QR for {getDisplayName(previewSubject)}</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* One-time QR Modal */}
+      {/* Offscreen Bulk Render Stage for A4 9-Up PDF / Print */}
+      {bulkRenderItems.length > 0 && (
+        <div className="lfes-idm-export-stage" ref={bulkStageRef} aria-hidden="true">
+          {bulkRenderItems.map((item) => (
+            <div key={String(item.subject._id)}>
+              {renderCardNode(
+                item.subject,
+                item.card,
+                item.qrDataUrl,
+                `bulk-id-${item.subject._id}`,
+                false,
+                1,
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* One-time Issued QR Modal (preserved existing verification UX) */}
       {issuedResult && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-2">
+        <div className="lfes-idm-modal-backdrop">
+          <div className="lfes-idm-modal" style={{ maxWidth: 380 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
               <div>
-                <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-                  <QrCode size={18} className="text-rose-900" />
+                <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <QrCode size={18} style={{ color: "var(--accent-indigo)" }} />
                   {issuedResult.title}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">{issuedResult.subjectName}</p>
+                </h3>
+                <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "2px 0 0" }}>
+                  {issuedResult.subjectName}
+                </p>
               </div>
-              <button type="button" onClick={() => setIssuedResult(null)} className="text-slate-400 hover:text-slate-700">
-                <X size={18} />
+              <button
+                type="button"
+                onClick={() => setIssuedResult(null)}
+                className="lfes-idm-btn lfes-idm-btn--soft lfes-idm-btn--sm"
+              >
+                <X size={14} />
               </button>
             </div>
 
             {issuedResult.qrDataUrl && (
-              <div className="flex justify-center bg-amber-50/40 p-4 rounded-xl border border-amber-200">
-                <img src={issuedResult.qrDataUrl} alt="Server-issued QR code" className="w-48 h-48 object-contain" />
+              <div style={{ display: "flex", justifyContent: "center", background: "#fff", padding: 14, borderRadius: 14, marginTop: 14 }}>
+                <img
+                  src={issuedResult.qrDataUrl}
+                  alt="Server-issued QR code"
+                  style={{ width: 176, height: 176, objectFit: "contain" }}
+                />
               </div>
             )}
 
-            <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-3 space-y-1">
+            <div style={{ fontSize: 12, color: "var(--text-secondary)", background: "var(--bg-inset)", borderRadius: 12, padding: 12, marginTop: 12, lineHeight: 1.5 }}>
               <div><strong>Card Serial:</strong> {issuedResult.card?.cardNumber}</div>
               <div><strong>Version:</strong> v{issuedResult.card?.tokenVersion}</div>
-              <div className="text-amber-800 font-semibold pt-1">
-                Security notice: For security, the raw token is shown once and never stored. Print or save this QR now.
+              <div style={{ color: "var(--amber-solid)", fontWeight: 600, marginTop: 4 }}>
+                This QR is now also embedded live inside the CR80 ID card preview.
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
               {issuedResult.qrDataUrl && (
                 <a
                   href={issuedResult.qrDataUrl}
-                  download={`Sorabyte_QR_${issuedResult.card?.cardNumber || "card"}.png`}
-                  className="flex-1 text-center px-3 py-2 rounded-lg bg-rose-900 text-white text-xs font-semibold hover:bg-rose-800"
+                  download={`LFES_QR_${issuedResult.card?.cardNumber || "card"}.png`}
+                  className="lfes-idm-btn lfes-idm-btn--primary"
+                  style={{ flex: 1, textDecoration: "none" }}
                 >
                   Download QR PNG
                 </a>
@@ -494,7 +1053,7 @@ export default function IdentityCardManagement() {
               <button
                 type="button"
                 onClick={() => setIssuedResult(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
+                className="lfes-idm-btn lfes-idm-btn--soft"
               >
                 Close
               </button>
@@ -505,13 +1064,13 @@ export default function IdentityCardManagement() {
 
       {/* Confirm Reissue / Revoke Modal */}
       {confirmModal.open && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <IdCard size={18} className="text-rose-900" />
+        <div className="lfes-idm-modal-backdrop">
+          <div className="lfes-idm-modal">
+            <h3 style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <IdCard size={18} style={{ color: "var(--accent-indigo)" }} />
               {confirmModal.type === "revoke" ? "Revoke ID Card" : "Reissue ID Card"}
-            </h2>
-            <p className="text-xs text-slate-600">
+            </h3>
+            <p style={{ fontSize: 12.5, color: "var(--text-secondary)", margin: "6px 0 0" }}>
               {confirmModal.type === "revoke"
                 ? `Card ${confirmModal.card?.cardNumber} will be permanently invalidated immediately.`
                 : `Card ${confirmModal.card?.cardNumber} will be marked REPLACED and a brand-new QR token will be issued.`}
@@ -519,15 +1078,19 @@ export default function IdentityCardManagement() {
             <textarea
               rows={3}
               value={confirmModal.reason}
-              onChange={(e) => setConfirmModal((prev) => ({ ...prev, reason: e.target.value }))}
+              onChange={(e) =>
+                setConfirmModal((prev) => ({ ...prev, reason: e.target.value }))
+              }
               placeholder="Enter reason (required for security audit log)..."
-              className="w-full border border-slate-200 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-rose-200"
+              className="lfes-idm-modal-textarea"
             />
-            <div className="flex justify-end gap-2">
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
               <button
                 type="button"
-                onClick={() => setConfirmModal({ open: false, type: "", card: null, reason: "" })}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
+                onClick={() =>
+                  setConfirmModal({ open: false, type: "", card: null, reason: "" })
+                }
+                className="lfes-idm-btn lfes-idm-btn--soft"
               >
                 Cancel
               </button>
@@ -535,7 +1098,11 @@ export default function IdentityCardManagement() {
                 type="button"
                 disabled={actionBusy}
                 onClick={handleConfirmAction}
-                className="px-4 py-2 rounded-lg bg-rose-900 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50"
+                className={`lfes-idm-btn ${
+                  confirmModal.type === "revoke"
+                    ? "lfes-idm-btn--danger"
+                    : "lfes-idm-btn--primary"
+                }`}
               >
                 Confirm {confirmModal.type === "revoke" ? "Revocation" : "Reissue"}
               </button>
@@ -546,37 +1113,56 @@ export default function IdentityCardManagement() {
 
       {/* Audit Log Modal */}
       {auditModal.open && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">
-                Audit Log · {auditModal.card?.cardNumber}
-              </h2>
+        <div className="lfes-idm-modal-backdrop">
+          <div className="lfes-idm-modal" style={{ maxWidth: 520, maxHeight: "82vh", display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <h3>Audit Log · {auditModal.card?.cardNumber}</h3>
               <button
                 type="button"
-                onClick={() => setAuditModal({ open: false, card: null, logs: [], loading: false })}
-                className="text-slate-400 hover:text-slate-700"
+                onClick={() =>
+                  setAuditModal({ open: false, card: null, logs: [], loading: false })
+                }
+                className="lfes-idm-btn lfes-idm-btn--soft lfes-idm-btn--sm"
               >
-                <X size={18} />
+                <X size={14} />
               </button>
             </div>
-            <div className="overflow-y-auto space-y-2 pr-1">
+            <div style={{ overflowY: "auto", marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
               {auditModal.loading ? (
-                <div className="py-8 text-center text-sm text-slate-500">Loading audit events...</div>
+                <div style={{ padding: 28, textAlign: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+                  Loading audit events...
+                </div>
               ) : auditModal.logs.length === 0 ? (
-                <div className="py-8 text-center text-sm text-slate-500">No audit events recorded yet.</div>
+                <div style={{ padding: 28, textAlign: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+                  No audit events recorded yet.
+                </div>
               ) : (
                 auditModal.logs.map((log) => (
-                  <div key={log._id} className="border border-slate-200 rounded-lg p-3 text-xs space-y-1">
-                    <div className="flex justify-between font-bold text-slate-800">
+                  <div
+                    key={log._id}
+                    style={{
+                      border: "1px solid var(--border-hairline)",
+                      background: "var(--bg-inset)",
+                      borderRadius: 12,
+                      padding: 10,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: "var(--text-primary)" }}>
                       <span>{log.eventType}</span>
-                      <span className="text-slate-500 font-normal">
+                      <span style={{ fontWeight: 400, color: "var(--text-muted)" }}>
                         {new Date(log.createdAt).toLocaleString("en-IN")}
                       </span>
                     </div>
-                    {log.reason && <div className="text-slate-600">{log.reason}</div>}
+                    {log.reason && (
+                      <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>
+                        {log.reason}
+                      </div>
+                    )}
                     {log.tokenHashPrefix && (
-                      <div className="font-mono text-[11px] text-slate-400">hash:{log.tokenHashPrefix}…</div>
+                      <div style={{ fontFamily: "monospace", fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
+                        hash:{log.tokenHashPrefix}…
+                      </div>
                     )}
                   </div>
                 ))

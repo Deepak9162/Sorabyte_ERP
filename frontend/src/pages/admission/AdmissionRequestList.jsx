@@ -279,11 +279,8 @@ const AdmissionRequestList = () => {
 
   return (
     <div className="space-y-4 pb-20">
-      {/* Top Header Action Bar */}
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-          Admission Registry
-        </h2>
+      {/* Top Action Bar (duplicate heading removed) */}
+      <div className="flex items-center justify-end gap-3">
         {user.role === "teacher" && (
           <button
             type="button"

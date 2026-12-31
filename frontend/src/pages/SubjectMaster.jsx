@@ -1,27 +1,50 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Search, Plus, Edit2, Trash2 } from "lucide-react";
-import Button from "../components/ui/Button";
-import Input from "../components/ui/Input";
+import {
+  BookOpen,
+  Search,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  AlertTriangle,
+} from "lucide-react";
 import Modal from "../components/ui/Modal";
-import EmptyState from "../components/ui/EmptyState";
+import Button from "../components/ui/Button";
+import AcademicSelect from "../components/ui/AcademicSelect";
 import { useToast } from "../context/ToastContext";
 import api from "../services/api";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
 import { invalidateSubjectQueries } from "../lib/queryClient";
+import "./academicManagement.css";
+
+const SUBJECT_TYPES = ["Theoretical", "Practical", "Both"];
+
+const getTypeBadgeClass = (type) => {
+  if (type === "Practical") return "green";
+  if (type === "Both") return "indigo";
+  return "blue";
+};
 
 const SubjectMaster = () => {
   const { addToast } = useToast();
+
   const [search, setSearch] = useState("");
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = useState("all"); // all | Theoretical | Practical | Both
+
+  // Drawer State
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingSubject, setEditingSubject] = useState(null);
-
   const [formData, setFormData] = useState({
     name: "",
     type: "Theoretical",
     description: "",
   });
+
+  // Delete Confirm Modal
+  const [subjectToDelete, setSubjectToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const subjectsQuery = useQuery({
     queryKey: queryKeys.subjects.list(),
@@ -35,25 +58,48 @@ const SubjectMaster = () => {
     },
   });
 
-  const subjects = subjectsQuery.data || [];
+  const subjects = useMemo(() => subjectsQuery.data || [], [subjectsQuery.data]);
   const loading = subjectsQuery.isPending;
 
   useEffect(() => {
     if (subjectsQuery.isError && !subjectsQuery.data) {
       addToast(
-        subjectsQuery.error?.response?.data?.message ||
-          "Failed to fetch subjects",
-        "error",
+        subjectsQuery.error?.response?.data?.message || "Failed to fetch subjects",
+        "error"
       );
     }
   }, [subjectsQuery.isError, subjectsQuery.data, subjectsQuery.error, addToast]);
 
-  const handleOpenModal = (subject = null) => {
+  const counts = useMemo(() => {
+    let Theoretical = 0;
+    let Practical = 0;
+    let Both = 0;
+    subjects.forEach((s) => {
+      if (s.type === "Practical") Practical += 1;
+      else if (s.type === "Both") Both += 1;
+      else Theoretical += 1;
+    });
+    return { all: subjects.length, Theoretical, Practical, Both };
+  }, [subjects]);
+
+  const filteredSubjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return subjects.filter((s) => {
+      if (typeFilter !== "all" && s.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        String(s.name || "").toLowerCase().includes(q) ||
+        String(s.description || "").toLowerCase().includes(q)
+      );
+    });
+  }, [subjects, typeFilter, search]);
+
+  const openDrawer = (subject = null) => {
     if (subject) {
       setEditingSubject(subject);
       setFormData({
-        name: subject.name,
-        type: subject.type,
+        name: subject.name || "",
+        type: subject.type || "Theoretical",
         description: subject.description || "",
       });
     } else {
@@ -64,24 +110,33 @@ const SubjectMaster = () => {
         description: "",
       });
     }
-    setIsModalOpen(true);
+    setDrawerOpen(true);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const trimmedName = formData.name.trim();
+    if (!trimmedName) {
+      addToast("Subject name is required.", "error");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
+      const payload = {
+        name: trimmedName,
+        type: formData.type,
+        description: formData.description.trim(),
+      };
       if (editingSubject) {
-        await api.put(
-          `/admin/academic/subjects/${editingSubject._id}`,
-          formData,
-        );
-        addToast("Subject updated successfully", "success");
+        await api.put(`/admin/academic/subjects/${editingSubject._id}`, payload);
+        addToast("Subject updated successfully!", "success");
       } else {
-        await api.post("/admin/academic/subjects", formData);
-        addToast("Subject created successfully", "success");
+        await api.post("/admin/academic/subjects", payload);
+        addToast("Subject created successfully!", "success");
       }
-      setIsModalOpen(false);
+      setDrawerOpen(false);
+      setEditingSubject(null);
       void invalidateSubjectQueries();
     } catch (error) {
       addToast(error.response?.data?.message || "Operation failed", "error");
@@ -90,196 +145,393 @@ const SubjectMaster = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this subject?"))
-      return;
+  const confirmDelete = async () => {
+    if (!subjectToDelete) return;
+    setDeleting(true);
     try {
-      await api.delete(`/admin/academic/subjects/${id}`);
-      addToast("Subject deleted successfully", "success");
+      await api.delete(`/admin/academic/subjects/${subjectToDelete._id}`);
+      addToast("Subject deleted successfully.", "success");
+      setSubjectToDelete(null);
       void invalidateSubjectQueries();
     } catch (error) {
       addToast(
         error.response?.data?.message ||
-          "Failed to delete subject. It might be in use.",
-        "error",
+          "Failed to delete subject. It may be assigned to a class.",
+        "error"
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const filteredSubjects = subjects.filter(
-    (s) =>
-      s.name.toLowerCase().includes(search.toLowerCase()),
-  );
+  const hasFilters = Boolean(search.trim()) || typeFilter !== "all";
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
-            <BookOpen className="text-indigo-600" size={26} />
-            Subject Master
-          </h2>
-          <p className="text-gray-500 text-sm mt-1">
-            Manage academic subjects across the institution.
-          </p>
+    <div className="am-page">
+      {/* ── Single Clean Toolbar (Zero duplicate heading, zero bulky KPIs) ── */}
+      <div className="am-toolbar">
+        <div className="am-csm-bar">
+          <div className="am-csm-left">
+            <div className="am-search-wrap">
+              <Search size={15} className="am-search-icon" />
+              <input
+                type="text"
+                className="am-search-input"
+                placeholder="Search subjects..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="am-segmented" role="tablist" aria-label="Filter subjects by type">
+              {[
+                { key: "all", label: `All (${counts.all})`, short: `All (${counts.all})` },
+                { key: "Theoretical", label: `Theory (${counts.Theoretical})`, short: "Theory" },
+                { key: "Practical", label: `Practical (${counts.Practical})`, short: "Lab" },
+                { key: "Both", label: `Both (${counts.Both})`, short: "Both" },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={typeFilter === tab.key}
+                  className={`am-seg-btn ${typeFilter === tab.key ? "active" : ""}`}
+                  onClick={() => setTypeFilter(tab.key)}
+                >
+                  <span className="am-label-desktop">{tab.label}</span>
+                  <span className="am-label-mobile">{tab.short}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="am-btn am-btn-hero"
+            onClick={() => openDrawer()}
+          >
+            <Plus size={15} />
+            Add Subject
+          </button>
         </div>
-        <Button onClick={() => handleOpenModal()} icon={Plus}>
-          Add Subject
-        </Button>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden text-sm">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center gap-4">
-          <div className="relative w-full max-w-sm">
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-              size={18}
-            />
-            <input
-              type="text"
-              placeholder="Search subjects..."
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium text-gray-700"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-
+      {/* ── Subject Directory ── */}
+      <div className="am-card">
         {loading ? (
-          <div className="p-8 flex justify-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+          <div style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                style={{
+                  height: 54,
+                  borderRadius: 12,
+                  background: "var(--bg-inset)",
+                  opacity: 0.65,
+                }}
+              />
+            ))}
           </div>
-        ) : filteredSubjects.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="bg-gray-50 text-xs uppercase tracking-widest font-black text-gray-400 border-b border-gray-200">
-                  <th className="px-6 py-4">Subject</th>
-                  <th className="px-6 py-4">Type</th>
-                  <th className="px-6 py-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {filteredSubjects.map((subject) => (
-                  <tr
-                    key={subject._id}
-                    className="hover:bg-gray-50/50 transition-colors"
-                  >
-                    <td className="px-6 py-4">
-                      <div className="font-bold text-gray-900">
-                        {subject.name}
-                      </div>
-                      {subject.description && (
-                        <div className="text-xs text-gray-500 mt-1 truncate max-w-md">
-                          {subject.description}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 font-medium text-gray-600">
-                      <span
-                        className={`px-2.5 py-1 text-xs font-bold rounded-md border ${
-                          subject.type === "Theoretical"
-                            ? "bg-blue-50 text-blue-600 border-blue-100"
-                            : subject.type === "Practical"
-                              ? "bg-emerald-50 text-emerald-600 border-emerald-100"
-                              : "bg-purple-50 text-purple-600 border-purple-100"
-                        }`}
-                      >
-                        {subject.type}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleOpenModal(subject)}
-                          className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(subject._id)}
-                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        ) : filteredSubjects.length === 0 ? (
+          <div className="am-empty">
+            <div className="am-empty-icon">
+              <BookOpen size={28} />
+            </div>
+            <h3 className="am-empty-title">
+              {hasFilters ? "No matching subjects found" : "No subjects added yet"}
+            </h3>
+            <p className="am-empty-desc">
+              {hasFilters
+                ? "Try clearing your search or switching the type filter."
+                : "Create your first academic subject to start mapping classes and timetables."}
+            </p>
+            {hasFilters ? (
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                onClick={() => {
+                  setSearch("");
+                  setTypeFilter("all");
+                }}
+              >
+                Clear Filters
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="am-btn am-btn-primary"
+                onClick={() => openDrawer()}
+              >
+                <Plus size={15} />
+                Add First Subject
+              </button>
+            )}
           </div>
         ) : (
-          <EmptyState
-            title="No subjects found"
-            description="Get started by creating your first academic subject."
-            icon={BookOpen}
-            action={
-              <Button onClick={() => handleOpenModal()}>Add Subject</Button>
-            }
-          />
+          <>
+            {/* Desktop Table */}
+            <div className="am-table-wrap desktop-only">
+              <table className="am-table">
+                <thead>
+                  <tr>
+                    <th>Subject</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSubjects.map((subject) => {
+                    const isActive = subject.isActive !== false;
+                    return (
+                      <tr key={subject._id}>
+                        <td>
+                          <div className="am-entity">
+                            <div className="am-entity-icon">
+                              <BookOpen size={17} />
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div className="am-entity-title">{subject.name}</div>
+                              {subject.description && (
+                                <div
+                                  className="am-entity-sub"
+                                  style={{
+                                    maxWidth: 420,
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {subject.description}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`am-pill ${getTypeBadgeClass(subject.type)}`}>
+                            {subject.type || "Theoretical"}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`am-pill ${isActive ? "green" : "neutral"}`}>
+                            {isActive ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: "right", verticalAlign: "middle" }}>
+                          <div className="am-actions-row">
+                            <button
+                              type="button"
+                              className="am-btn-icon"
+                              title="Edit Subject"
+                              onClick={() => openDrawer(subject)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="am-btn-icon danger"
+                              title="Delete Subject"
+                              onClick={() => setSubjectToDelete(subject)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="am-mobile-cards">
+              {filteredSubjects.map((subject) => {
+                const isActive = subject.isActive !== false;
+                return (
+                  <div key={subject._id} className="am-mobile-card">
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "0.6rem",
+                      }}
+                    >
+                      <div className="am-entity">
+                        <div className="am-entity-icon">
+                          <BookOpen size={16} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="am-entity-title">{subject.name}</div>
+                          {subject.description && (
+                            <div className="am-entity-sub">{subject.description}</div>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`am-pill ${getTypeBadgeClass(subject.type)}`}>
+                        {subject.type || "Theoretical"}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span className={`am-pill ${isActive ? "green" : "neutral"}`}>
+                        {isActive ? "Active" : "Inactive"}
+                      </span>
+                      <div style={{ display: "flex", gap: "0.45rem" }}>
+                        <button
+                          type="button"
+                          className="am-btn am-btn-soft am-btn-sm"
+                          onClick={() => openDrawer(subject)}
+                        >
+                          <Pencil size={13} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="am-btn am-btn-danger-soft am-btn-sm"
+                          onClick={() => setSubjectToDelete(subject)}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 
+      {/* ── Add / Edit Subject Right Drawer ── */}
+      {drawerOpen && (
+        <div
+          className="am-drawer-backdrop"
+          onClick={() => !isSubmitting && setDrawerOpen(false)}
+        >
+          <div className="am-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="am-drawer-head">
+              <div>
+                <h2 className="am-drawer-title">
+                  {editingSubject ? "Edit Subject" : "Add Subject"}
+                </h2>
+                <p className="am-drawer-sub">
+                  {editingSubject
+                    ? `Update details for ${editingSubject.name}`
+                    : "Create a new academic subject in the master list"}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="am-btn-icon"
+                aria-label="Close drawer"
+                onClick={() => !isSubmitting && setDrawerOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form id="am-subject-form" onSubmit={handleSubmit} className="am-drawer-body">
+              <div className="am-field-group">
+                <span className="am-field-label">Subject Name</span>
+                <input
+                  type="text"
+                  required
+                  className="am-input"
+                  placeholder="e.g. Mathematics"
+                  value={formData.name}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                />
+              </div>
+
+              <div className="am-field-group">
+                <span className="am-field-label">Subject Type</span>
+                <AcademicSelect
+                  value={formData.type}
+                  onChange={(val) => setFormData((prev) => ({ ...prev, type: val }))}
+                  searchable={false}
+                  options={SUBJECT_TYPES.map((t) => ({ value: t, label: t }))}
+                />
+              </div>
+
+              <div className="am-field-group">
+                <span className="am-field-label">Description (Optional)</span>
+                <textarea
+                  className="am-textarea"
+                  placeholder="Brief note about the subject..."
+                  value={formData.description}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                />
+              </div>
+            </form>
+
+            <div className="am-drawer-foot">
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                disabled={isSubmitting}
+                onClick={() => setDrawerOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="am-subject-form"
+                className="am-btn am-btn-primary"
+                disabled={isSubmitting || !formData.name.trim()}
+              >
+                {isSubmitting
+                  ? "Saving..."
+                  : editingSubject
+                  ? "Save Changes"
+                  : "Create Subject"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Safe Delete Confirmation Modal ── */}
       <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={editingSubject ? "Edit Subject" : "New Subject"}
+        isOpen={Boolean(subjectToDelete)}
+        onClose={() => !deleting && setSubjectToDelete(null)}
+        title="Delete Subject"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="Subject Name"
-            name="name"
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            placeholder="e.g. Mathematics"
-            required
-          />
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-semibold text-gray-700">
-              Subject Type
-            </label>
-            <select
-              className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm font-medium"
-              value={formData.type}
-              onChange={(e) =>
-                setFormData({ ...formData, type: e.target.value })
-              }
-            >
-              <option value="Theoretical">Theoretical</option>
-              <option value="Practical">Practical</option>
-              <option value="Both">Both</option>
-            </select>
+        <div className="space-y-5">
+          <div className="am-banner red">
+            <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+            <div>
+              Delete <strong>{subjectToDelete?.name}</strong>? Subjects currently mapped to a
+              class cannot be deleted.
+            </div>
           </div>
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-semibold text-gray-700">
-              Description (Optional)
-            </label>
-            <textarea
-              className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm font-medium resize-none h-24"
-              placeholder="Brief description of the subject..."
-              value={formData.description}
-              onChange={(e) =>
-                setFormData({ ...formData, description: e.target.value })
-              }
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+          <div className="flex justify-end gap-3">
             <Button
-              type="button"
               variant="outline"
-              onClick={() => setIsModalOpen(false)}
+              disabled={deleting}
+              onClick={() => setSubjectToDelete(null)}
             >
               Cancel
             </Button>
-            <Button type="submit" loading={isSubmitting}>
-              {editingSubject ? "Save Changes" : "Create Subject"}
+            <Button
+              variant="danger"
+              loading={deleting}
+              onClick={confirmDelete}
+            >
+              Delete Subject
             </Button>
           </div>
-        </form>
+        </div>
       </Modal>
     </div>
   );

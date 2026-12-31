@@ -18,9 +18,8 @@ import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
-import TeacherIDCardV2 from "../../components/teacher-portal/TeacherIDCardV2";
-import html2canvas from "html2canvas-pro";
-import { jsPDF } from "jspdf";
+import { StaffIdCardCR80 } from "../../components/id-cards/ApprovedIdCard";
+import { exportSingleCardPdf } from "../../utils/idCardExport";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -611,28 +610,9 @@ const TeacherProfile = () => {
                     if (!el) return;
                     try {
                       addToast("Generating print-ready CR80 PDF (54mm × 85.6mm)...", "info");
-                      const canvas = await html2canvas(el, {
-                        scale: 4,
-                        useCORS: true,
-                        backgroundColor: "#FFFBF3",
-                        logging: false,
-                        onclone: (clonedDoc) => {
-                          const clonedCard = clonedDoc.getElementById("lfes-teacher-id-card-preview");
-                          if (clonedCard) {
-                            clonedCard.style.transform = "none";
-                          }
-                        },
-                      });
-                      const imgData = canvas.toDataURL("image/png");
-                      const pdf = new jsPDF({
-                        orientation: "portrait",
-                        unit: "mm",
-                        format: [54, 85.6],
-                      });
-                      pdf.addImage(imgData, "PNG", 0, 0, 54, 85.6);
                       const safeName = String(fullName || "Teacher").replace(/[^a-z0-9]+/gi, "_");
-                      pdf.save(`Sorabyte_Teacher_ID_${safeName}.pdf`);
-                      addToast("Teacher ID Card PDF downloaded!", "success");
+                      await exportSingleCardPdf(el, `LFES_Staff_ID_${safeName}.pdf`);
+                      addToast("Staff ID Card PDF downloaded!", "success");
                     } catch (err) {
                       console.error("Teacher ID PDF export failed:", err);
                       addToast("Unable to export PDF. Please try again.", "error");
@@ -654,24 +634,18 @@ const TeacherProfile = () => {
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 2 }}>
-              <TeacherIDCardV2
+              <StaffIdCardCR80
                 id="lfes-teacher-id-card-preview"
-                fullName={fullName}
-                roleLabel={roleLabel}
-                photo={savedPhoto}
-                staffId={profile?.employeeId || profile?.staffId || ""}
-                subject={profile?.subject || "—"}
-                joiningDate={
-                  profile?.joiningDate || profile?.dateOfJoining || profile?.createdAt
-                    ? new Date(profile.joiningDate || profile.dateOfJoining || profile.createdAt).toLocaleDateString("en-GB", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })
-                    : "—"
-                }
-                email={profile?.email || "—"}
-                qrUrl={idCardQrUrl}
+                name={fullName}
+                designation={profile?.subject || roleLabel || "FACULTY"}
+                employeeId={profile?.employeeId || profile?.staffId || ""}
+                bloodGroup={profile?.bloodGroup || ""}
+                joiningDate={profile?.joiningDate || profile?.dateOfJoining || profile?.createdAt || null}
+                contact={profile?.phone || ""}
+                validUntil={null}
+                photoUrl={savedPhoto || ""}
+                qrDataUrl={idCardQrUrl || ""}
+                showSlotGuide={true}
               />
             </div>
 

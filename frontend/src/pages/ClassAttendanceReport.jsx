@@ -145,20 +145,9 @@ const ClassAttendanceReport = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-700 max-w-[1600px] mx-auto px-1 py-1">
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <BarChart3 className="text-indigo-600" size={24} />
-            Attendance Analytics
-          </h2>
-          <p className="text-xs text-gray-500 font-semibold uppercase tracking-widest mt-0.5">
-            Student & Faculty Performance Reports
-          </p>
-        </div>
-
-        {/* Tab Selector (Admin Only) */}
-        {user?.role === "admin" && (
+      {/* Top Tab Bar (duplicate heading removed) */}
+      {user?.role === "admin" && (
+        <div className="flex items-center justify-end">
           <div className="flex bg-gray-100 p-0.5 rounded-xl border border-gray-200/50 shadow-inner w-fit select-none">
             <button
               onClick={() => setActiveTab("students")}
@@ -185,8 +174,8 @@ const ClassAttendanceReport = () => {
               Staff
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* STUDENT TAB CONTENT */}
       {activeTab === "students" && (

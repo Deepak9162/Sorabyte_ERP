@@ -1,43 +1,131 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Plus,
   Search,
-  Edit2,
-  UserCheck,
-  UserMinus,
-  Mail,
-  Phone,
-  CheckCircle,
-  AlertCircle,
-  Wifi,
-  WifiOff,
-  Clock,
-  UserSquare2,
+  Pencil,
+  MoreVertical,
   Trash2,
   Copy,
   Check,
+  X,
+  Eye,
+  KeyRound,
+  UserCheck,
+  UserMinus,
+  AlertTriangle,
+  Users,
+  CheckCircle,
+  AlertCircle,
+  Mail,
+  Phone,
 } from "lucide-react";
 import Button from "../components/ui/Button";
-import Input from "../components/ui/Input";
 import Modal from "../components/ui/Modal";
-import { TableSkeleton } from "../components/ui/Skeleton";
-import EmptyState from "../components/ui/EmptyState";
-import { cn } from "../utils/cn";
+import AcademicSelect from "../components/ui/AcademicSelect";
 import api from "../services/api";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
 import { invalidateTeacherQueries } from "../lib/queryClient";
+import "./academicManagement.css";
+import "./staffManagement.css";
+
+const getTeacherFullName = (t) =>
+  [t?.firstName, t?.lastName].filter(Boolean).join(" ").trim() || "Unnamed Teacher";
+
+const getTeacherInitials = (t) => {
+  const a = t?.firstName?.charAt(0) || "";
+  const b = t?.lastName?.charAt(0) || "";
+  return (a + b).toUpperCase() || "?";
+};
+
+const getTeacherPhoto = (t) =>
+  t?.photo || t?.profileImage || t?.avatar || t?.user?.avatar || t?.user?.photo || "";
+
+const getLastSeenText = (lastSeen) => {
+  if (!lastSeen) return null;
+  const diff = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 1000);
+  if (diff < 0 || diff < 60) return "Just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return new Date(lastSeen).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+  });
+};
+
+const getOnlineStatus = (userObj) => {
+  if (!userObj) return { online: false, lastSeenText: null };
+  if (!userObj.isOnline) {
+    return {
+      online: false,
+      lastSeenText: userObj.lastSeen ? getLastSeenText(userObj.lastSeen) : null,
+    };
+  }
+  const diff = userObj.lastSeen
+    ? Date.now() - new Date(userObj.lastSeen).getTime()
+    : Infinity;
+  if (diff > 5 * 60 * 1000) {
+    return {
+      online: false,
+      lastSeenText: userObj.lastSeen ? getLastSeenText(userObj.lastSeen) : null,
+    };
+  }
+  return { online: true, lastSeenText: "Active now" };
+};
+
+const TeacherAvatar = ({ teacher, online }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const src = getTeacherPhoto(teacher);
+
+  return (
+    <div className="sm-avatar-wrap">
+      {src && !imgFailed ? (
+        <img
+          src={src}
+          alt={getTeacherFullName(teacher)}
+          className={`sm-avatar ${teacher?.isActive ? "" : "inactive"}`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <div className={`sm-avatar ${teacher?.isActive ? "" : "inactive"}`}>
+          {getTeacherInitials(teacher)}
+        </div>
+      )}
+      <span className={`sm-presence-dot ${online ? "online" : ""}`} />
+    </div>
+  );
+};
 
 const TeacherManagement = () => {
+  const navigate = useNavigate();
+
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedTeacher, setSelectedTeacher] = useState(null);
+  const [profileTeacher, setProfileTeacher] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [openMenu, setOpenMenu] = useState(null); // { teacher, top, left, flipUp }
+
   const [searchQuery, setSearchQuery] = useState(() => {
-    return localStorage.getItem("teacher_list_search_query") || "";
+    try {
+      return localStorage.getItem("teacher_list_search_query") || "";
+    } catch {
+      return "";
+    }
   });
+  const [statusFilter, setStatusFilter] = useState("all"); // all | enabled | disabled
+  const [subjectFilter, setSubjectFilter] = useState("all");
 
   useEffect(() => {
-    localStorage.setItem("teacher_list_search_query", searchQuery);
+    try {
+      localStorage.setItem("teacher_list_search_query", searchQuery);
+    } catch {
+      // ignore storage errors
+    }
   }, [searchQuery]);
 
   const [formData, setFormData] = useState({
@@ -49,13 +137,12 @@ const TeacherManagement = () => {
     qualification: "",
     assignedClasses: [],
   });
-
   const [errors, setErrors] = useState({});
   const [toast, setToast] = useState(null);
   const [createdCredentials, setCreatedCredentials] = useState(null);
   const [credentialsCopied, setCredentialsCopied] = useState(false);
 
-  // ── TanStack Query: Cached staff list with silent 30s live-presence sync ──
+  // ── Cached TanStack Queries (30s live presence sync) ──
   const teachersQuery = useQuery({
     queryKey: queryKeys.teachers.list(),
     staleTime: STALE_TIMES.LIST,
@@ -66,7 +153,7 @@ const TeacherManagement = () => {
       if (!res.data.success) {
         throw new Error(res.data?.message || "Could not load staff members");
       }
-      return res.data.data.teachers || res.data.data || [];
+      return res.data.data?.teachers || res.data.data || [];
     },
   });
 
@@ -79,13 +166,13 @@ const TeacherManagement = () => {
     },
   });
 
-  const teachers = teachersQuery.data || [];
-  const classesList = classesQuery.data || [];
-  const loading = teachersQuery.isPending || isSubmitting;
+  const teachers = useMemo(() => teachersQuery.data || [], [teachersQuery.data]);
+  const classesList = useMemo(() => classesQuery.data || [], [classesQuery.data]);
+  const loading = teachersQuery.isPending;
 
   const showToast = (message, type = "success") => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3200);
   };
 
   useEffect(() => {
@@ -94,17 +181,74 @@ const TeacherManagement = () => {
     }
   }, [teachersQuery.isError, teachersQuery.data]);
 
-  const handleOpenModal = (teacher = null) => {
+  // Close row action menu on outside click / scroll / Escape
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = () => setOpenMenu(null);
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", close);
+    };
+  }, [openMenu]);
+
+  // Dynamic subject filter options from actual teachers
+  const subjectOptions = useMemo(() => {
+    const set = new Set();
+    teachers.forEach((t) => {
+      if (t?.subject?.trim()) set.add(t.subject.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [teachers]);
+
+  const filteredTeachers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return teachers.filter((t) => {
+      if (statusFilter === "enabled" && !t.isActive) return false;
+      if (statusFilter === "disabled" && t.isActive) return false;
+      if (
+        subjectFilter !== "all" &&
+        String(t.subject || "").trim().toLowerCase() !== subjectFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const fullName = getTeacherFullName(t).toLowerCase();
+      const email = String(t.email || "").toLowerCase();
+      const phone = String(t.phone || "").toLowerCase();
+      const subject = String(t.subject || "").toLowerCase();
+      return (
+        fullName.includes(q) ||
+        email.includes(q) ||
+        phone.includes(q) ||
+        subject.includes(q)
+      );
+    });
+  }, [teachers, statusFilter, subjectFilter, searchQuery]);
+
+  const handleOpenDrawer = (teacher = null) => {
+    setOpenMenu(null);
+    setProfileTeacher(null);
     if (teacher) {
       setSelectedTeacher(teacher);
       setFormData({
-        firstName: teacher.firstName,
-        lastName: teacher.lastName,
-        email: teacher.email,
-        phone: teacher.phone,
-        subject: teacher.subject,
+        firstName: teacher.firstName || "",
+        lastName: teacher.lastName || "",
+        email: teacher.email || "",
+        phone: teacher.phone || "",
+        subject: teacher.subject || "",
         qualification: teacher.qualification || "",
-        assignedClasses: teacher.assignedClasses || [],
+        assignedClasses: Array.isArray(teacher.assignedClasses)
+          ? [...teacher.assignedClasses]
+          : [],
       });
     } else {
       setSelectedTeacher(null);
@@ -119,20 +263,22 @@ const TeacherManagement = () => {
       });
     }
     setErrors({});
-    setIsModalOpen(true);
+    setDrawerOpen(true);
   };
 
   const validate = () => {
-    const newErrors = {};
-    if (!formData.firstName?.trim()) newErrors.firstName = "First name is required";
-    if (!formData.lastName?.trim()) newErrors.lastName = "Last name is required";
-    if (!formData.email?.trim()) newErrors.email = "Email is required";
-    else if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) newErrors.email = "Enter a valid email address";
-    if (!formData.subject?.trim()) newErrors.subject = "Subject is required";
-    if (!formData.phone?.trim()) newErrors.phone = "Phone number is required";
-    else if (!/^\d{10}$/.test(formData.phone.trim())) newErrors.phone = "Enter a valid 10-digit phone number";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const next = {};
+    if (!formData.firstName.trim()) next.firstName = "First name is required";
+    if (!formData.lastName.trim()) next.lastName = "Last name is required";
+    if (!formData.email.trim()) next.email = "Email is required";
+    else if (!/^\S+@\S+\.\S+$/.test(formData.email.trim()))
+      next.email = "Enter a valid email address";
+    if (!formData.subject.trim()) next.subject = "Subject is required";
+    if (!formData.phone.trim()) next.phone = "Phone number is required";
+    else if (!/^\d{10}$/.test(formData.phone.trim()))
+      next.phone = "Enter a valid 10-digit phone number";
+    setErrors(next);
+    return Object.keys(next).length === 0;
   };
 
   const handleSubmit = async (e) => {
@@ -142,491 +288,896 @@ const TeacherManagement = () => {
 
     setIsSubmitting(true);
     try {
+      const cleaned = {
+        ...formData,
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
+        subject: formData.subject.trim(),
+        qualification: formData.qualification.trim(),
+      };
       if (selectedTeacher) {
-        // Update existing teacher profile
-        const res = await api.put(`/teachers/${selectedTeacher._id}`, formData);
+        const res = await api.put(`/teachers/${selectedTeacher._id}`, cleaned);
         if (res.data.success) {
           showToast("Teacher profile updated");
         }
       } else {
-        // Create new teacher and user account
         const payload = {
-          user: { name: `${formData.firstName} ${formData.lastName}`, email: formData.email },
-          teacher: formData,
+          user: {
+            name: `${cleaned.firstName} ${cleaned.lastName}`,
+            email: cleaned.email,
+          },
+          teacher: cleaned,
         };
         const res = await api.post("/admin/teachers", payload);
         if (!res.data?.success || !res.data?.data?.credentials?.temporaryPassword) {
-          throw new Error(res.data?.message || "Teacher account was not created. Please try again.");
+          throw new Error(
+            res.data?.message || "Teacher account was not created. Please try again."
+          );
         }
-        if (res.data.success) {
-          setCreatedCredentials({ name: `${formData.firstName} ${formData.lastName}`, email: res.data.data.credentials.email, password: res.data.data.credentials.temporaryPassword });
-          setCredentialsCopied(false);
-        }
+        setCreatedCredentials({
+          name: `${cleaned.firstName} ${cleaned.lastName}`,
+          email: res.data.data.credentials.email,
+          password: res.data.data.credentials.temporaryPassword,
+        });
+        setCredentialsCopied(false);
       }
-      setIsModalOpen(false);
+      setDrawerOpen(false);
       setErrors({});
       void invalidateTeacherQueries();
     } catch (error) {
-      console.error("Save error:", error);
-      const message = error.response?.data?.message || error.message || "Failed to save teacher";
-      showToast(message, "error");
+      showToast(
+        error.response?.data?.message || error.message || "Failed to save teacher",
+        "error"
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const toggleStatus = async (teacher) => {
+    setOpenMenu(null);
     try {
       const newStatus = !teacher.isActive;
-      const res = await api.put(`/teachers/${teacher._id}`, {
-        isActive: newStatus,
-      });
+      const res = await api.put(`/teachers/${teacher._id}`, { isActive: newStatus });
       if (res.data.success) {
         showToast(
-          `Staff account ${newStatus ? "activated" : "deactivated"}`,
-          newStatus ? "success" : "error",
+          `${getTeacherFullName(teacher)} ${newStatus ? "enabled" : "disabled"}`,
+          newStatus ? "success" : "error"
         );
         void invalidateTeacherQueries();
       }
-    } catch (error) {
-      console.error("Status toggle error:", error);
-      showToast("Failed to update status", "error");
+    } catch {
+      showToast("Failed to update account status", "error");
     }
   };
 
-  const handleDeleteTeacher = async (teacher) => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to permanently delete ${teacher.firstName} ${teacher.lastName}? This will also delete their login credentials.`
-    );
-    if (!confirmDelete) return;
-
+  const confirmDeleteTeacher = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      const res = await api.delete(`/teachers/${teacher._id}`);
+      const res = await api.delete(`/teachers/${deleteTarget._id}`);
       if (res.data.success) {
         showToast("Staff member deleted successfully", "success");
+        setDeleteTarget(null);
         void invalidateTeacherQueries();
       }
     } catch (error) {
-      console.error("Delete staff error:", error);
-      const message = error.response?.data?.message || "Failed to delete staff member";
-      showToast(message, "error");
+      showToast(
+        error.response?.data?.message || "Failed to delete staff member",
+        "error"
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleClassToggle = (clsName) => {
-    const current = formData.assignedClasses;
-    if (current.includes(clsName)) {
-      setFormData({
-        ...formData,
-        assignedClasses: current.filter((c) => c !== clsName),
-      });
-    } else {
-      setFormData({ ...formData, assignedClasses: [...current, clsName] });
-    }
+    setFormData((prev) => ({
+      ...prev,
+      assignedClasses: prev.assignedClasses.includes(clsName)
+        ? prev.assignedClasses.filter((c) => c !== clsName)
+        : [...prev.assignedClasses, clsName],
+    }));
   };
 
-  // ── Online presence helpers
-  const getOnlineStatus = (userObj) => {
-    if (!userObj) return { online: false, lastSeenText: null };
-    if (!userObj.isOnline) {
-      return { online: false, lastSeenText: userObj.lastSeen ? getLastSeenText(userObj.lastSeen) : null };
-    }
-    // isOnline=true — verify lastSeen is recent (within 5 minutes)
-    const diff = userObj.lastSeen ? Date.now() - new Date(userObj.lastSeen).getTime() : Infinity;
-    if (diff > 5 * 60 * 1000) {
-      return { online: false, lastSeenText: getLastSeenText(userObj.lastSeen) };
-    }
-    return { online: true, lastSeenText: "Active now" };
+  const handleOpenRowMenu = (e, teacher) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuW = 200;
+    const estH = 190;
+    const flipUp = window.innerHeight - rect.bottom < estH && rect.top > estH;
+    const left = Math.max(8, Math.min(rect.right - menuW, window.innerWidth - menuW - 8));
+    const top = flipUp ? Math.max(8, rect.top - 6) : rect.bottom + 6;
+    setOpenMenu({ teacher, top, left, flipUp });
   };
 
-  const getLastSeenText = (lastSeen) => {
-    if (!lastSeen) return null;
-    const diff = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 1000);
-    if (diff < 60) return `${diff}s ago`;
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return new Date(lastSeen).toLocaleDateString();
+  const renderAssignedClasses = (teacher) => {
+    const list = Array.isArray(teacher?.assignedClasses)
+      ? teacher.assignedClasses.filter(Boolean)
+      : [];
+    if (list.length === 0) {
+      return <span style={{ fontSize: "0.73rem", color: "var(--text-muted)" }}>None</span>;
+    }
+    const visible = list.slice(0, 2);
+    const remaining = list.slice(2);
+    return (
+      <div className="sm-class-list">
+        {visible.map((c) => (
+          <span key={c} className="sm-class-badge">
+            {c}
+          </span>
+        ))}
+        {remaining.length > 0 && (
+          <button
+            type="button"
+            className="sm-class-more"
+            title={remaining.join(", ")}
+            onClick={() => setProfileTeacher(teacher)}
+          >
+            +{remaining.length}
+          </button>
+        )}
+      </div>
+    );
   };
 
-  const filteredTeachers = teachers.filter(
-    (t) =>
-      `${t.firstName} ${t.lastName}`
-        .toLowerCase()
-        .includes(searchQuery.toLowerCase()) ||
-      t.subject.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || statusFilter !== "all" || subjectFilter !== "all";
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
+    <div className="sm-page">
       {/* Toast */}
-      {toast && (
-        <div
-          className={cn(
-            "fixed top-6 right-6 z-[100] p-4 rounded-xl shadow-lg border flex items-center gap-3 animate-in slide-in-from-right-10",
-            toast.type === "success"
-              ? "bg-emerald-50 border-emerald-100 text-emerald-800"
-              : "bg-red-50 border-red-100 text-red-800",
-          )}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle size={20} />
-          ) : (
-            <AlertCircle size={20} />
-          )}
-          <span className="font-bold text-sm">{toast.message}</span>
+      {toast &&
+        createPortal(
+          <div
+            style={{
+              position: "fixed",
+              top: 20,
+              right: 20,
+              zIndex: 10000,
+              padding: "0.75rem 1rem",
+              borderRadius: 12,
+              display: "flex",
+              alignItems: "center",
+              gap: "0.55rem",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              boxShadow: "0 12px 30px rgba(10, 14, 30, 0.2)",
+              background: toast.type === "success" ? "var(--green-soft)" : "var(--red-soft)",
+              color: toast.type === "success" ? "var(--green-solid)" : "var(--red-solid)",
+              border: `1px solid ${
+                toast.type === "success" ? "var(--green-border)" : "var(--red-border)"
+              }`,
+            }}
+          >
+            {toast.type === "success" ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
+            <span>{toast.message}</span>
+          </div>,
+          document.body
+        )}
+
+      {/* ── Single Clean Surface: Toolbar + Directory (zero duplicate heading) ── */}
+      <div className="sm-surface">
+        <div className="sm-toolbar">
+          <div className="sm-toolbar-left">
+            <div className="sm-search-wrap">
+              <Search size={15} className="sm-search-icon" />
+              <input
+                type="text"
+                className="sm-search-input"
+                placeholder="Search by name, email, phone or subject..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="sm-filter-box">
+              <AcademicSelect
+                value={statusFilter}
+                onChange={setStatusFilter}
+                searchable={false}
+                highlightActive
+                options={[
+                  { value: "all", label: "All Statuses" },
+                  { value: "enabled", label: "Enabled" },
+                  { value: "disabled", label: "Disabled" },
+                ]}
+              />
+            </div>
+
+            {subjectOptions.length > 0 && (
+              <div className="sm-filter-box">
+                <AcademicSelect
+                  value={subjectFilter}
+                  onChange={setSubjectFilter}
+                  searchable={subjectOptions.length > 6}
+                  highlightActive
+                  placeholder="All Subjects"
+                  searchPlaceholder="Filter subject..."
+                  options={[
+                    { value: "all", label: "All Subjects" },
+                    ...subjectOptions.map((s) => ({ value: s, label: s })),
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+            <span className="sm-count-pill">
+              <Users size={13} />
+              {teachers.length} {teachers.length === 1 ? "Teacher" : "Teachers"}
+            </span>
+            <button
+              type="button"
+              className="am-btn am-btn-hero"
+              onClick={() => handleOpenDrawer()}
+            >
+              <Plus size={15} />
+              Add New Teacher
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div style={{ padding: "1.1rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                style={{
+                  height: 56,
+                  borderRadius: 12,
+                  background: "var(--bg-inset)",
+                  opacity: 0.65,
+                }}
+              />
+            ))}
+          </div>
+        ) : filteredTeachers.length === 0 ? (
+          <div className="am-empty">
+            <div className="am-empty-icon">
+              <Users size={26} />
+            </div>
+            <h3 className="am-empty-title">No staff members found</h3>
+            <p className="am-empty-desc">
+              {hasActiveFilters
+                ? "Try clearing your search or changing the status / subject filters."
+                : "Add your first teacher to build the school faculty registry."}
+            </p>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                onClick={() => {
+                  setSearchQuery("");
+                  setStatusFilter("all");
+                  setSubjectFilter("all");
+                }}
+              >
+                Clear Filters
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="am-btn am-btn-primary"
+                onClick={() => handleOpenDrawer()}
+              >
+                <Plus size={15} />
+                Add New Teacher
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <div className="sm-table-wrap">
+              <table className="sm-table">
+                <thead>
+                  <tr>
+                    <th>Teacher</th>
+                    <th>Subject / Expertise</th>
+                    <th>Assigned Classes</th>
+                    <th>Account Status</th>
+                    <th>Last Active</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTeachers.map((t) => {
+                    const presence = getOnlineStatus(t.user);
+                    return (
+                      <tr key={t._id}>
+                        <td>
+                          <div className="sm-teacher-cell">
+                            <TeacherAvatar teacher={t} online={presence.online} />
+                            <div className="sm-teacher-meta">
+                              <span
+                                className="sm-teacher-name"
+                                title={getTeacherFullName(t)}
+                              >
+                                {getTeacherFullName(t)}
+                              </span>
+                              <span className="sm-teacher-contact">
+                                {t.email || "No email"}
+                                {t.phone ? ` · ${t.phone}` : ""}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                            <span className="sm-subject-badge">{t.subject || "General"}</span>
+                            {t.qualification && (
+                              <span className="sm-qual-text">{t.qualification}</span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td>{renderAssignedClasses(t)}</td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className={`sm-status-btn ${t.isActive ? "enabled" : "disabled"}`}
+                            title="Click to toggle account access"
+                            onClick={() => toggleStatus(t)}
+                          >
+                            {t.isActive ? <UserCheck size={12} /> : <UserMinus size={12} />}
+                            {t.isActive ? "Enabled" : "Disabled"}
+                          </button>
+                        </td>
+
+                        <td>
+                          <div className="sm-activity">
+                            <span
+                              className={`sm-activity-status ${presence.online ? "online" : ""}`}
+                            >
+                              <span className={`sm-dot ${presence.online ? "online" : ""}`} />
+                              {presence.online ? "Online" : "Offline"}
+                            </span>
+                            {presence.lastSeenText && (
+                              <span className="sm-activity-time">{presence.lastSeenText}</span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td style={{ textAlign: "right", verticalAlign: "middle" }}>
+                          <div className="am-actions-row">
+                            <button
+                              type="button"
+                              className="am-btn-icon"
+                              title="Edit Teacher"
+                              onClick={() => handleOpenDrawer(t)}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="am-btn-icon"
+                              title="More actions"
+                              onClick={(e) => handleOpenRowMenu(e, t)}
+                            >
+                              <MoreVertical size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="sm-mobile-list">
+              {filteredTeachers.map((t) => {
+                const presence = getOnlineStatus(t.user);
+                return (
+                  <div key={t._id} className="sm-mobile-card">
+                    <div className="sm-mobile-top">
+                      <div className="sm-teacher-cell" style={{ minWidth: 0, flex: 1 }}>
+                        <TeacherAvatar teacher={t} online={presence.online} />
+                        <div className="sm-teacher-meta">
+                          <span className="sm-teacher-name">{getTeacherFullName(t)}</span>
+                          <span className="sm-teacher-contact">
+                            {t.email || t.phone || "No contact info"}
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                        <button
+                          type="button"
+                          className={`sm-status-btn ${t.isActive ? "enabled" : "disabled"}`}
+                          onClick={() => toggleStatus(t)}
+                        >
+                          {t.isActive ? "Enabled" : "Disabled"}
+                        </button>
+                        <button
+                          type="button"
+                          className="am-btn-icon"
+                          title="More actions"
+                          onClick={(e) => handleOpenRowMenu(e, t)}
+                        >
+                          <MoreVertical size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="sm-mobile-row">
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                        <span className="sm-subject-badge">{t.subject || "General"}</span>
+                        {t.qualification && (
+                          <span className="sm-qual-text">{t.qualification}</span>
+                        )}
+                      </div>
+                      <span className={`sm-activity-status ${presence.online ? "online" : ""}`}>
+                        <span className={`sm-dot ${presence.online ? "online" : ""}`} />
+                        {presence.online
+                          ? "Online"
+                          : presence.lastSeenText || "Offline"}
+                      </span>
+                    </div>
+
+                    {renderAssignedClasses(t)}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* ── Portal More Actions Menu ── */}
+      {openMenu &&
+        createPortal(
+          <div
+            className="am-action-menu"
+            style={{
+              top: openMenu.flipUp ? undefined : `${openMenu.top}px`,
+              bottom: openMenu.flipUp ? `${window.innerHeight - openMenu.top}px` : undefined,
+              left: `${openMenu.left}px`,
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="am-action-item"
+              onClick={() => {
+                const target = openMenu.teacher;
+                setOpenMenu(null);
+                setProfileTeacher(target);
+              }}
+            >
+              <Eye size={14} />
+              View Profile
+            </button>
+            <button
+              type="button"
+              className="am-action-item"
+              onClick={() => handleOpenDrawer(openMenu.teacher)}
+            >
+              <Pencil size={14} />
+              Edit Details
+            </button>
+            <button
+              type="button"
+              className="am-action-item"
+              onClick={() => {
+                setOpenMenu(null);
+                navigate("/admin/credentials");
+              }}
+            >
+              <KeyRound size={14} />
+              Manage Access
+            </button>
+            <button
+              type="button"
+              className="am-action-item"
+              onClick={() => toggleStatus(openMenu.teacher)}
+            >
+              {openMenu.teacher.isActive ? <UserMinus size={14} /> : <UserCheck size={14} />}
+              {openMenu.teacher.isActive ? "Disable Account" : "Enable Account"}
+            </button>
+            <button
+              type="button"
+              className="am-action-item danger"
+              onClick={() => {
+                const target = openMenu.teacher;
+                setOpenMenu(null);
+                setDeleteTarget(target);
+              }}
+            >
+              <Trash2 size={14} />
+              Delete Teacher
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* ── View Profile Drawer (Read-Only Detail View) ── */}
+      {profileTeacher && (
+        <div className="am-drawer-backdrop" onClick={() => setProfileTeacher(null)}>
+          <div className="am-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="am-drawer-head">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <TeacherAvatar
+                  teacher={profileTeacher}
+                  online={getOnlineStatus(profileTeacher.user).online}
+                />
+                <div>
+                  <h2 className="am-drawer-title">{getTeacherFullName(profileTeacher)}</h2>
+                  <p className="am-drawer-sub">
+                    {profileTeacher.subject || "Faculty Member"}
+                    {profileTeacher.qualification ? ` · ${profileTeacher.qualification}` : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="am-btn-icon"
+                aria-label="Close drawer"
+                onClick={() => setProfileTeacher(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="am-drawer-body">
+              <div className="sm-detail-grid">
+                <div className="sm-detail-box">
+                  <div className="sm-detail-label">Account Status</div>
+                  <div className="sm-detail-val">
+                    {profileTeacher.isActive ? "Enabled" : "Disabled"}
+                  </div>
+                </div>
+                <div className="sm-detail-box">
+                  <div className="sm-detail-label">Last Active</div>
+                  <div className="sm-detail-val">
+                    {getOnlineStatus(profileTeacher.user).online
+                      ? "Online now"
+                      : getOnlineStatus(profileTeacher.user).lastSeenText || "Offline"}
+                  </div>
+                </div>
+                <div className="sm-detail-box" style={{ gridColumn: "1 / -1" }}>
+                  <div className="sm-detail-label">Email</div>
+                  <div className="sm-detail-val" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Mail size={13} /> {profileTeacher.email || "Not provided"}
+                  </div>
+                </div>
+                <div className="sm-detail-box" style={{ gridColumn: "1 / -1" }}>
+                  <div className="sm-detail-label">Phone</div>
+                  <div className="sm-detail-val" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Phone size={13} /> {profileTeacher.phone || "Not provided"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="am-field-group">
+                <span className="am-field-label">
+                  Assigned Classes ({profileTeacher.assignedClasses?.length || 0})
+                </span>
+                {profileTeacher.assignedClasses?.length > 0 ? (
+                  <div className="sm-class-list">
+                    {profileTeacher.assignedClasses.map((cls) => (
+                      <span key={cls} className="sm-class-badge">
+                        {cls}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                    No classes assigned yet.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="am-drawer-foot" style={{ justifyContent: "space-between" }}>
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                onClick={() => {
+                  setProfileTeacher(null);
+                  navigate("/admin/credentials");
+                }}
+              >
+                <KeyRound size={14} />
+                Manage Access
+              </button>
+              <button
+                type="button"
+                className="am-btn am-btn-primary"
+                onClick={() => handleOpenDrawer(profileTeacher)}
+              >
+                <Pencil size={14} />
+                Edit Profile
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-black text-gray-900 tracking-tight">
-            Staff Management
-          </h2>
-          <p className="text-gray-500 font-medium">
-            Manage teacher profiles, subjects, and class assignments.
-          </p>
-        </div>
-        <Button
-          onClick={() => handleOpenModal()}
-          icon={Plus}
-          className="rounded-2xl shadow-lg shadow-indigo-100"
+      {/* ── Add / Edit Teacher Drawer ── */}
+      {drawerOpen && (
+        <div
+          className="am-drawer-backdrop"
+          onClick={() => !isSubmitting && setDrawerOpen(false)}
         >
-          Add New Teacher
-        </Button>
-      </div>
-
-      {/* Search & Stats */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-3 relative">
-          <Search
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
-            size={20}
-          />
-          <input
-            type="text"
-            placeholder="Search by name or subject..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-12 pr-4 py-4 bg-white border border-gray-100 rounded-[1.5rem] shadow-sm text-sm focus:ring-4 focus:ring-indigo-100 outline-none transition-all"
-          />
-        </div>
-        <div className="bg-indigo-600 rounded-[1.5rem] p-4 flex items-center justify-between text-white shadow-xl shadow-indigo-100">
-          <div className="flex flex-col">
-            <span className="text-[10px] font-black uppercase tracking-widest opacity-70">
-              Total Staff
-            </span>
-            <span className="text-2xl font-black">{teachers.length}</span>
-          </div>
-          <UserSquare2 size={32} className="opacity-40" />
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          {loading ? (
-            <div className="p-10">
-              <TableSkeleton rows={5} columns={5} />
+          <div className="am-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="am-drawer-head">
+              <div>
+                <h2 className="am-drawer-title">
+                  {selectedTeacher ? "Edit Staff Profile" : "Add New Teacher"}
+                </h2>
+                <p className="am-drawer-sub">
+                  {selectedTeacher
+                    ? `Update profile for ${getTeacherFullName(selectedTeacher)}`
+                    : "Create teacher profile and login credentials"}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="am-btn-icon"
+                aria-label="Close drawer"
+                onClick={() => !isSubmitting && setDrawerOpen(false)}
+              >
+                <X size={16} />
+              </button>
             </div>
-          ) : filteredTeachers.length === 0 ? (
-            <EmptyState
-              title="No staff members found"
-              description={
-                searchQuery
-                  ? `No records matched "${searchQuery}"`
-                  : "Start building your faculty by adding teachers."
-              }
-              actionLabel={searchQuery ? "Clear Search" : "Add New Teacher"}
-              onAction={() =>
-                searchQuery ? setSearchQuery("") : handleOpenModal()
-              }
-            />
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-gray-50/50 text-gray-400 text-[10px] uppercase font-black tracking-widest border-b border-gray-50">
-                  <th className="px-8 py-4">Teacher</th>
-                  <th className="px-8 py-4">Expertise</th>
-                  <th className="px-8 py-4">Assigned Classes</th>
-                  <th className="px-8 py-4">Account</th>
-                  <th className="px-8 py-4">Online Status</th>
-                  <th className="px-8 py-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filteredTeachers.map((t) => {
-                  const presence = getOnlineStatus(t.user);
-                  return (
-                  <tr
-                    key={t._id}
-                    className="hover:bg-gray-50/50 transition-colors group"
-                  >
-                    {/* Teacher Info with online dot on avatar */}
-                    <td className="px-8 py-5">
-                      <div className="flex items-center gap-4">
-                        <div className="relative shrink-0">
-                          <div
-                            className={cn(
-                              "w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shadow-sm group-hover:scale-110 transition-transform",
-                              t.isActive
-                                ? "bg-indigo-50 text-indigo-700"
-                                : "bg-gray-100 text-gray-500",
-                            )}
-                          >
-                            {t.firstName?.charAt(0)}
-                            {t.lastName?.charAt(0)}
-                          </div>
-                          {/* Online indicator dot */}
-                          <span
-                            className={cn(
-                              "absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white",
-                              presence.online ? "bg-emerald-500" : "bg-gray-300"
-                            )}
-                          />
-                          {presence.online && (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 animate-ping opacity-75" />
-                          )}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="font-bold text-gray-900">
-                            {t.firstName} {t.lastName}
-                          </span>
-                          <div className="flex items-center gap-3 mt-1">
-                            <span className="text-[10px] flex items-center gap-1 text-gray-400">
-                              <Mail size={10} /> {t.email}
-                            </span>
-                            <span className="text-[10px] flex items-center gap-1 text-gray-400">
-                              <Phone size={10} /> {t.phone}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </td>
 
-                    {/* Expertise & Qualification */}
-                    <td className="px-8 py-5">
-                      <div className="flex flex-col gap-1">
-                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-black uppercase tracking-wider w-fit">
-                          {t.subject}
-                        </span>
-                        {t.qualification && (
-                          <span className="text-[10px] font-bold text-gray-400">
-                            {t.qualification}
-                          </span>
-                        )}
-                      </div>
-                    </td>
+            <form id="sm-teacher-form" onSubmit={handleSubmit} className="am-drawer-body">
+              <div className="sm-form-grid">
+                <div className="am-field-group">
+                  <span className="am-field-label">First Name</span>
+                  <input
+                    type="text"
+                    className="am-input"
+                    placeholder="First name"
+                    value={formData.firstName}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, firstName: e.target.value }))
+                    }
+                  />
+                  {errors.firstName && <span className="sm-error-text">{errors.firstName}</span>}
+                </div>
+                <div className="am-field-group">
+                  <span className="am-field-label">Last Name</span>
+                  <input
+                    type="text"
+                    className="am-input"
+                    placeholder="Last name"
+                    value={formData.lastName}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, lastName: e.target.value }))
+                    }
+                  />
+                  {errors.lastName && <span className="sm-error-text">{errors.lastName}</span>}
+                </div>
+              </div>
 
-                    {/* Assigned Classes */}
-                    <td className="px-8 py-5">
-                      <div className="flex flex-wrap gap-1 max-w-[200px]">
-                        {t.assignedClasses?.map((c) => (
-                          <span
-                            key={c}
-                            className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-md text-[10px] font-bold"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
+              <div className="sm-form-grid">
+                <div className="am-field-group">
+                  <span className="am-field-label">Work Email</span>
+                  <input
+                    type="email"
+                    className="am-input"
+                    placeholder="teacher@school.com"
+                    value={formData.email}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, email: e.target.value }))
+                    }
+                  />
+                  {errors.email && <span className="sm-error-text">{errors.email}</span>}
+                </div>
+                <div className="am-field-group">
+                  <span className="am-field-label">Phone Number</span>
+                  <input
+                    type="tel"
+                    className="am-input"
+                    placeholder="10-digit number"
+                    value={formData.phone}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, phone: e.target.value }))
+                    }
+                  />
+                  {errors.phone && <span className="sm-error-text">{errors.phone}</span>}
+                </div>
+              </div>
 
-                    {/* Account Status (enable/disable toggle) */}
-                    <td className="px-8 py-5">
-                      <button
-                        onClick={() => toggleStatus(t)}
-                        className={cn(
-                          "flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                          t.isActive
-                            ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                            : "bg-red-50 text-red-600 border border-red-100",
-                        )}
-                      >
-                        {t.isActive ? <UserCheck size={14} /> : <UserMinus size={14} />}
-                        {t.isActive ? "Enabled" : "Disabled"}
-                      </button>
-                    </td>
+              <div className="sm-form-grid">
+                <div className="am-field-group">
+                  <span className="am-field-label">Primary Subject</span>
+                  <input
+                    type="text"
+                    className="am-input"
+                    placeholder="e.g. Mathematics"
+                    value={formData.subject}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, subject: e.target.value }))
+                    }
+                  />
+                  {errors.subject && <span className="sm-error-text">{errors.subject}</span>}
+                </div>
+                <div className="am-field-group">
+                  <span className="am-field-label">Qualification</span>
+                  <input
+                    type="text"
+                    className="am-input"
+                    placeholder="e.g. M.Sc, B.Ed"
+                    value={formData.qualification}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, qualification: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
 
-                    {/* ── Real-time Online Presence */}
-                    <td className="px-8 py-5">
-                      <div className="flex flex-col gap-1">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border w-fit",
-                            presence.online
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-                              : "bg-gray-50 text-gray-500 border-gray-100"
-                          )}
-                        >
-                          {presence.online ? (
-                            <>
-                              <span className="relative flex h-2 w-2">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                              </span>
-                              <Wifi size={11} />
-                              Online
-                            </>
-                          ) : (
-                            <>
-                              <span className="relative inline-flex rounded-full h-2 w-2 bg-gray-300" />
-                              <WifiOff size={11} />
-                              Offline
-                            </>
-                          )}
-                        </span>
-                        {presence.lastSeenText && (
-                          <span className="text-[9px] text-gray-400 font-semibold flex items-center gap-1 ml-1">
-                            <Clock size={9} />
-                            {presence.lastSeenText}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-8 py-5 text-right">
-                      <div className="flex items-center justify-end gap-3">
+              <div className="am-field-group">
+                <span className="am-field-label">
+                  Assign Classes ({formData.assignedClasses.length} selected)
+                </span>
+                {classesList.length > 0 ? (
+                  <div className="sm-class-grid">
+                    {classesList.map((cls) => {
+                      const active = formData.assignedClasses.includes(cls.name);
+                      return (
                         <button
-                          onClick={() => handleOpenModal(t)}
-                          className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-white rounded-lg transition-all border border-transparent hover:border-gray-100"
-                          title="Edit Profile"
+                          key={cls._id}
+                          type="button"
+                          className={`sm-class-chip ${active ? "selected" : ""}`}
+                          title={`${cls.name}${cls.section ? ` (${cls.section})` : ""}`}
+                          onClick={() => handleClassToggle(cls.name)}
                         >
-                          <Edit2 size={18} />
+                          {cls.name}
                         </button>
-                        <button
-                          onClick={() => handleDeleteTeacher(t)}
-                          className="p-2 text-gray-400 hover:text-rose-600 hover:bg-white rounded-lg transition-all border border-transparent hover:border-gray-100"
-                          title="Delete Teacher"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-                })}
-              </tbody>
-            </table>
-          )}
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                    No classes found. Create classes first.
+                  </span>
+                )}
+              </div>
+            </form>
+
+            <div className="am-drawer-foot">
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                disabled={isSubmitting}
+                onClick={() => setDrawerOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="sm-teacher-form"
+                className="am-btn am-btn-primary"
+                disabled={isSubmitting}
+              >
+                {isSubmitting
+                  ? "Saving..."
+                  : selectedTeacher
+                  ? "Save Changes"
+                  : "Register Teacher"}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Add/Edit Modal */}
+      {/* ── Delete Confirmation Modal ── */}
       <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={selectedTeacher ? "Edit Staff Profile" : "Register New Teacher"}
-        maxWidth="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Staff Member"
+      >
+        <div className="space-y-5">
+          <div className="am-banner red">
+            <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+            <div>
+              Permanently delete <strong>{getTeacherFullName(deleteTarget)}</strong>? Their login
+              credentials will also be removed.
+            </div>
+          </div>
+          <div className="flex justify-end gap-3">
+            <Button
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
               Cancel
             </Button>
-            <Button type="button" onClick={() => handleSubmit()} loading={loading} disabled={loading}>
-              {selectedTeacher ? "Save Changes" : "Complete Registration"}
+            <Button
+              variant="danger"
+              loading={deleting}
+              onClick={confirmDeleteTeacher}
+            >
+              Delete Teacher
             </Button>
-          </>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ── One-time Credentials Modal ── */}
+      <Modal
+        isOpen={Boolean(createdCredentials)}
+        onClose={() => setCreatedCredentials(null)}
+        title="Teacher Account Created"
+        maxWidth="md"
+        footer={
+          <Button onClick={() => setCreatedCredentials(null)}>Done</Button>
         }
       >
-        <form id="teacher-registration-form" onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="First Name"
-              value={formData.firstName}
-              onChange={(e) =>
-                setFormData({ ...formData, firstName: e.target.value })
-              }
-              error={errors.firstName}
-            />
-            <Input
-              label="Last Name"
-              value={formData.lastName}
-              onChange={(e) =>
-                setFormData({ ...formData, lastName: e.target.value })
-              }
-              error={errors.lastName}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Work Email"
-              type="email"
-              value={formData.email}
-              onChange={(e) =>
-                setFormData({ ...formData, email: e.target.value })
-              }
-              error={errors.email}
-            />
-            <Input
-              label="Contact Number"
-              value={formData.phone}
-              onChange={(e) =>
-                setFormData({ ...formData, phone: e.target.value })
-              }
-              error={errors.phone}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Primary Subject"
-              placeholder="e.g. Mathematics"
-              value={formData.subject}
-              onChange={(e) =>
-                setFormData({ ...formData, subject: e.target.value })
-              }
-              error={errors.subject}
-            />
-            <Input
-              label="Highest Qualification"
-              placeholder="e.g. B.Ed, M.Sc, M.A, Ph.D"
-              value={formData.qualification}
-              onChange={(e) =>
-                setFormData({ ...formData, qualification: e.target.value })
-              }
-              error={errors.qualification}
-            />
-          </div>
-
-          <div className="space-y-3">
-            <label className="text-xs font-black text-gray-400 uppercase tracking-widest">
-              Assign Classes
-            </label>
-            <div className="grid grid-cols-4 gap-2">
-              {classesList.map((cls) => (
-                <button
-                  key={cls._id}
-                  type="button"
-                  onClick={() => handleClassToggle(cls.name)}
-                  className={cn(
-                    "px-3 py-2 rounded-xl text-xs font-bold border transition-all text-center truncate",
-                    formData.assignedClasses.includes(cls.name)
-                      ? "bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-100"
-                      : "bg-gray-50 border-gray-100 text-gray-500 hover:border-indigo-200",
-                  )}
-                  title={`${cls.name} (${cls.section || ""})`}
-                >
-                  {cls.name}
-                </button>
-              ))}
-              {classesList.length === 0 && (
-                <p className="col-span-4 text-[10px] text-gray-400 italic">
-                  No classes found. Create classes first.
-                </p>
-              )}
+        {createdCredentials && (
+          <div className="space-y-4">
+            <div className="am-banner green">
+              <CheckCircle size={17} style={{ flexShrink: 0 }} />
+              <span>
+                Copy these credentials now and share securely. The temporary password will not be
+                shown again.
+              </span>
             </div>
+            <div className="sm-detail-box">
+              <div className="sm-detail-label">Teacher</div>
+              <div className="sm-detail-val">{createdCredentials.name}</div>
+            </div>
+            <div className="sm-detail-box">
+              <div className="sm-detail-label">Login Email</div>
+              <div className="sm-detail-val" style={{ fontFamily: "monospace" }}>
+                {createdCredentials.email}
+              </div>
+            </div>
+            <div className="sm-detail-box">
+              <div className="sm-detail-label">Temporary Password</div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.55rem",
+                  marginTop: "0.25rem",
+                }}
+              >
+                <span
+                  style={{
+                    flex: 1,
+                    fontFamily: "monospace",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    wordBreak: "break-all",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {createdCredentials.password}
+                </span>
+                <button
+                  type="button"
+                  className="am-btn am-btn-soft am-btn-sm"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        `Email: ${createdCredentials.email}\nTemporary password: ${createdCredentials.password}`
+                      );
+                      setCredentialsCopied(true);
+                    } catch {
+                      showToast("Clipboard failed. Please copy manually.", "error");
+                    }
+                  }}
+                >
+                  {credentialsCopied ? <Check size={14} /> : <Copy size={14} />}
+                  {credentialsCopied ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
+            <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: 0 }}>
+              Ask the teacher to change this password after the first login.
+            </p>
           </div>
-        </form>
-      </Modal>
-      <Modal isOpen={Boolean(createdCredentials)} onClose={() => setCreatedCredentials(null)} title="Teacher Account Created" maxWidth="md" footer={<Button onClick={() => setCreatedCredentials(null)}>Done</Button>}>
-        {createdCredentials && <div className="space-y-4">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">Account created. Copy these credentials now and share them securely. The password will not be shown again.</div>
-          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Teacher</p><p className="font-semibold">{createdCredentials.name}</p></div>
-          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Login email</p><p className="rounded-lg bg-gray-50 p-3 font-mono text-sm break-all">{createdCredentials.email}</p></div>
-          <div><p className="text-xs font-bold uppercase tracking-wider text-gray-400">Temporary password</p><div className="flex items-center gap-2"><p className="min-w-0 flex-1 rounded-lg bg-gray-50 p-3 font-mono text-sm break-all">{createdCredentials.password}</p><Button type="button" variant="secondary" onClick={async () => { try { await navigator.clipboard.writeText(`Email: ${createdCredentials.email}\nTemporary password: ${createdCredentials.password}`); setCredentialsCopied(true); } catch { showToast("Clipboard access failed. Please copy manually.", "error"); } }}>{credentialsCopied ? <Check size={16} /> : <Copy size={16} />}{credentialsCopied ? "Copied" : "Copy"}</Button></div></div>
-          <p className="text-xs text-gray-500">Ask the teacher to change this password after the first login.</p>
-        </div>}
+        )}
       </Modal>
     </div>
   );

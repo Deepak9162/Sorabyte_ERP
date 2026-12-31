@@ -1,104 +1,231 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   KeyRound,
   Search,
   RefreshCw,
   Copy,
-  CheckCircle,
-  AlertCircle,
+  Check,
   Eye,
   EyeOff,
-  UserCheck,
-  UserX,
-  Lock,
-  Wifi,
+  Users,
+  ShieldCheck,
   WifiOff,
+  Shield,
   Clock,
+  Plus,
 } from "lucide-react";
 import Button from "../components/ui/Button";
-import Input from "../components/ui/Input";
 import Modal from "../components/ui/Modal";
-import { TableSkeleton } from "../components/ui/Skeleton";
-import EmptyState from "../components/ui/EmptyState";
+import AcademicSelect from "../components/ui/AcademicSelect";
 import { useToast } from "../context/ToastContext";
-import { cn } from "../utils/cn";
 import api from "../services/api";
+import "./academicManagement.css";
+import "./staffManagement.css";
+import "./staffCredentials.css";
+
+const getFullName = (s) =>
+  [s?.firstName, s?.lastName].filter(Boolean).join(" ").trim() || "Staff Member";
+
+const getInitials = (s) => {
+  const a = s?.firstName?.charAt(0) || "";
+  const b = s?.lastName?.charAt(0) || "";
+  return (a + b).toUpperCase() || "S";
+};
+
+const getLastSeenText = (lastSeen) => {
+  if (!lastSeen) return null;
+  const diff = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 1000);
+  if (diff < 0 || diff < 60) return "Just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return new Date(lastSeen).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+  });
+};
+
+const getOnlineStatus = (userObj) => {
+  if (!userObj) return { online: false, label: "No Account", lastSeenText: null };
+  if (!userObj.isOnline) {
+    return {
+      online: false,
+      label: "Offline",
+      lastSeenText: userObj.lastSeen ? getLastSeenText(userObj.lastSeen) : null,
+    };
+  }
+  const threshold = 5 * 60 * 1000;
+  const diff = userObj.lastSeen
+    ? Date.now() - new Date(userObj.lastSeen).getTime()
+    : Infinity;
+  if (diff > threshold) {
+    return {
+      online: false,
+      label: "Offline",
+      lastSeenText: userObj.lastSeen ? getLastSeenText(userObj.lastSeen) : null,
+    };
+  }
+  return { online: true, label: "Online", lastSeenText: "Active now" };
+};
+
+// Cryptographically secure temporary password generator (no Math.random)
+const generateSecurePassword = (length = 12) => {
+  const lower = "abcdefghjkmnpqrstuvwxyz";
+  const upper = "ABCDEFGHJKMNPQRSTUVWXYZ";
+  const digits = "23456789";
+  const symbols = "!@#$%&*-_";
+  const all = lower + upper + digits + symbols;
+
+  const pick = (charset) => {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return charset[arr[0] % charset.length];
+  };
+
+  const chars = [pick(lower), pick(upper), pick(digits), pick(symbols)];
+  while (chars.length < length) chars.push(pick(all));
+
+  // Fisher-Yates shuffle with CSPRNG
+  for (let i = chars.length - 1; i > 0; i--) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    const j = arr[0] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+};
+
+const formatRole = (role) => {
+  if (!role) return "Unlinked";
+  return String(role).charAt(0).toUpperCase() + String(role).slice(1).toLowerCase();
+};
 
 const StaffCredentials = () => {
+  const navigate = useNavigate();
   const { addToast } = useToast();
+
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [lastRefreshed, setLastRefreshed] = useState(null);
+
+  // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all"); // all | active | disabled | unlinked
+
+  // Reset Password Modal
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [selectedTeacher, setSelectedTeacher] = useState(null);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
-  
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const fetchStaffCredentials = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await api.get("/admin/staff-credentials");
-      if (res.data.success) {
-        setStaff(res.data.data || []);
-        setLastRefreshed(new Date());
+  const fetchStaffCredentials = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await api.get("/admin/staff-credentials");
+        if (res.data.success) {
+          setStaff(res.data.data || []);
+          setLastRefreshed(new Date());
+        }
+      } catch {
+        if (!silent) addToast("Failed to load staff credentials data", "error");
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (error) {
-      console.error("Failed to fetch staff credentials:", error);
-      if (!silent) addToast("Failed to load staff credentials data", "error");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [addToast]);
+    },
+    [addToast]
+  );
 
   useEffect(() => {
     fetchStaffCredentials();
-    // ── Auto-refresh every 30 seconds for live online status
     const interval = setInterval(() => fetchStaffCredentials(true), 30_000);
     return () => clearInterval(interval);
   }, [fetchStaffCredentials]);
 
-  // Mixed password generator (letters, numbers, special characters)
-  const handleGeneratePassword = () => {
-    const lowercase = "abcdefghijklmnopqrstuvwxyz";
-    const uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    const numbers = "0123456789";
-    const symbols = "!@#$%^&*()_+=-{}[]|:;?><";
-    
-    let password = "";
-    password += lowercase[Math.floor(Math.random() * lowercase.length)];
-    password += uppercase[Math.floor(Math.random() * uppercase.length)];
-    password += numbers[Math.floor(Math.random() * numbers.length)];
-    password += symbols[Math.floor(Math.random() * symbols.length)];
-    
-    const allChars = lowercase + uppercase + numbers + symbols;
-    for (let i = 0; i < 8; i++) {
-      password += allChars[Math.floor(Math.random() * allChars.length)];
-    }
-    
-    // Shuffle the character array for randomness
-    const shuffled = password.split('').sort(() => 0.5 - Math.random()).join('');
-    setNewPassword(shuffled);
-    setIsCopied(false);
-  };
+  // Real-data Summary KPIs
+  const summary = useMemo(() => {
+    const rolesSet = new Set();
+    let activeAccounts = 0;
+    let offlineNow = 0;
 
-  const handleOpenResetModal = (teacher) => {
+    staff.forEach((s) => {
+      if (s.user) {
+        if (s.user.role) rolesSet.add(String(s.user.role).toLowerCase());
+        if (s.user.isActive) activeAccounts += 1;
+        if (!getOnlineStatus(s.user).online) offlineNow += 1;
+      }
+    });
+
+    return {
+      totalAccounts: staff.length,
+      activeAccounts,
+      offlineNow,
+      accessRoles: rolesSet.size,
+      roleList: Array.from(rolesSet).sort(),
+    };
+  }, [staff]);
+
+  const filteredStaff = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return staff.filter((s) => {
+      const isLinked = Boolean(s.user);
+      const isActive = isLinked ? Boolean(s.user.isActive) : false;
+      const role = isLinked ? String(s.user.role || "").toLowerCase() : "";
+
+      if (roleFilter !== "all" && role !== roleFilter.toLowerCase()) return false;
+      if (statusFilter === "active" && !(isLinked && isActive)) return false;
+      if (statusFilter === "disabled" && !(isLinked && !isActive)) return false;
+      if (statusFilter === "unlinked" && isLinked) return false;
+
+      if (!q) return true;
+      const fullName = getFullName(s).toLowerCase();
+      const email = String(s.email || s.user?.email || "").toLowerCase();
+      const userId = String(s.user?._id || "").toLowerCase();
+      const subject = String(s.subject || "").toLowerCase();
+      return (
+        fullName.includes(q) ||
+        email.includes(q) ||
+        userId.includes(q) ||
+        subject.includes(q)
+      );
+    });
+  }, [staff, searchQuery, roleFilter, statusFilter]);
+
+  const openResetModal = (teacher) => {
     setSelectedTeacher(teacher);
     setNewPassword("");
-    setShowPassword(true);
+    setShowPassword(false);
     setIsCopied(false);
     setIsResetModalOpen(true);
   };
 
-  const handleCopyPassword = () => {
+  const closeResetModal = () => {
+    if (isSaving) return;
+    setIsResetModalOpen(false);
+    setSelectedTeacher(null);
+    setNewPassword("");
+    setShowPassword(false);
+    setIsCopied(false);
+  };
+
+  const handleGeneratePassword = () => {
+    setNewPassword(generateSecurePassword(12));
+    setIsCopied(false);
+  };
+
+  const handleCopyPassword = async () => {
     if (!newPassword) return;
-    navigator.clipboard.writeText(newPassword);
-    setIsCopied(true);
-    addToast("Password copied to clipboard", "success");
-    setTimeout(() => setIsCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(newPassword);
+      setIsCopied(true);
+      addToast("Password copied to clipboard", "success");
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      addToast("Clipboard access denied. Please copy manually.", "error");
+    }
   };
 
   const handleResetPasswordSubmit = async () => {
@@ -112,276 +239,292 @@ const StaffCredentials = () => {
     try {
       const res = await api.post("/admin/staff-credentials/reset-password", {
         teacherId: selectedTeacher._id,
-        newPassword: newPassword,
+        newPassword,
       });
 
       if (res.data.success) {
-        addToast(`Credentials updated for ${selectedTeacher.firstName}`, "success");
+        addToast(`Credentials updated for ${getFullName(selectedTeacher)}`, "success");
+        setNewPassword("");
+        setShowPassword(false);
+        setIsCopied(false);
         setIsResetModalOpen(false);
+        setSelectedTeacher(null);
         fetchStaffCredentials();
       }
     } catch (error) {
-      console.error("Failed to reset password:", error);
-      const message = error.response?.data?.message || "Failed to update password";
-      addToast(message, "error");
+      addToast(
+        error.response?.data?.message || "Failed to update password",
+        "error"
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
-  // ── Helper: determine if teacher is truly online
-  // Consider online if isOnline=true AND lastSeen within last 3 minutes
-  const getOnlineStatus = (userObj) => {
-    if (!userObj) return { online: false, label: "No Account", lastSeenText: null };
-    if (!userObj.isOnline) {
-      const lastSeenText = userObj.lastSeen
-        ? getLastSeenText(userObj.lastSeen)
-        : null;
-      return { online: false, label: "Offline", lastSeenText };
-    }
-    // isOnline=true — verify lastSeen is recent (within 5 minutes)
-    const threshold = 5 * 60 * 1000; // 5 minutes
-    const diff = userObj.lastSeen ? Date.now() - new Date(userObj.lastSeen).getTime() : Infinity;
-    if (diff > threshold) {
-      return { online: false, label: "Offline", lastSeenText: getLastSeenText(userObj.lastSeen) };
-    }
-    return { online: true, label: "Online", lastSeenText: "Active now" };
-  };
-
-  const getLastSeenText = (lastSeen) => {
-    if (!lastSeen) return null;
-    const diff = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 1000);
-    if (diff < 60) return `${diff}s ago`;
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return new Date(lastSeen).toLocaleDateString();
-  };
-
-  const filteredStaff = staff.filter((s) => {
-    const fullName = `${s.firstName} ${s.lastName}`.toLowerCase();
-    const email = (s.email || "").toLowerCase();
-    const query = searchQuery.toLowerCase();
-    return fullName.includes(query) || email.includes(query) || (s.subject && s.subject.toLowerCase().includes(query));
-  });
+  const hasFilters =
+    Boolean(searchQuery.trim()) || roleFilter !== "all" || statusFilter !== "all";
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h2 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <KeyRound size={28} className="text-indigo-600" />
-            Credentials Manager
-          </h2>
-          <p className="text-gray-500 font-medium italic mt-1">
-            Manage teacher system logins. Live online status updates every 30 seconds.
-          </p>
+    <div className="cm-page">
+      {/* ── 4 Small Summary Cards (100% Real Data, zero duplicate heading) ── */}
+      <div className="cm-kpi-grid">
+        <div className="cm-kpi-card">
+          <div className="cm-kpi-icon indigo">
+            <Users size={18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="cm-kpi-label">Total Accounts</div>
+            <div className="cm-kpi-val">{loading ? "—" : summary.totalAccounts}</div>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          {lastRefreshed && (
-            <span className="text-[10px] text-gray-400 font-bold flex items-center gap-1">
-              <Clock size={11} />
-              Refreshed {getLastSeenText(lastRefreshed)}
-            </span>
-          )}
-          <button
-            onClick={() => fetchStaffCredentials()}
-            className="p-2.5 bg-gray-50 hover:bg-indigo-50 text-gray-400 hover:text-indigo-600 border border-gray-100 rounded-xl transition-all"
-            title="Refresh now"
-          >
-            <RefreshCw size={16} />
-          </button>
+
+        <div className="cm-kpi-card">
+          <div className="cm-kpi-icon green">
+            <ShieldCheck size={18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="cm-kpi-label">Active Accounts</div>
+            <div className="cm-kpi-val">{loading ? "—" : summary.activeAccounts}</div>
+          </div>
+        </div>
+
+        <div className="cm-kpi-card">
+          <div className="cm-kpi-icon slate">
+            <WifiOff size={18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="cm-kpi-label">Offline Now</div>
+            <div className="cm-kpi-val">{loading ? "—" : summary.offlineNow}</div>
+          </div>
+        </div>
+
+        <div className="cm-kpi-card">
+          <div className="cm-kpi-icon blue">
+            <Shield size={18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="cm-kpi-label">Access Roles</div>
+            <div className="cm-kpi-val">{loading ? "—" : summary.accessRoles}</div>
+          </div>
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm space-y-4">
-        <div className="relative group max-w-xl">
-          <Search
-            className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-600 transition-colors"
-            size={18}
-          />
-          <input
-            type="text"
-            placeholder="Search by name, email/User ID, or subject..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-13 pr-5 py-3.5 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm font-semibold focus:ring-4 focus:ring-indigo-50/50 focus:bg-white outline-none transition-all"
-          />
-        </div>
-      </div>
-
-      {/* main Grid Table */}
-      <div className="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden min-h-[400px] flex flex-col justify-between">
-        <div className="flex-1">
-          {loading ? (
-            <div className="p-8">
-              <TableSkeleton rows={6} columns={5} />
+      {/* ── Single Clean Surface: Toolbar + Table ── */}
+      <div className="cm-surface">
+        <div className="cm-toolbar">
+          <div className="cm-toolbar-left">
+            <div className="cm-search-wrap">
+              <Search size={15} className="cm-search-icon" />
+              <input
+                type="text"
+                className="cm-search-input"
+                placeholder="Search by name, email or user ID..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
             </div>
-          ) : filteredStaff.length === 0 ? (
-            <EmptyState
-              title="No staff records found"
-              description={
-                searchQuery
-                  ? `No records matched your search query "${searchQuery}"`
-                  : "Start enrolling staff members to manage credentials."
-              }
-              actionLabel={searchQuery ? "Clear Search" : "Manage Staff Profiles"}
-              onAction={() => (searchQuery ? setSearchQuery("") : window.location.href = "/teachers")}
-            />
-          ) : (
-            <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left">
+
+            <div className="cm-filter-box">
+              <AcademicSelect
+                value={roleFilter}
+                onChange={setRoleFilter}
+                searchable={false}
+                highlightActive
+                options={[
+                  { value: "all", label: "All Roles" },
+                  ...summary.roleList.map((r) => ({
+                    value: r,
+                    label: formatRole(r),
+                  })),
+                ]}
+              />
+            </div>
+
+            <div className="cm-filter-box">
+              <AcademicSelect
+                value={statusFilter}
+                onChange={setStatusFilter}
+                searchable={false}
+                highlightActive
+                options={[
+                  { value: "all", label: "All Statuses" },
+                  { value: "active", label: "Active" },
+                  { value: "disabled", label: "Disabled" },
+                  { value: "unlinked", label: "No Login" },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            {lastRefreshed && (
+              <span className="cm-refresh-time">
+                <Clock size={12} />
+                {getLastSeenText(lastRefreshed)}
+              </span>
+            )}
+            <button
+              type="button"
+              className="am-btn-icon"
+              title="Refresh live status"
+              onClick={() => fetchStaffCredentials()}
+            >
+              <RefreshCw size={15} />
+            </button>
+            <button
+              type="button"
+              className="am-btn am-btn-hero"
+              onClick={() => navigate("/teachers")}
+            >
+              <Plus size={15} />
+              Add Staff Account
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div style={{ padding: "1.1rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                style={{
+                  height: 54,
+                  borderRadius: 12,
+                  background: "var(--bg-inset)",
+                  opacity: 0.65,
+                }}
+              />
+            ))}
+          </div>
+        ) : filteredStaff.length === 0 ? (
+          <div className="am-empty">
+            <div className="am-empty-icon">
+              <KeyRound size={25} />
+            </div>
+            <h3 className="am-empty-title">No staff accounts found</h3>
+            <p className="am-empty-desc">
+              {hasFilters
+                ? "Try clearing your search or adjusting the role/status filters."
+                : "Add staff profiles in Staff Management to manage login credentials here."}
+            </p>
+            {hasFilters ? (
+              <button
+                type="button"
+                className="am-btn am-btn-soft"
+                onClick={() => {
+                  setSearchQuery("");
+                  setRoleFilter("all");
+                  setStatusFilter("all");
+                }}
+              >
+                Clear Filters
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="am-btn am-btn-primary"
+                onClick={() => navigate("/teachers")}
+              >
+                Go to Staff Management
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <div className="cm-table-wrap">
+              <table className="cm-table">
                 <thead>
-                  <tr className="bg-gray-50/50 border-b border-gray-100">
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                      Staff Member
-                    </th>
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                      User ID / Email
-                    </th>
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                      Access Role
-                    </th>
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                      Account Status
-                    </th>
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider">
-                      Online Presence
-                    </th>
-                    <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-wider text-right">
-                      Credentials Action
-                    </th>
+                  <tr>
+                    <th>Staff Member</th>
+                    <th>User ID / Email</th>
+                    <th>Access Role</th>
+                    <th>Account Status</th>
+                    <th>Last Active</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody>
                   {filteredStaff.map((teacher) => {
-                    const isLinked = !!teacher.user;
-                    const isActive = isLinked ? teacher.user.isActive : false;
+                    const isLinked = Boolean(teacher.user);
+                    const isActive = isLinked ? Boolean(teacher.user.isActive) : false;
                     const presence = getOnlineStatus(teacher.user);
+                    const loginEmail = teacher.email || teacher.user?.email || "";
 
                     return (
-                      <tr
-                        key={teacher._id}
-                        className="group hover:bg-gray-50/50 transition-all duration-300"
-                      >
-                        <td className="px-8 py-4.5">
-                          <div className="flex items-center gap-4">
-                            {/* Avatar with online indicator dot */}
-                            <div className="relative shrink-0">
-                              <div className="w-11 h-11 bg-indigo-50 text-indigo-700 rounded-xl flex items-center justify-center font-black shadow-inner uppercase">
-                                {teacher.firstName ? teacher.firstName.charAt(0) : "T"}
-                                {teacher.lastName ? teacher.lastName.charAt(0) : "S"}
+                      <tr key={teacher._id}>
+                        <td>
+                          <div className="sm-teacher-cell">
+                            <div className="sm-avatar-wrap">
+                              <div className={`sm-avatar ${isActive ? "" : "inactive"}`}>
+                                {getInitials(teacher)}
                               </div>
-                              {/* Online indicator dot on avatar */}
                               <span
-                                className={cn(
-                                  "absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white",
-                                  presence.online
-                                    ? "bg-emerald-500"
-                                    : "bg-gray-300"
-                                )}
+                                className={`sm-presence-dot ${presence.online ? "online" : ""}`}
                               />
-                              {presence.online && (
-                                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 animate-ping opacity-75" />
-                              )}
                             </div>
-                            <div>
-                              <p className="font-bold text-gray-900 capitalize">
-                                {teacher.firstName} {teacher.lastName}
-                              </p>
-                              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">
-                                Subject: {teacher.subject || "N/A"}
-                              </p>
+                            <div className="sm-teacher-meta">
+                              <span
+                                className="sm-teacher-name"
+                                title={getFullName(teacher)}
+                              >
+                                {getFullName(teacher)}
+                              </span>
+                              <span className="sm-teacher-contact">
+                                {teacher.subject || "Faculty"}
+                              </span>
                             </div>
                           </div>
                         </td>
-                        <td className="px-8 py-4.5">
-                          <span className="font-semibold text-xs text-gray-700 font-mono bg-gray-50 border border-gray-100 px-2.5 py-1 rounded-lg">
-                            {teacher.email}
+
+                        <td>
+                          <span className="cm-email-pill" title={loginEmail || "No email"}>
+                            {loginEmail || "No email"}
                           </span>
                         </td>
-                        <td className="px-8 py-4.5">
-                          <span className="px-3 py-1 bg-indigo-50/50 text-indigo-700 rounded-lg text-[10px] font-bold uppercase border border-indigo-100/30">
-                            Teacher Role
+
+                        <td>
+                          <span className={`cm-role-pill ${!isLinked ? "unlinked" : ""}`}>
+                            {isLinked ? formatRole(teacher.user.role) : "Unlinked"}
                           </span>
                         </td>
-                        <td className="px-8 py-4.5">
+
+                        <td>
                           {isLinked ? (
-                            <span
-                              className={cn(
-                                "px-3 py-1 rounded-full text-[10px] font-bold uppercase inline-flex items-center gap-1.5 border",
-                                isActive
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-                                  : "bg-rose-50 text-rose-700 border-rose-100"
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "w-1.5 h-1.5 rounded-full",
-                                  isActive ? "bg-emerald-500" : "bg-rose-500"
-                                )}
-                              />
-                              {isActive ? "ACTIVE LOGIN" : "DEACTIVATED"}
+                            <span className={`am-pill ${isActive ? "green" : "red"}`}>
+                              {isActive ? "Active" : "Disabled"}
                             </span>
                           ) : (
-                            <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase inline-flex items-center gap-1.5 border bg-amber-50 text-amber-700 border-amber-100">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                              LOGIN NOT GENERATED
-                            </span>
+                            <span className="am-pill amber">No Login</span>
                           )}
                         </td>
 
-                        {/* ── Real-time Online Presence Column */}
-                        <td className="px-8 py-4.5">
-                          <div className="flex flex-col gap-1">
+                        <td>
+                          <div className="sm-activity">
                             <span
-                              className={cn(
-                                "inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border w-fit",
-                                presence.online
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-100/80"
-                                  : isLinked
-                                  ? "bg-gray-50 text-gray-500 border-gray-100"
-                                  : "bg-gray-50 text-gray-400 border-gray-100"
-                              )}
+                              className={`sm-activity-status ${presence.online ? "online" : ""}`}
                             >
-                              {presence.online ? (
-                                <>
-                                  <span className="relative flex h-2 w-2">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                                  </span>
-                                  <Wifi size={11} />
-                                  Online
-                                </>
-                              ) : (
-                                <>
-                                  <span className="relative flex h-2 w-2">
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-gray-400" />
-                                  </span>
-                                  <WifiOff size={11} />
-                                  {isLinked ? "Offline" : "—"}
-                                </>
-                              )}
+                              <span className={`sm-dot ${presence.online ? "online" : ""}`} />
+                              {isLinked ? (presence.online ? "Online" : "Offline") : "—"}
                             </span>
                             {presence.lastSeenText && (
-                              <span className="text-[9px] text-gray-400 font-semibold flex items-center gap-1 ml-1">
-                                <Clock size={9} />
-                                {presence.lastSeenText}
-                              </span>
+                              <span className="sm-activity-time">{presence.lastSeenText}</span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-8 py-4.5 text-right">
-                          <Button
-                            variant="secondary"
-                            onClick={() => handleOpenResetModal(teacher)}
-                            icon={Lock}
-                            className="text-xs px-4 py-2 border-indigo-100 hover:bg-indigo-50/40 text-indigo-600 rounded-xl"
-                          >
-                            {!isLinked ? "Generate Access" : "Reset Password"}
-                          </Button>
+                        <td style={{ textAlign: "right", verticalAlign: "middle" }}>
+                          <div className="am-actions-row">
+                            <button
+                              type="button"
+                              className="am-btn am-btn-accent-soft am-btn-sm"
+                              title={isLinked ? "Reset Password" : "Generate Access"}
+                              onClick={() => openResetModal(teacher)}
+                            >
+                              <KeyRound size={13} />
+                              {isLinked ? "Reset Password" : "Generate Access"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -389,98 +532,170 @@ const StaffCredentials = () => {
                 </tbody>
               </table>
             </div>
-          )}
-        </div>
+
+            {/* Mobile Cards */}
+            <div className="cm-mobile-list">
+              {filteredStaff.map((teacher) => {
+                const isLinked = Boolean(teacher.user);
+                const isActive = isLinked ? Boolean(teacher.user.isActive) : false;
+                const presence = getOnlineStatus(teacher.user);
+                const loginEmail = teacher.email || teacher.user?.email || "";
+
+                return (
+                  <div key={teacher._id} className="cm-mobile-card">
+                    <div className="sm-mobile-top">
+                      <div className="sm-teacher-cell" style={{ minWidth: 0, flex: 1 }}>
+                        <div className="sm-avatar-wrap">
+                          <div className={`sm-avatar ${isActive ? "" : "inactive"}`}>
+                            {getInitials(teacher)}
+                          </div>
+                          <span
+                            className={`sm-presence-dot ${presence.online ? "online" : ""}`}
+                          />
+                        </div>
+                        <div className="sm-teacher-meta">
+                          <span className="sm-teacher-name">{getFullName(teacher)}</span>
+                          <span className="sm-teacher-contact">
+                            {teacher.subject || "Faculty"}
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                        {isLinked ? (
+                          <span className={`am-pill ${isActive ? "green" : "red"}`}>
+                            {isActive ? "Active" : "Disabled"}
+                          </span>
+                        ) : (
+                          <span className="am-pill amber">No Login</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="sm-mobile-row">
+                      <span className="cm-email-pill" style={{ maxWidth: "100%" }}>
+                        {loginEmail || "No email"}
+                      </span>
+                      <span className={`cm-role-pill ${!isLinked ? "unlinked" : ""}`}>
+                        {isLinked ? formatRole(teacher.user.role) : "Unlinked"}
+                      </span>
+                    </div>
+
+                    <div className="sm-mobile-row">
+                      <span className={`sm-activity-status ${presence.online ? "online" : ""}`}>
+                        <span className={`sm-dot ${presence.online ? "online" : ""}`} />
+                        {isLinked
+                          ? presence.online
+                            ? "Online"
+                            : presence.lastSeenText || "Offline"
+                          : "No login account"}
+                      </span>
+                      <button
+                        type="button"
+                        className="am-btn am-btn-accent-soft am-btn-sm"
+                        onClick={() => openResetModal(teacher)}
+                      >
+                        <KeyRound size={13} />
+                        {isLinked ? "Reset Password" : "Generate Access"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Reset/Generate Modal */}
+      {/* ── Secure Reset / Generate Password Modal ── */}
       <Modal
         isOpen={isResetModalOpen}
-        onClose={() => setIsResetModalOpen(false)}
-        title={selectedTeacher && !selectedTeacher.user ? `Generate Access for ${selectedTeacher.firstName}` : `Reset Password for ${selectedTeacher?.firstName}`}
+        onClose={closeResetModal}
+        title={
+          selectedTeacher && !selectedTeacher.user
+            ? "Generate Login Access"
+            : "Reset Password"
+        }
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsResetModalOpen(false)}>
+            <Button variant="outline" disabled={isSaving} onClick={closeResetModal}>
               Cancel
             </Button>
             <Button
               onClick={handleResetPasswordSubmit}
               loading={isSaving}
-              disabled={!newPassword}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              disabled={!newPassword || isSaving}
             >
-              Update Credentials
+              {selectedTeacher && !selectedTeacher.user ? "Create Access" : "Reset Password"}
             </Button>
           </>
         }
       >
-        <div className="space-y-6 py-2">
+        <div className="space-y-4">
           {selectedTeacher && (
-            <div className="bg-indigo-50/40 border border-indigo-100/50 rounded-2xl p-4 space-y-2">
-              <p className="text-xs text-indigo-700 font-bold uppercase tracking-wide">User Account Info</p>
-              <div className="grid grid-cols-2 gap-4 text-xs font-semibold text-gray-600">
-                <div>
-                  <span className="text-gray-400">Full Name:</span>
-                  <p className="text-gray-800 font-bold text-sm mt-0.5">{selectedTeacher.firstName} {selectedTeacher.lastName}</p>
-                </div>
-                <div>
-                  <span className="text-gray-400">Login ID / Email:</span>
-                  <p className="text-gray-800 font-bold text-sm mt-0.5 font-mono">{selectedTeacher.email}</p>
+            <div className="sm-detail-grid">
+              <div className="sm-detail-box">
+                <div className="sm-detail-label">Staff Member</div>
+                <div className="sm-detail-val">{getFullName(selectedTeacher)}</div>
+              </div>
+              <div className="sm-detail-box">
+                <div className="sm-detail-label">Account Email</div>
+                <div className="sm-detail-val" style={{ fontFamily: "monospace", fontSize: "0.78rem" }}>
+                  {selectedTeacher.email || selectedTeacher.user?.email || "No email"}
                 </div>
               </div>
             </div>
           )}
 
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">
-                New Secure Password
-              </label>
+          <div className="am-field-group">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+              <span className="am-field-label">New Password</span>
               <button
                 type="button"
+                className="am-btn am-btn-accent-soft am-btn-sm"
+                style={{ minHeight: 28, padding: "0.25rem 0.6rem", fontSize: "0.71rem" }}
                 onClick={handleGeneratePassword}
-                className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 active:scale-95 transition-transform"
               >
-                <RefreshCw size={11} /> Auto-Generate Mixed Password
+                <RefreshCw size={11} />
+                Generate Secure Password
               </button>
             </div>
-            
-            <div className="relative group">
+            <div className="cm-pw-wrap">
               <input
                 type={showPassword ? "text" : "password"}
-                placeholder="Enter password or auto-generate..."
+                className="cm-pw-input"
+                autoComplete="new-password"
+                placeholder="Enter or generate password..."
                 value={newPassword}
                 onChange={(e) => {
                   setNewPassword(e.target.value);
                   setIsCopied(false);
                 }}
-                className="w-full pl-5 pr-28 py-3.5 bg-gray-50 border border-gray-100 rounded-2xl text-sm font-semibold outline-none focus:ring-4 focus:ring-indigo-100 transition-all font-mono"
               />
-              
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+              <div className="cm-pw-actions">
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors"
-                  title={showPassword ? "Hide Password" : "Show Password"}
+                  className="cm-pw-icon-btn"
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((v) => !v)}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
                 {newPassword && (
                   <button
                     type="button"
+                    className="cm-pw-icon-btn"
+                    title="Copy password"
                     onClick={handleCopyPassword}
-                    className="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors"
-                    title="Copy Password"
                   >
-                    <Copy size={16} />
+                    {isCopied ? <Check size={15} /> : <Copy size={15} />}
                   </button>
                 )}
               </div>
             </div>
-            <p className="text-[10px] text-gray-400 font-medium ml-1">
-              * The auto-generated password will contain a mixture of letters, numbers, and symbols. Minimum length: 6 characters.
-            </p>
+            <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+              Passwords are never stored in browser storage or shown in the table. Share securely and
+              ask staff to update it after login.
+            </span>
           </div>
         </div>
       </Modal>

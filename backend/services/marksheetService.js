@@ -1024,45 +1024,122 @@ class MarksheetService {
 
   /**
    * PHASE 14 REQUIREMENT: Permanent Student Academic History Across Sessions
+   * Returns ALL exams (MONTHLY, HALF_YEARLY, ANNUAL) where the student has marks,
+   * including subject-wise breakdown, totals, exam status, and real class rank.
    */
   async getStudentAcademicHistory(studentId) {
     const student = await Student.findById(studentId).lean();
     if (!student) throw new Error('Student not found');
 
-    // Fetch all marks records for this student
-    const marksRecords = await ExamMarks.find({ student: studentId }).select('exam class section rollNumber').lean();
+    const marksRecords = await ExamMarks.find({ student: studentId })
+      .select('exam class section rollNumber')
+      .lean();
     if (!marksRecords || marksRecords.length === 0) {
       return [];
     }
 
     const uniqueExamIds = Array.from(new Set(marksRecords.map((m) => m.exam.toString())));
 
-    // Fetch published exams for these exam IDs
-    const publishedExams = await Exam.find({ _id: { $in: uniqueExamIds }, status: 'Published' })
-      .populate('class', 'name section')
+    // Include ALL exams (MONTHLY, HALF_YEARLY, ANNUAL) where the student has marks
+    const exams = await Exam.find({ _id: { $in: uniqueExamIds } })
+      .populate({
+        path: 'class',
+        select: 'name section teacher',
+        populate: { path: 'teacher', select: 'firstName lastName' },
+      })
       .sort({ createdAt: -1 })
       .lean();
 
     const historyList = [];
-    for (const exam of publishedExams) {
+    for (const exam of exams) {
       try {
         const result = await this.getStudentResult(studentId, exam._id);
+        const agg = result.aggregate || {};
+
+        // Compute real dynamic class rank among all evaluated students in this exam
+        const allExamMarks = await ExamMarks.find({ exam: exam._id })
+          .select('student subject marksObtained isAbsent')
+          .lean();
+
+        const maxBySubject = new Map(
+          (exam.subjectsConfig || []).map((sc) => [
+            (sc.subject?._id || sc.subject).toString(),
+            Number(sc.maxMarks) || 0,
+          ])
+        );
+
+        const totalsByStudent = new Map();
+        allExamMarks.forEach((m) => {
+          const sid = m.student.toString();
+          const subjId = (m.subject?._id || m.subject).toString();
+          const maxM = maxBySubject.get(subjId) || 0;
+          if (!maxM) return;
+          if (!totalsByStudent.has(sid)) {
+            totalsByStudent.set(sid, { obtained: 0, max: 0, count: 0 });
+          }
+          const entry = totalsByStudent.get(sid);
+          entry.obtained += m.isAbsent ? 0 : Number(m.marksObtained) || 0;
+          entry.max += maxM;
+          entry.count += 1;
+        });
+
+        const rankedList = Array.from(totalsByStudent.entries())
+          .filter(([, entry]) => entry.max > 0 && entry.count > 0)
+          .map(([sid, entry]) => ({
+            sid,
+            pct: Math.round((entry.obtained / entry.max) * 10000) / 100,
+            obtained: entry.obtained,
+          }))
+          .sort((a, b) => (b.pct !== a.pct ? b.pct - a.pct : b.obtained - a.obtained));
+
+        let rank = null;
+        let lastPct = null;
+        let currentRank = 0;
+        for (let i = 0; i < rankedList.length; i += 1) {
+          if (lastPct === null || rankedList[i].pct < lastPct) {
+            currentRank = i + 1;
+            lastPct = rankedList[i].pct;
+          }
+          if (rankedList[i].sid === studentId.toString()) {
+            rank = currentRank;
+            break;
+          }
+        }
+
+        const totalObtained =
+          agg.totalMarksObtained !== undefined
+            ? agg.totalMarksObtained
+            : agg.totalObtained !== undefined
+              ? agg.totalObtained
+              : 0;
+        const totalMaxMarks = Number(agg.totalMaxMarks) || 0;
+        const classTeacherName = result.signatures?.classTeacher || '';
+
         historyList.push({
           examId: exam._id,
           examName: exam.name,
           examType: exam.examType,
+          examStatus: exam.status || 'Draft',
+          isPublished: exam.status === 'Published',
           academicSession: exam.session,
-          className: result.student.class,
-          section: result.student.section,
-          rollNumber: result.student.rollNumber,
-          percentage: result.aggregate.percentage,
-          grade: result.aggregate.overallGrade,
-          division: result.aggregate.division,
-          resultStatus: result.aggregate.resultStatus,
-          publishedAt: exam.publishedAt,
+          className: result.student?.class || exam.class?.name || student.className || '',
+          section: result.student?.section || exam.section || student.section || '',
+          rollNumber: result.student?.rollNumber || student.rollNumber || '',
+          classTeacherName,
+          totalObtained,
+          totalMaxMarks,
+          percentage: Number(agg.percentage ?? 0),
+          grade: agg.overallGrade || agg.grade || 'N/A',
+          division: agg.division || '',
+          resultStatus: agg.resultStatus || agg.overallStatus || 'Evaluated',
+          rank,
+          totalStudentsInExam: rankedList.length,
+          publishedAt: exam.publishedAt || null,
+          updatedAt: exam.updatedAt || exam.createdAt || null,
+          subjects: Array.isArray(result.subjects) ? result.subjects : [],
         });
       } catch (err) {
-        // Safe fallback
+        // Safe fallback per exam
       }
     }
 
@@ -1270,7 +1347,7 @@ class MarksheetService {
     );
 
     const rows = [
-      ['SORABYTE PUBLIC SCHOOL (LFES)'],
+      ['SORABYTE PUBLIC SCHOOL'],
       [`EXAMINATION: ${exam.name} (${exam.session})`],
       [`CLASS: ${cls.name} (${section || cls.section || 'A'}) • SUBJECT: ${subject.name}`],
       [`MAXIMUM MARKS: ${maxMarks} • PASS MARKS: ${passMarks}`],
@@ -1296,7 +1373,7 @@ class MarksheetService {
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Marks Template');
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
-    const filename = `Sorabyte_${exam.name.replace(/\s+/g, '_')}_${cls.name.replace(/\s+/g, '_')}_${subject.name.replace(/\s+/g, '_')}_MarksTemplate.xlsx`;
+    const filename = `LFES_${exam.name.replace(/\s+/g, '_')}_${cls.name.replace(/\s+/g, '_')}_${subject.name.replace(/\s+/g, '_')}_MarksTemplate.xlsx`;
 
     return { buffer, filename };
   }
