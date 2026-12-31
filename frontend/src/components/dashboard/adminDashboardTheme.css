@@ -2070,6 +2070,340 @@ button.lfes-status-pill:hover {
   color: var(--lfes-text-muted);
 }
 
+/* ── Pending Dues Card v2 (Donut + Soft 3D Wallet Showcase) ── */
+.lfes-dues-card {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+
+.lfes-dues-head--v2 {
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.lfes-dues-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lfes-dues-icon-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #ee5b76 0%, #d83b58 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(216, 59, 88, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.lfes-dues-showcase {
+  background: var(--lfes-bg-surface);
+  border: 1px solid var(--lfes-border-subtle);
+  border-radius: 18px;
+  box-shadow: var(--lfes-shadow-inset-sm);
+  padding: 20px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lfes-dues-visual-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  width: 100%;
+}
+
+.lfes-dues-donut {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  filter: drop-shadow(0 6px 12px rgba(34, 38, 77, 0.12));
+}
+
+.lfes-dues-donut-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.lfes-dues-donut-rim {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 21;
+}
+
+.lfes-dues-donut-track {
+  fill: none;
+  stroke: #d7ddec;
+  stroke-width: 15.5;
+}
+
+.lfes-dues-donut-unpaid {
+  fill: none;
+  stroke: #dc4664;
+  stroke-width: 15.5;
+  stroke-linecap: butt;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+.lfes-dues-donut-partial {
+  fill: none;
+  stroke: #e6a93c;
+  stroke-width: 15.5;
+  stroke-linecap: butt;
+  transition: stroke-dasharray 0.4s ease, stroke-dashoffset 0.4s ease;
+}
+
+.lfes-dues-donut-cleared {
+  fill: none;
+  stroke: #1f9d6b;
+  stroke-width: 15.5;
+}
+
+.lfes-dues-wallet-art {
+  width: 120px;
+  height: 88px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 8px 14px rgba(34, 38, 77, 0.10));
+}
+
+.lfes-dues-wallet-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lfes-wallet-card-back {
+  fill: #d4daf0;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1;
+}
+
+.lfes-wallet-card-front {
+  fill: #e3e7f7;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1;
+}
+
+.lfes-wallet-body {
+  fill: #ebeef9;
+  stroke: rgba(255, 255, 255, 0.95);
+  stroke-width: 1.2;
+}
+
+.lfes-wallet-flap {
+  fill: #dfe4f5;
+  stroke: rgba(255, 255, 255, 0.72);
+  stroke-width: 0.9;
+}
+
+.lfes-wallet-clasp {
+  fill: #dce1f4;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1.2;
+}
+
+.lfes-wallet-snap {
+  fill: #b9c2e2;
+}
+
+.lfes-wallet-coin-outer {
+  fill: #f4f6fc;
+  stroke: #d7ddf0;
+  stroke-width: 1.4;
+}
+
+.lfes-wallet-coin-inner {
+  fill: #e4e8f7;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1;
+}
+
+.lfes-wallet-rupee {
+  fill: #7f89b5;
+  font-size: 18px;
+  font-weight: 700;
+  font-family: 'Inter', sans-serif;
+}
+
+.lfes-dues-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.lfes-dues-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lfes-dues-pill--unpaid {
+  background: rgba(220, 70, 100, 0.14);
+  color: #c23352;
+}
+
+.lfes-dues-pill--partial {
+  background: rgba(230, 169, 60, 0.18);
+  color: #9e6a0e;
+}
+
+.lfes-dues-pill--accounts {
+  background: rgba(78, 91, 201, 0.13);
+  color: #4653bd;
+}
+
+.lfes-dues-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lfes-border-hairline);
+}
+
+.lfes-dues-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--lfes-accent-indigo);
+  cursor: pointer;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+
+.lfes-dues-open-link:hover {
+  color: var(--lfes-accent-indigo-hover);
+  transform: translateX(2px);
+}
+
+[data-theme="dark"] .lfes-dues-donut {
+  filter: drop-shadow(0 8px 16px rgba(4, 6, 14, 0.45));
+}
+
+[data-theme="dark"] .lfes-dues-donut-rim {
+  stroke: #262c4a;
+}
+
+[data-theme="dark"] .lfes-dues-donut-track {
+  stroke: #2f375b;
+}
+
+[data-theme="dark"] .lfes-dues-donut-unpaid {
+  stroke: #ec5e7a;
+}
+
+[data-theme="dark"] .lfes-dues-donut-partial {
+  stroke: #f2bb5a;
+}
+
+[data-theme="dark"] .lfes-dues-donut-cleared {
+  stroke: #4fd19d;
+}
+
+[data-theme="dark"] .lfes-dues-wallet-art {
+  filter: drop-shadow(0 8px 18px rgba(4, 6, 14, 0.48));
+}
+
+[data-theme="dark"] .lfes-wallet-card-back {
+  fill: #242a48;
+  stroke: rgba(148, 163, 214, 0.20);
+}
+
+[data-theme="dark"] .lfes-wallet-card-front {
+  fill: #2b3256;
+  stroke: rgba(148, 163, 214, 0.24);
+}
+
+[data-theme="dark"] .lfes-wallet-body {
+  fill: #313961;
+  stroke: rgba(148, 163, 214, 0.26);
+}
+
+[data-theme="dark"] .lfes-wallet-flap {
+  fill: #262d4e;
+  stroke: rgba(148, 163, 214, 0.18);
+}
+
+[data-theme="dark"] .lfes-wallet-clasp {
+  fill: #39426e;
+  stroke: rgba(148, 163, 214, 0.30);
+}
+
+[data-theme="dark"] .lfes-wallet-snap {
+  fill: #7f8dc4;
+}
+
+[data-theme="dark"] .lfes-wallet-coin-outer {
+  fill: #272e4f;
+  stroke: rgba(148, 163, 214, 0.28);
+}
+
+[data-theme="dark"] .lfes-wallet-coin-inner {
+  fill: #343d67;
+  stroke: rgba(148, 163, 214, 0.22);
+}
+
+[data-theme="dark"] .lfes-wallet-rupee {
+  fill: #b9c5f0;
+}
+
+[data-theme="dark"] .lfes-dues-pill--unpaid {
+  background: rgba(236, 94, 122, 0.18);
+  color: #f89cb0;
+}
+
+[data-theme="dark"] .lfes-dues-pill--partial {
+  background: rgba(242, 187, 90, 0.18);
+  color: #f7cf86;
+}
+
+[data-theme="dark"] .lfes-dues-pill--accounts {
+  background: rgba(124, 137, 242, 0.18);
+  color: #b4beff;
+}
+
+@media (max-width: 480px) {
+  .lfes-dues-visual-row {
+    gap: 14px;
+  }
+
+  .lfes-dues-donut {
+    width: 82px;
+    height: 82px;
+  }
+
+  .lfes-dues-wallet-art {
+    width: 104px;
+    height: 76px;
+  }
+}
+
 /* ── Responsive Breakpoints (matching RESPONSIVE_DESIGN_GUIDE.md) ── */
 @media (max-width: 1120px) {
   .lfes-kpi-grid {

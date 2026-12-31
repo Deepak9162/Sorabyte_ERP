@@ -15,6 +15,8 @@ import {
   BarChart3,
   IndianRupee,
   ArrowUpRight,
+  ArrowRight,
+  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -409,7 +411,35 @@ const AdminDashboard = () => {
   const announcementLoading = announcementQuery.isPending;
   const isSubmittingAnnouncement = announcementMutation.isPending;
 
-  const pendingStudents = pendingStudentsQuery.data || [];
+  const pendingStudents = useMemo(
+    () => pendingStudentsQuery.data || [],
+    [pendingStudentsQuery.data],
+  );
+  const pendingDuesBreakdown = useMemo(() => {
+    const total = pendingStudents.length;
+    let unpaidCount = 0;
+    let partialCount = 0;
+    for (const s of pendingStudents) {
+      if (Number(s.totalPaid || 0) > 0) {
+        partialCount += 1;
+      } else {
+        unpaidCount += 1;
+      }
+    }
+    const radius = 36;
+    const circumference = 2 * Math.PI * radius;
+    const unpaidLen = total > 0 ? (unpaidCount / total) * circumference : 0;
+    const partialLen = total > 0 ? (partialCount / total) * circumference : 0;
+    return {
+      total,
+      unpaidCount,
+      partialCount,
+      radius,
+      circumference,
+      unpaidLen,
+      partialLen,
+    };
+  }, [pendingStudents]);
   const financialData = financialSummaryQuery.data || [];
   const financialLoading = financialSummaryQuery.isPending;
 
@@ -1123,11 +1153,16 @@ const AdminDashboard = () => {
             </div>
           </div>
 
-          <div className="lfes-panel-card">
-            <div className="lfes-dues-head">
-              <div>
-                <h4>Pending Dues</h4>
-                <p>{pendingStudents.length} students with balance</p>
+          <div className="lfes-panel-card lfes-dues-card">
+            <div className="lfes-dues-head lfes-dues-head--v2">
+              <div className="lfes-dues-title-group">
+                <span className="lfes-dues-icon-tile" aria-hidden="true">
+                  <Wallet size={21} strokeWidth={2} />
+                </span>
+                <div>
+                  <h4>Pending Dues</h4>
+                  <p>{pendingStudents.length} students with balance</p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1138,37 +1173,150 @@ const AdminDashboard = () => {
               </button>
             </div>
 
-            <div className="lfes-dues-wrap">
-              {pendingStudents.length === 0 ? (
-                <div className="lfes-due-empty">
-                  All student fees are currently cleared.
+            <div className="lfes-dues-showcase">
+              <div className="lfes-dues-visual-row">
+                {/* Dynamic Unpaid / Partial Donut Chart */}
+                <div
+                  className="lfes-dues-donut"
+                  role="img"
+                  aria-label={
+                    pendingDuesBreakdown.total === 0
+                      ? "All student fees are cleared"
+                      : `${pendingDuesBreakdown.unpaidCount} unpaid and ${pendingDuesBreakdown.partialCount} partial out of ${pendingDuesBreakdown.total} accounts`
+                  }
+                >
+                  <svg viewBox="0 0 100 100" className="lfes-dues-donut-svg">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={pendingDuesBreakdown.radius}
+                      className="lfes-dues-donut-rim"
+                    />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={pendingDuesBreakdown.radius}
+                      className="lfes-dues-donut-track"
+                    />
+                    {pendingDuesBreakdown.total === 0 ? (
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={pendingDuesBreakdown.radius}
+                        className="lfes-dues-donut-cleared"
+                      />
+                    ) : (
+                      <>
+                        {pendingDuesBreakdown.unpaidLen > 0 && (
+                          <circle
+                            cx="50"
+                            cy="50"
+                            r={pendingDuesBreakdown.radius}
+                            className="lfes-dues-donut-unpaid"
+                            strokeDasharray={`${pendingDuesBreakdown.unpaidLen} ${pendingDuesBreakdown.circumference}`}
+                            strokeDashoffset="0"
+                            transform="rotate(-90 50 50)"
+                          />
+                        )}
+                        {pendingDuesBreakdown.partialLen > 0 && (
+                          <circle
+                            cx="50"
+                            cy="50"
+                            r={pendingDuesBreakdown.radius}
+                            className="lfes-dues-donut-partial"
+                            strokeDasharray={`${pendingDuesBreakdown.partialLen} ${pendingDuesBreakdown.circumference}`}
+                            strokeDashoffset={-pendingDuesBreakdown.unpaidLen}
+                            transform="rotate(-90 50 50)"
+                          />
+                        )}
+                      </>
+                    )}
+                  </svg>
                 </div>
-              ) : (
-                pendingStudents.slice(0, 3).map((std) => (
-                  <button
-                    key={std.studentId}
-                    type="button"
-                    onClick={() =>
-                      navigate("/fees", {
-                        state: { searchStudentId: std.studentId },
-                      })
-                    }
-                    className="lfes-due-row"
-                  >
-                    <span className="lfes-due-meta">
-                      <span className="lfes-due-name">{std.fullName}</span>
-                      {std.className && (
-                        <span className="lfes-due-class">
-                          Class: {std.className}
-                        </span>
-                      )}
-                    </span>
-                    <span className="lfes-due-amt">
-                      {formatToINR(std.pendingAmount)}
-                    </span>
-                  </button>
-                ))
-              )}
+
+                {/* Soft 3D-inspired Wallet & Rupee Coin Illustration */}
+                <div className="lfes-dues-wallet-art" aria-hidden="true">
+                  <svg viewBox="0 0 120 88" fill="none">
+                    {/* Back cards peeking out */}
+                    <path
+                      d="M36 27L83 14L89 35L42 48L36 27Z"
+                      className="lfes-wallet-card-back"
+                    />
+                    <rect
+                      x="38"
+                      y="19"
+                      width="50"
+                      height="24"
+                      rx="5"
+                      className="lfes-wallet-card-front"
+                    />
+                    {/* Wallet body */}
+                    <rect
+                      x="28"
+                      y="27"
+                      width="76"
+                      height="49"
+                      rx="11"
+                      className="lfes-wallet-body"
+                    />
+                    {/* Top lip highlight */}
+                    <path
+                      d="M39 27H93C99.075 27 104 31.925 104 38V41H28V38C28 31.925 32.925 27 39 27Z"
+                      className="lfes-wallet-flap"
+                    />
+                    {/* Clasp strap */}
+                    <rect
+                      x="80"
+                      y="45"
+                      width="28"
+                      height="15"
+                      rx="7.5"
+                      className="lfes-wallet-clasp"
+                    />
+                    <circle cx="88" cy="52.5" r="3.2" className="lfes-wallet-snap" />
+                    {/* Floating Rupee Coin */}
+                    <circle cx="28" cy="63" r="18" className="lfes-wallet-coin-outer" />
+                    <circle cx="28" cy="63" r="14.2" className="lfes-wallet-coin-inner" />
+                    <text
+                      x="28"
+                      y="69"
+                      textAnchor="middle"
+                      className="lfes-wallet-rupee"
+                    >
+                      ₹
+                    </text>
+                  </svg>
+                </div>
+              </div>
+
+              <div className="lfes-dues-pills">
+                <span
+                  className="lfes-dues-pill lfes-dues-pill--unpaid"
+                  title={`Unpaid accounts: ${pendingDuesBreakdown.unpaidCount}`}
+                >
+                  Unpaid
+                </span>
+                <span
+                  className="lfes-dues-pill lfes-dues-pill--partial"
+                  title={`Partially paid accounts: ${pendingDuesBreakdown.partialCount}`}
+                >
+                  Partial
+                </span>
+                <span className="lfes-dues-pill lfes-dues-pill--accounts">
+                  {pendingDuesBreakdown.total} Accounts
+                </span>
+              </div>
+            </div>
+
+            <div className="lfes-dues-footer">
+              <button
+                type="button"
+                className="lfes-dues-open-link"
+                onClick={() => setIsPendingStudentsModalOpen(true)}
+              >
+                <span>Open Due Ledger</span>
+                <ArrowRight size={15} strokeWidth={2.2} />
+              </button>
             </div>
           </div>
         </div>
