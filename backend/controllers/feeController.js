@@ -726,11 +726,36 @@ const reverseReceipt = async (req, res, next) => {
   }
 };
 
+const waiveMonths = async (req, res, next) => {
+  try {
+    const { studentId, academicYear, months, includeTransport, reason } = req.body || {};
+    const result = await feeService.waiveSelectedMonths({
+      studentId,
+      academicYear,
+      months,
+      includeTransport: includeTransport !== false,
+      reason,
+      userId: req.user?._id,
+    });
+    return successResponse(
+      res,
+      result,
+      `${result.waivedMonths.join(', ')} waived successfully`
+    );
+  } catch (error) {
+    if (error.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
 module.exports = {
   getWhatsAppNotificationStatus,
   getFeeWaiverStudents,
   createFeeWaiver,
   deactivateFeeWaiver,
+  waiveMonths,
   getFeeDetails,
   recordPayment,
   downloadReceipt,

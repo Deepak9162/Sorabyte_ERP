@@ -23,6 +23,7 @@ const {
   getFeeWaiverStudents,
   createFeeWaiver,
   deactivateFeeWaiver,
+  waiveMonths,
   reverseReceipt,
 } = require('../controllers/feeController');
 const { protect, isAdmin } = require('../middleware/auth');
@@ -51,6 +52,7 @@ router.use(isAdmin); // Restrict to admin role for direct financial edits
 router.get('/waivers', getFeeWaiverStudents);
 router.post('/waivers', createFeeWaiver);
 router.patch('/waivers/:waiverId/deactivate', deactivateFeeWaiver);
+router.post('/waive-months', waiveMonths);
 
 // Custom Fee routes (Admin restricted)
 router.post('/custom', addCustomFee);

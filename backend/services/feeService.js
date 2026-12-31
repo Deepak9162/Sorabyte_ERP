@@ -130,7 +130,11 @@ class FeeService {
           } else {
             // It should NOT be exempted.
             // If it is currently EXEMPTED, restore it to UNPAID and set standard fees
-            if (discount >= 100) {
+            if (m.manualWaived === true) {
+              // Preserve admin-authorized per-month waivers across ledger recalculations.
+              if (m.status !== 'EXEMPTED') { m.status = 'EXEMPTED'; modified = true; }
+              if (m.amount !== 0) { m.amount = 0; modified = true; }
+            } else if (discount >= 100) {
               // Full tuition discount is a waiver, not a zero-value payment.
               // Keep real historical payments intact.
               m.amount = 0;
@@ -159,7 +163,7 @@ class FeeService {
             // Sync Transport
             if (hasSchoolBus) {
               const expectedTransportFee = student.transportFee !== undefined && student.transportFee !== null ? student.transportFee : 500;
-              if (m.transportStatus === 'EXEMPTED') {
+              if (m.transportStatus === 'EXEMPTED' && !m.manualWaived) {
                 m.transportStatus = 'UNPAID';
                 m.transportAmount = expectedTransportFee;
                 m.transportPaidAmount = 0;
@@ -409,7 +413,11 @@ class FeeService {
           transportAmount: m.transportAmount || 0,
           transportPaidAmount: m.transportPaidAmount || 0,
           transportPending: transportPending,
-          transportStatus: dynamicTransportStatus
+          transportStatus: dynamicTransportStatus,
+          manualWaived: Boolean(m.manualWaived),
+          waivedAmount: Number(m.waivedAmount || 0),
+          waiverReason: m.waiverReason || '',
+          waivedAt: m.waivedAt || null,
         });
       }
     }
@@ -1783,6 +1791,117 @@ class FeeService {
         reversalReason: tx.reversalReason,
       },
       studentDetails: updatedDetails,
+    };
+  }
+
+  /**
+   * Independently waives 1 or more selected unpaid fee months for a student
+   * directly from the Record Fee Settlement workspace. Never overwrites PAID/PARTIAL receipts.
+   */
+  async waiveSelectedMonths({ studentId, academicYear, months, includeTransport = true, reason = '', userId = null }) {
+    const validMonths = [
+      'April', 'May', 'June', 'July', 'August', 'September',
+      'October', 'November', 'December', 'January', 'February', 'March',
+    ];
+    const requested = Array.isArray(months)
+      ? [...new Set(months.map((m) => String(m || '').trim()).filter((m) => validMonths.includes(m)))]
+      : [];
+
+    if (!studentId || requested.length === 0) {
+      const err = new Error('Please select at least one valid fee month to waive.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const Student = require('../models/Student');
+    const student = await Student.findById(studentId).populate('class');
+    if (!student) {
+      const err = new Error('Student not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const targetYear = String(academicYear || student.session || '').trim();
+    const tuitionFee = student.class?.tuitionFee || 0;
+    const ledger = await this.ensureFeeLedger(student._id, targetYear, tuitionFee);
+    if (!ledger) {
+      const err = new Error('Fee ledger could not be initialized for this student.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const cleanReason = String(reason || '').trim().slice(0, 200);
+    const waivedMonths = [];
+    const skippedMonths = [];
+    let totalWaivedAmount = 0;
+
+    for (const monthName of requested) {
+      const entry = ledger.monthlyFees.find((m) => m.month === monthName);
+      if (!entry) {
+        skippedMonths.push({ month: monthName, reason: 'Month not found' });
+        continue;
+      }
+      if (entry.status === 'EXEMPTED') {
+        skippedMonths.push({ month: monthName, reason: 'Already waived' });
+        continue;
+      }
+      if (Number(entry.paidAmount || 0) > 0 || (includeTransport && Number(entry.transportPaidAmount || 0) > 0)) {
+        skippedMonths.push({ month: monthName, reason: 'Already has collected payment' });
+        continue;
+      }
+
+      const tuitionWaived = Math.max(0, Number(entry.amount || 0));
+      const transportWaived =
+        includeTransport && entry.transportStatus !== 'EXEMPTED'
+          ? Math.max(0, Number(entry.transportAmount || 0))
+          : 0;
+      const monthWaivedTotal = Math.round((tuitionWaived + transportWaived) * 100) / 100;
+
+      entry.manualWaived = true;
+      entry.status = 'EXEMPTED';
+      entry.amount = 0;
+      entry.paidAmount = 0;
+      if (includeTransport) {
+        entry.transportStatus = 'EXEMPTED';
+        entry.transportAmount = 0;
+        entry.transportPaidAmount = 0;
+      }
+      entry.waivedAmount = monthWaivedTotal;
+      entry.waiverReason = cleanReason || 'Admin fee waiver';
+      entry.waivedAt = new Date();
+      entry.waivedBy = userId || null;
+
+      waivedMonths.push(monthName);
+      totalWaivedAmount += monthWaivedTotal;
+    }
+
+    if (waivedMonths.length === 0) {
+      const err = new Error(
+        skippedMonths.length > 0
+          ? `Selected month(s) could not be waived: ${skippedMonths.map((s) => `${s.month} (${s.reason})`).join(', ')}`
+          : 'No eligible unpaid months selected for waiver.'
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    ledger.markModified('monthlyFees');
+    await ledger.save();
+
+    const adminService = require('./adminService');
+    adminService.invalidateDashboardStatsCache();
+
+    const studentDetails = await this.getStudentFeeDetails(
+      student.class._id,
+      student.rollNumber,
+      targetYear
+    );
+
+    return {
+      waivedMonths,
+      skippedMonths,
+      totalWaivedAmount: Math.round(totalWaivedAmount * 100) / 100,
+      studentDetails,
     };
   }
 }

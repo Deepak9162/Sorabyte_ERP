@@ -39,10 +39,10 @@ import Input from "../components/ui/Input";
 import Modal from "../components/ui/Modal";
 import AppCombobox from "../components/ui/AppCombobox";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { cn } from "../utils/cn";
 import { formatToINR } from "../utils/format";
 import ReceiptPreview from "../components/ui/ReceiptPreview";
-import { useAuth } from "../context/AuthContext";
 import FeeMetricCardsV3 from "../components/fee-collection-v3/FeeMetricCardsV3";
 import ClassSelectV3 from "../components/fee-collection-v3/ClassSelectV3";
 import FeeReminderModalV3 from "../components/fee-collection-v3/FeeReminderModalV3";
@@ -148,12 +148,12 @@ const FeeCollection = () => {
   const [isSavingCustomFee, setIsSavingCustomFee] = useState(false);
   const [selectedCustomFees, setSelectedCustomFees] = useState([]);
   const [deletingCustomFeeId, setDeletingCustomFeeId] = useState(null);
-  const [showFeeWaiverPanel, setShowFeeWaiverPanel] = useState(false);
-  const [waiverAcademicYear, setWaiverAcademicYear] = useState(academicYear);
-  const [waiverSearch, setWaiverSearch] = useState("");
-  const [feeWaiverRows, setFeeWaiverRows] = useState([]);
-  const [feeWaiverSummary, setFeeWaiverSummary] = useState({ originalFeeAmount: 0, waivedAmount: 0, payableAmount: 0 });
-  const [feeWaiverLoading, setFeeWaiverLoading] = useState(false);
+  const [feeWaiverRows] = useState([]);
+  const [isWaiveModalOpen, setIsWaiveModalOpen] = useState(false);
+  const [waiveMonthsSelected, setWaiveMonthsSelected] = useState([]);
+  const [waiveIncludeTransport, setWaiveIncludeTransport] = useState(true);
+  const [waiveReason, setWaiveReason] = useState("");
+  const [isSubmittingWaive, setIsSubmittingWaive] = useState(false);
 
   // Persist active Fee Collection workspace state across page switches
   useEffect(() => {
@@ -186,13 +186,6 @@ const FeeCollection = () => {
     classSummary,
     schoolStats,
   ]);
-  const [feeWaiverError, setFeeWaiverError] = useState("");
-  const [waiverCandidates, setWaiverCandidates] = useState([]);
-  const [waiverStudentId, setWaiverStudentId] = useState("");
-  const [waiverEffectiveFrom, setWaiverEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
-  const [waiverEffectiveUntil, setWaiverEffectiveUntil] = useState("");
-  const [waiverRemarks, setWaiverRemarks] = useState("");
-  const [savingFeeWaiver, setSavingFeeWaiver] = useState(false);
   const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
 
   useEffect(() => {
@@ -955,62 +948,76 @@ const FeeCollection = () => {
     };
   }, [selectedClass, classSummary, schoolStats, pendingStudents, classPendingStudents]);
 
-  const loadFeeWaivers = async () => {
-    setFeeWaiverLoading(true);
-    setFeeWaiverError("");
-    try {
-      const res = await api.get("/fees/waivers", { params: { academicYear: waiverAcademicYear, search: waiverSearch } });
-      if (res.data.success) {
-        setFeeWaiverRows(res.data.data.students || []);
-        setFeeWaiverSummary(res.data.data.summary || { originalFeeAmount: 0, waivedAmount: 0, payableAmount: 0 });
-      }
-    } catch (error) {
-      const message = error.response?.data?.message || "Unable to load fee-waiver students";
-      setFeeWaiverError(message);
-      addToast(message, "error");
-    } finally { setFeeWaiverLoading(false); }
+  const openIndependentWaiveModal = () => {
+    const eligible = (student?.ledger?.monthlyBreakdown || [])
+      .filter((m) => m.status !== "PAID" && m.status !== "EXEMPTED" && Number(m.paidAmount || 0) <= 0)
+      .map((m) => m.month);
+    const preselected = selectedMonths.filter((m) => eligible.includes(m));
+    setWaiveMonthsSelected(preselected);
+    setWaiveIncludeTransport(Boolean(student?.transportMode === "School Bus" && includeTransport));
+    setWaiveReason("");
+    setIsWaiveModalOpen(true);
   };
 
-  const openFeeWaiverPanel = async () => {
-    const nextOpen = !showFeeWaiverPanel;
-    setShowFeeWaiverPanel(nextOpen);
-    if (!nextOpen) return;
-    loadFeeWaivers();
-    if (String(user?.role || "").toLowerCase() === "admin" && waiverCandidates.length === 0) {
-      try {
-        const res = await api.get("/students", { params: { limit: 1000, isActive: "true" } });
-        if (res.data.success) setWaiverCandidates(res.data.data.students || []);
-      } catch { addToast("Unable to load students for fee-waiver entry", "error"); }
+  const toggleWaiveMonth = (monthName) => {
+    setWaiveMonthsSelected((prev) =>
+      prev.includes(monthName) ? prev.filter((m) => m !== monthName) : [...prev, monthName]
+    );
+  };
+
+  const handleConfirmWaiveMonths = async () => {
+    if (!student?.id) return;
+    if (waiveMonthsSelected.length === 0) {
+      addToast("Please select at least one unpaid month to waive.", "warning");
+      return;
+    }
+    setIsSubmittingWaive(true);
+    try {
+      const res = await api.post("/fees/waive-months", {
+        studentId: student.id,
+        academicYear,
+        months: waiveMonthsSelected,
+        includeTransport: student.transportMode === "School Bus" ? waiveIncludeTransport : false,
+        reason: waiveReason,
+      });
+      if (res.data?.success) {
+        const updated = res.data.data?.studentDetails;
+        if (updated?.student) {
+          const { student: sData, feeSummary, ledger, transactions: txs } = updated;
+          setStudent((prev) => ({
+            ...prev,
+            id: sData._id,
+            name: sData.fullName,
+            admissionNumber: sData.admissionNumber,
+            rollNumber: sData.rollNumber,
+            fatherName: sData.fatherName,
+            phone: sData.phone,
+            section: sData.section,
+            totalFee: feeSummary.totalFee,
+            paidFee: feeSummary.paidFee,
+            dueFee: feeSummary.dueFee,
+            upcomingFee: feeSummary.upcomingFee || 0,
+            class: sData.class?.name || sData.class,
+            ledger,
+            transportMode: sData.transportMode || "Private",
+            transportFee: sData.transportFee || 0,
+          }));
+          if (Array.isArray(txs)) setTransactions(txs);
+          const remaining = selectedMonths.filter((m) => !waiveMonthsSelected.includes(m));
+          setSelectedMonths(remaining);
+        }
+        setIsWaiveModalOpen(false);
+        setWaiveMonthsSelected([]);
+        setWaiveReason("");
+        addToast(res.data.message || "Selected month(s) waived successfully!", "success");
+      }
+    } catch (error) {
+      addToast(error.response?.data?.message || "Failed to waive selected months.", "error");
+    } finally {
+      setIsSubmittingWaive(false);
     }
   };
 
-  const deactivateFullFeeWaiver = async (waiverId) => {
-    try {
-      await api.patch(`/fees/waivers/${waiverId}/deactivate`);
-      addToast("Fee waiver marked inactive", "success");
-      await loadFeeWaivers();
-    } catch (error) { addToast(error.response?.data?.message || "Unable to deactivate waiver", "error"); }
-  };
-
-  const saveFullFeeWaiver = async (event) => {
-    event.preventDefault();
-    if (!waiverStudentId || !waiverEffectiveFrom) { addToast("Select a student and effective-from date", "warning"); return; }
-    setSavingFeeWaiver(true);
-    try {
-      await api.post("/fees/waivers", {
-        studentId: waiverStudentId,
-        academicYear: waiverAcademicYear,
-        effectiveFrom: waiverEffectiveFrom,
-        effectiveUntil: waiverEffectiveUntil || null,
-        remarks: waiverRemarks,
-      });
-      addToast("100% full fee waiver recorded successfully", "success");
-      setWaiverStudentId(""); setWaiverEffectiveUntil(""); setWaiverRemarks("");
-      await loadFeeWaivers();
-    } catch (error) {
-      addToast(error.response?.data?.message || "Unable to save fee waiver", "error");
-    } finally { setSavingFeeWaiver(false); }
-  };
   const activeClassLabel = (() => {
     if (!selectedClass) return "All classes";
     const match = classes.find((c) => String(c._id) === String(selectedClass));
@@ -1040,16 +1047,6 @@ const FeeCollection = () => {
             >
               Due date: {monthlyFeeDueDate || 10}th of month
             </button>
-            {String(user?.role || "").toLowerCase() === "admin" && (
-              <button
-                type="button"
-                onClick={openFeeWaiverPanel}
-                className={cn("fc-v3-pill cursor-pointer", showFeeWaiverPanel && "is-active")}
-              >
-                <ShieldCheck size={13} />
-                <span>100% Fee Waiver</span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -1075,36 +1072,7 @@ const FeeCollection = () => {
 
         <div className="space-y-5">
 
-                {showFeeWaiverPanel && (
-          <section className="rounded-2xl border border-orange-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div><h3 className="text-sm font-black text-slate-900 flex items-center gap-2"><ShieldCheck size={17} className="text-orange-600" /> 100% Fee Waiver Students</h3><p className="text-xs text-slate-500 mt-1">Active full waivers only - Academic session {waiverAcademicYear}</p></div>
-              <div className="flex flex-wrap items-center gap-2"><select value={waiverAcademicYear} onChange={(e) => { setWaiverAcademicYear(e.target.value); setWaiverEffectiveFrom(`${e.target.value.split("-")[0]}-04-01`); setWaiverEffectiveUntil(""); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"><option value="2025-2026">2025-2026</option><option value="2026-2027">2026-2027</option><option value="2027-2028">2027-2028</option></select><input value={waiverSearch} onChange={(e) => setWaiverSearch(e.target.value)} placeholder="Search students..." className="w-36 sm:w-48 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button onClick={loadFeeWaivers} className="text-xs font-bold text-orange-700 hover:underline">Search / Refresh</button></div>
-            </div>
-            {String(user?.role || "").toLowerCase() === "admin" && (
-              <form onSubmit={saveFullFeeWaiver} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 rounded-xl bg-orange-50/60 border border-orange-100 p-3">
-                <select value={waiverStudentId} onChange={(e) => setWaiverStudentId(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs min-w-0" required>
-                  <option value="">Select student to grant waiver</option>
-                  {waiverCandidates.filter((item) => item.session === waiverAcademicYear).map((item) => <option key={item._id} value={item._id}>{item.fullName} - {item.admissionNumber} - {item.className}-{item.section}</option>)}
-                </select>
-                <input type="date" value={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveFrom(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" required />
-                <input type="date" value={waiverEffectiveUntil} min={waiverEffectiveFrom} onChange={(e) => setWaiverEffectiveUntil(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" aria-label="Effective until (optional)" />
-                <input value={waiverRemarks} onChange={(e) => setWaiverRemarks(e.target.value)} placeholder="Remarks (optional)" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" />
-                <button disabled={savingFeeWaiver} className="rounded-lg bg-[#062E54] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{savingFeeWaiver ? "Saving�" : "Grant 100% Waiver"}</button>
-              </form>
-            )}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-              <div className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Total students</span><p className="text-lg font-black">{feeWaiverRows.length}</p></div>
-              <div className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-500">Original fee</span><p className="text-sm font-black">{formatToINR(feeWaiverSummary.originalFeeAmount || 0)}</p></div>
-              <div className="rounded-lg bg-orange-50 p-3"><span className="text-[10px] text-orange-700">Fee concession</span><p className="text-sm font-black text-orange-700">{formatToINR(feeWaiverSummary.waivedAmount || 0)}</p></div>
-              <div className="rounded-lg bg-emerald-50 p-3"><span className="text-[10px] text-emerald-700">Total payable</span><p className="text-sm font-black text-emerald-700">{formatToINR(feeWaiverSummary.payableAmount || 0)}</p></div>
-            </div>
-            {feeWaiverLoading ? <p className="py-5 text-center text-xs text-slate-500">Loading fee-waiver records...</p> : feeWaiverError ? <p role="alert" className="py-5 text-center text-xs text-rose-600">{feeWaiverError}</p> : feeWaiverRows.length === 0 ? <p className="py-5 text-center text-xs text-slate-500">No students found with an active 100% fee waiver.</p> : (
-              <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="p-3">Student</th><th className="p-3">Admission No.</th><th className="p-3">Class</th><th className="p-3">Father</th><th className="p-3">Contact</th><th className="p-3 text-right">Original fee</th><th className="p-3 text-right">Concession</th><th className="p-3 text-right">Waived</th><th className="p-3 text-right">Payable</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{feeWaiverRows.map((row) => <tr key={row.waiverId}><td className="p-3 font-bold text-slate-800">{row.studentName}</td><td className="p-3">{row.admissionNumber}</td><td className="p-3">{row.className}-{row.section}</td><td className="p-3">{row.fatherName}</td><td className="p-3">{row.contactNumber}</td><td className="p-3 text-right">{formatToINR(row.originalFeeAmount)}</td><td className="p-3 text-right">100%</td><td className="p-3 text-right text-orange-700">{formatToINR(row.waivedAmount)}</td><td className="p-3 text-right text-emerald-700">{formatToINR(row.payableAmount)}</td><td className="p-3"><span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">{row.status}</span></td><td className="p-3"><button onClick={() => deactivateFullFeeWaiver(row.waiverId)} className="font-bold text-rose-600 hover:underline">Deactivate</button></td></tr>)}</tbody></table></div>
-            )}
-          </section>
-        )}
-{/* 3. MAIN WORKSPACE CONTAINER */}
+                {/* 3. MAIN WORKSPACE CONTAINER */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
           {/* Mobile Filter Toggle button */}
@@ -2057,17 +2025,12 @@ const FeeCollection = () => {
                         </div>
                       )}
 
-                      {/* Waive Fee Pill + Suggested Info Banner (v3 Image 1 match) */}
+                      {/* Independent Waive Fee Button + Suggested Info Banner */}
                       <div className="space-y-2.5">
                         {String(user?.role || "").toLowerCase() === "admin" && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setWaiverStudentId(student?.id || "");
-                              setShowFeeWaiverPanel(true);
-                              if (typeof loadFeeWaivers === "function") loadFeeWaivers();
-                              window.scrollTo({ top: 0, behavior: "smooth" });
-                            }}
+                            onClick={openIndependentWaiveModal}
                             className="fc-v3-soft-btn w-full h-[46px]"
                           >
                             <span className="w-7 h-7 rounded-full bg-[#efe8ff] text-[#6d45d8] text-[13px] font-extrabold inline-flex items-center justify-center shrink-0">
@@ -2118,35 +2081,35 @@ const FeeCollection = () => {
                         </div>
                       )}
 
-                      {/* Amount & Mode Selector Row */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                      {/* Amount & Mode Selector Row (stacked so all 5 pills align neatly) */}
+                      <div className="flex flex-col gap-4">
                         
                         {/* Amount Entry Input */}
                         <div className="space-y-1.5">
-                          <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest ml-1">Amount Received *</label>
+                          <label className="text-[10.5px] font-bold text-zinc-400 uppercase tracking-widest ml-0.5">Amount Received *</label>
                           <div className="relative">
                             <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-zinc-400 text-xs">₹</span>
                             <input
                               type="number"
                               value={amount}
                               onChange={(e) => setAmount(e.target.value)}
-                              className="w-full pl-8 pr-4 py-3.5 bg-zinc-50/50 border border-zinc-200 rounded-2xl text-xs font-bold text-zinc-900 focus:ring-4 focus:ring-orange-100 focus:bg-white outline-none transition-all"
+                              className="w-full pl-8 pr-4 py-3 bg-zinc-50/50 border border-zinc-200 rounded-2xl text-xs font-bold text-zinc-900 focus:ring-4 focus:ring-orange-100 focus:bg-white outline-none transition-all min-h-[44px]"
                               placeholder="0.00"
                             />
                           </div>
                         </div>
 
-                        {/* Payment Mode Selector Pills (v3 style) */}
+                        {/* Payment Mode Selector Pills (responsive single row on sm+, balanced grid on mobile) */}
                         <div className="space-y-1.5">
                           <label className="text-[10.5px] font-bold text-[#53617b] uppercase tracking-widest ml-0.5">Payment Method *</label>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                             {["CASH", "UPI", "CARD", "BANK", "ONLINE"].map((mode) => (
                               <button
                                 key={mode}
                                 type="button"
                                 onClick={() => setPaymentMode(mode)}
                                 className={cn(
-                                  "py-2 px-3.5 rounded-xl border text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer text-center min-h-[40px]",
+                                  "w-full py-2.5 px-2 rounded-xl border text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer text-center min-h-[42px] whitespace-nowrap",
                                   paymentMode === mode
                                     ? "bg-[#eef2ff] border-[#4569ea] text-[#2354c4] shadow-sm ring-1 ring-[#c8d5fa]"
                                     : "bg-white border-[#dbe1ef] text-[#394464] hover:border-[#b7c5e8] hover:bg-[#f7f9ff]"
@@ -2559,7 +2522,8 @@ const FeeCollection = () => {
                         (w) =>
                           String(w.admissionNumber || "") === String(student.admissionNumber || "") ||
                           String(w.studentId || "") === String(student.id || "")
-                      ).length
+                      ).length +
+                      (student.ledger?.monthlyBreakdown || []).filter((m) => m.manualWaived).length
                     })`,
                   },
                   { id: "ALL", label: "All activity" },
@@ -2618,16 +2582,39 @@ const FeeCollection = () => {
                         minute: "2-digit",
                       }),
                     }));
-                    const waiverEvents = studentWaivers.map((w, idx) => ({
-                      key: `waiv-${w.waiverId || idx}`,
-                      kind: "WAIVER",
-                      timestamp: new Date(w.createdAt || w.effectiveFrom || Date.now()).getTime() || 0,
-                      month: w.academicYear || academicYear,
-                      activity: "Waiver (100%)",
-                      amount: w.waivedAmount || 0,
-                      ref: w.remarks || "Authorized fee waiver",
-                      recorded: w.effectiveFrom || "Active",
-                    }));
+                    const monthlyWaiverEvents = (student.ledger?.monthlyBreakdown || [])
+                      .filter((m) => m.manualWaived)
+                      .map((m) => ({
+                        key: `mwaiv-${m.month}`,
+                        kind: "WAIVER",
+                        timestamp: m.waivedAt ? new Date(m.waivedAt).getTime() : 0,
+                        month: m.month,
+                        activity: "Month Waived",
+                        amount: Number(m.waivedAmount || 0),
+                        ref: m.waiverReason || "Admin fee waiver",
+                        recorded: m.waivedAt
+                          ? new Date(m.waivedAt).toLocaleString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              day: "2-digit",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "Waived",
+                      }));
+                    const waiverEvents = [
+                      ...monthlyWaiverEvents,
+                      ...studentWaivers.map((w, idx) => ({
+                        key: `waiv-${w.waiverId || idx}`,
+                        kind: "WAIVER",
+                        timestamp: new Date(w.createdAt || w.effectiveFrom || Date.now()).getTime() || 0,
+                        month: w.academicYear || academicYear,
+                        activity: "Waiver (100%)",
+                        amount: w.waivedAmount || 0,
+                        ref: w.remarks || "Authorized fee waiver",
+                        recorded: w.effectiveFrom || "Active",
+                      })),
+                    ];
 
                     const rows =
                       activityTab === "PAYMENTS"
@@ -3223,6 +3210,188 @@ const FeeCollection = () => {
           if (typeof fetchMonthlySummary === "function") fetchMonthlySummary();
         }}
       />
+
+      {/* Independent Multi-Month Fee Waiver Modal */}
+      {isWaiveModalOpen && student && (
+        <Modal
+          isOpen={isWaiveModalOpen}
+          onClose={() => !isSubmittingWaive && setIsWaiveModalOpen(false)}
+          title="Waive Selected Fee Month(s)"
+        >
+          <div className="space-y-4">
+            <div
+              className="rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+              style={{
+                background: "var(--bg-inset)",
+                border: "1px solid var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <div>
+                <p className="font-bold text-sm" style={{ color: "var(--text-primary)" }}>
+                  {student.name}
+                </p>
+                <p>
+                  {student.class} · Roll {student.rollNumber} · {academicYear}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#4569ea]/15 text-[#6c8cff]">
+                {waiveMonthsSelected.length} month{waiveMonthsSelected.length === 1 ? "" : "s"} selected
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Select month(s) to waive
+                </label>
+                <span className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                  Tap 1, 2, 3 or more unpaid months
+                </span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {[...(student.ledger?.monthlyBreakdown || [])]
+                  .sort((a, b) => academicMonthOrder.indexOf(a.month) - academicMonthOrder.indexOf(b.month))
+                  .map((m) => {
+                    const isPaid = m.status === "PAID" || Number(m.paidAmount || 0) > 0;
+                    const isWaived = m.status === "EXEMPTED";
+                    const disabled = isPaid || isWaived;
+                    const picked = waiveMonthsSelected.includes(m.month);
+
+                    return (
+                      <button
+                        key={m.month}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => toggleWaiveMonth(m.month)}
+                        className={cn(
+                          "rounded-xl px-2 py-2.5 text-xs font-bold border transition-all text-center",
+                          disabled && "opacity-45 cursor-not-allowed",
+                          !disabled && "cursor-pointer",
+                          picked
+                            ? "bg-[#4569ea] text-white border-[#4569ea] shadow-sm"
+                            : ""
+                        )}
+                        style={
+                          picked
+                            ? undefined
+                            : {
+                                background: "var(--bg-inset)",
+                                borderColor: "var(--border-subtle)",
+                                color: "var(--text-primary)",
+                              }
+                        }
+                      >
+                        <div>{m.month.slice(0, 3).toUpperCase()}</div>
+                        <div className="text-[9.5px] font-medium opacity-80 mt-0.5">
+                          {isWaived ? "Waived" : isPaid ? "Paid" : formatToINR(Number(m.amount || 0))}
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {student.transportMode === "School Bus" && (
+              <label
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold cursor-pointer select-none"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={waiveIncludeTransport}
+                  onChange={(e) => setWaiveIncludeTransport(e.target.checked)}
+                  className="w-4 h-4 accent-[#4569ea]"
+                />
+                <span>
+                  Also waive transport fee ({formatToINR(student.transportFee || 0)} / month)
+                </span>
+              </label>
+            )}
+
+            <div className="space-y-1.5">
+              <label
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Reason / Remarks (optional)
+              </label>
+              <input
+                type="text"
+                value={waiveReason}
+                onChange={(e) => setWaiveReason(e.target.value)}
+                placeholder="e.g. Principal approved 2-month fee waiver"
+                className="w-full rounded-xl px-3 py-2.5 text-xs outline-none"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </div>
+
+            {(() => {
+              const totalWaive = (student.ledger?.monthlyBreakdown || [])
+                .filter((m) => waiveMonthsSelected.includes(m.month))
+                .reduce((sum, m) => {
+                  const tuition = Math.max(0, Number(m.amount || 0));
+                  const trans =
+                    student.transportMode === "School Bus" && waiveIncludeTransport && m.transportStatus !== "EXEMPTED"
+                      ? Math.max(0, Number(m.transportAmount || 0))
+                      : 0;
+                  return sum + tuition + trans;
+                }, 0);
+
+              return (
+                <div
+                  className="rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs"
+                  style={{
+                    background: "rgba(69, 105, 234, 0.12)",
+                    border: "1px solid rgba(69, 105, 234, 0.28)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <span className="font-semibold">Total amount to be waived</span>
+                  <span className="text-sm font-black text-[#6c8cff]">{formatToINR(totalWaive)}</span>
+                </div>
+              );
+            })()}
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSubmittingWaive}
+                onClick={() => setIsWaiveModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingWaive || waiveMonthsSelected.length === 0}
+                onClick={handleConfirmWaiveMonths}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#4569ea] hover:bg-[#3858cf] disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmittingWaive
+                  ? "Waiving..."
+                  : `Waive ${waiveMonthsSelected.length} Month${waiveMonthsSelected.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       </div>
     </div>
   );

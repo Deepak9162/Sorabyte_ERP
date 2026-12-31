@@ -57,6 +57,29 @@ const feeLedgerSchema = new mongoose.Schema(
           enum: ["PAID", "PARTIAL", "UNPAID", "EXEMPTED"],
           default: "UNPAID",
         },
+        manualWaived: {
+          type: Boolean,
+          default: false,
+        },
+        waivedAmount: {
+          type: Number,
+          default: 0,
+          min: [0, 'Waived amount cannot be negative'],
+        },
+        waiverReason: {
+          type: String,
+          trim: true,
+          default: '',
+        },
+        waivedAt: {
+          type: Date,
+          default: null,
+        },
+        waivedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+          default: null,
+        },
       },
     ],
     customFees: [

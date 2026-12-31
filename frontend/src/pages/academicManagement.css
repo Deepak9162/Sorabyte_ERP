@@ -1620,8 +1620,12 @@
   .am-csm-right {
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
     gap: 0.55rem;
+  }
+  .am-csm-right .am-btn-hero {
+    width: 100%;
+    justify-content: center;
   }
   .am-csm-tabs {
     width: 100%;
@@ -1631,12 +1635,6 @@
   .am-csm-tab {
     padding: 0.48rem 0.45rem;
     font-size: 0.74rem;
-  }
-}
-
-@media (max-width: 390px) {
-  .am-csm-right {
-    grid-template-columns: 1fr;
   }
 }
 
