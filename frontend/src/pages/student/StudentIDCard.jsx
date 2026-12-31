@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  Download,
   FileText,
   Printer,
   Scissors,
@@ -14,6 +15,8 @@ import { resolveStudentPhotoUrl } from "../../utils/imageUtils";
 import { StudentIdCardCR80 } from "../../components/id-cards/ApprovedIdCard";
 import {
   exportSingleCardPdf,
+  exportSingleCardPng,
+  formatSchoolLocation,
   printCardElements,
 } from "../../utils/idCardExport";
 import "../../components/id-cards/idCardApproved.css";
@@ -41,7 +44,11 @@ const extractStudentProps = (student, photoUrl, qrDataUrl) => {
       "",
     fatherName:
       contact?.fatherName || personal?.fatherName || student?.fatherName || "",
+    motherName:
+      contact?.motherName || personal?.motherName || student?.motherName || "",
     dob: personal?.dob || student?.dob || null,
+    bloodGroup:
+      personal?.bloodGroup || student?.bloodGroup || "",
     phone:
       contact?.phone ||
       personal?.phone ||
@@ -64,13 +71,32 @@ const StudentIDCard = () => {
   const [issuedQrUrl, setIssuedQrUrl] = useState("");
   const [issuingQr, setIssuingQr] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [showSlotGuide, setShowSlotGuide] = useState(true);
+  const [showSlotGuide, setShowSlotGuide] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [photoUrl, setPhotoUrl] = useState("");
+  const [schoolInfo, setSchoolInfo] = useState({});
 
   const apiHost = api.defaults.baseURL
     ? api.defaults.baseURL.replace(/\/api\/?$/, "")
     : "";
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/settings/institute-profile")
+      .then((res) => {
+        if (!active || !res?.data?.data) return;
+        const data = res.data.data;
+        setSchoolInfo({
+          schoolName: data.schoolName || undefined,
+          city: data.address ? formatSchoolLocation(data.address) : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchStudent = async () => {
@@ -107,6 +133,25 @@ const StudentIDCard = () => {
     fetchStudent();
   }, [studentId, apiHost, addToast]);
 
+  const handleExportPNG = async () => {
+    const node = document.getElementById("lfes-student-id-card-preview");
+    if (!node || !student) return;
+    setExporting(true);
+    try {
+      const adm =
+        student.personalDetails?.admissionNumber ||
+        student.personalDetails?.studentId ||
+        "Student";
+      await exportSingleCardPng(node, `LFES_Student_ID_${adm}.png`);
+      addToast("Student ID Card PNG downloaded!", "success");
+    } catch (err) {
+      console.error(err);
+      addToast("Failed to export PNG", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleExportPDF = async () => {
     const node = document.getElementById("lfes-student-id-card-preview");
     if (!node || !student) return;
@@ -117,7 +162,7 @@ const StudentIDCard = () => {
         student.personalDetails?.studentId ||
         "Student";
       await exportSingleCardPdf(node, `LFES_Student_ID_${adm}.pdf`);
-      addToast("CR80 Student ID Card PDF downloaded!", "success");
+      addToast("Student ID Card PDF downloaded!", "success");
     } catch (err) {
       console.error(err);
       addToast("Failed to export PDF", "error");
@@ -231,12 +276,21 @@ const StudentIDCard = () => {
           </button>
           <button
             type="button"
+            onClick={handleExportPNG}
+            disabled={exporting}
+            className="lfes-idm-btn lfes-idm-btn--soft"
+          >
+            <Download size={15} />
+            <span>Download PNG</span>
+          </button>
+          <button
+            type="button"
             onClick={handleExportPDF}
             disabled={exporting}
             className="lfes-idm-btn lfes-idm-btn--soft"
           >
             <FileText size={15} />
-            <span>Export CR80 PDF</span>
+            <span>Export PDF</span>
           </button>
           <button
             type="button"
@@ -252,14 +306,14 @@ const StudentIDCard = () => {
 
       <div className="lfes-idm-card-panel" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="lfes-idm-preview-head">
-          <h2>Approved CR80 Portrait (54 × 85.6 mm)</h2>
+          <h2>Student ID Card Preview (2:3 Print Ratio)</h2>
           <div className="lfes-idm-toggle-row">
             <button
               type="button"
               className={`lfes-idm-toggle-chip ${showSlotGuide ? "is-on" : ""}`}
               onClick={() => setShowSlotGuide((v) => !v)}
             >
-              <Scissors size={11} /> Slot Guide
+              <Scissors size={11} /> Trim Guide
             </button>
             <button
               type="button"
@@ -275,6 +329,7 @@ const StudentIDCard = () => {
           <StudentIdCardCR80
             id="lfes-student-id-card-preview"
             {...cardProps}
+            {...schoolInfo}
             showSlotGuide={showSlotGuide}
             scale={zoomed ? 1.15 : 1}
           />

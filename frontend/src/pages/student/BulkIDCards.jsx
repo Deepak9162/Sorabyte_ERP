@@ -7,6 +7,7 @@ import { resolveStudentPhotoUrl } from "../../utils/imageUtils";
 import { StudentIdCardCR80 } from "../../components/id-cards/ApprovedIdCard";
 import {
   exportBulkCardsPdf,
+  formatSchoolLocation,
   printCardElements,
 } from "../../utils/idCardExport";
 import "../../components/id-cards/idCardApproved.css";
@@ -21,10 +22,29 @@ const BulkIDCards = () => {
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [progressText, setProgressText] = useState("");
+  const [schoolInfo, setSchoolInfo] = useState({});
 
   const apiHost = api.defaults.baseURL
     ? api.defaults.baseURL.replace(/\/api\/?$/, "")
     : "";
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/settings/institute-profile")
+      .then((res) => {
+        if (!active || !res?.data?.data) return;
+        const data = res.data.data;
+        setSchoolInfo({
+          schoolName: data.schoolName || undefined,
+          city: data.address ? formatSchoolLocation(data.address) : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchStudentsBatch = async () => {
@@ -131,7 +151,7 @@ const BulkIDCards = () => {
           <div>
             <h1 style={{ fontSize: 18 }}>Bulk Student ID Cards ({students.length})</h1>
             <p>
-              {progressText || "Approved CR80 Forest Green design · A4 9-Up PDF ready."}
+              {progressText || "Original ID Card artwork · 2:3 print ratio · A4 9-Up PDF ready."}
             </p>
           </div>
         </div>
@@ -200,7 +220,9 @@ const BulkIDCards = () => {
                 ""
               }
               fatherName={contact?.fatherName || personal?.fatherName || student?.fatherName || ""}
+              motherName={contact?.motherName || personal?.motherName || student?.motherName || ""}
               dob={personal?.dob || student?.dob || null}
+              bloodGroup={personal?.bloodGroup || student?.bloodGroup || ""}
               phone={
                 contact?.phone ||
                 personal?.phone ||
@@ -211,7 +233,9 @@ const BulkIDCards = () => {
               address={contact?.address || personal?.address || student?.address || ""}
               photoUrl={photoUrl}
               qrDataUrl={rawQr}
-              showSlotGuide={true}
+              {...schoolInfo}
+              showSlotGuide={false}
+              width={290}
             />
           );
         })}

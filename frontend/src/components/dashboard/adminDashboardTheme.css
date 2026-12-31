@@ -517,6 +517,37 @@ body.lfes-admin-active > [role="listbox"] {
   color: #ffffff;
 }
 
+/* Smooth rotating chevron */
+.lfes-nav-chevron {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lfes-nav-group-toggle.is-open .lfes-nav-chevron {
+  transform: rotate(180deg);
+}
+
+/* Smooth GPU-friendly Grid accordion (works for ANY submenu height) */
+.lfes-nav-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
+  pointer-events: none;
+}
+
+.lfes-nav-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lfes-nav-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 .lfes-nav-submenu {
   --lfes-tree-line: rgba(115, 123, 145, 0.36);
   position: relative;
@@ -543,16 +574,33 @@ body.lfes-admin-active > [role="listbox"] {
   color: var(--lfes-text-secondary);
   text-decoration: none;
   border: 1px solid transparent;
-  transition: background 0.15s ease, color 0.15s ease;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: 0ms, 0ms, 0ms, 0ms;
 }
 
-/* Continuous vertical tree line directly beneath the parent menu icon */
+.lfes-nav-collapse.is-open .lfes-nav-subitem {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay:
+    0ms,
+    0ms,
+    calc(var(--lfes-sub-idx, 0) * 35ms + 30ms),
+    calc(var(--lfes-sub-idx, 0) * 35ms + 30ms);
+}
+
+/* Seamless continuous vertical tree line directly beneath the parent menu icon */
 .lfes-nav-subitem::before {
   content: "";
   position: absolute;
   left: -12px;
-  top: -3px;
-  bottom: -3px;
+  top: -4px;
+  bottom: -4px;
   width: 0;
   border-left: 1.5px solid var(--lfes-tree-line);
   pointer-events: none;
@@ -561,19 +609,26 @@ body.lfes-admin-active > [role="listbox"] {
 /* Smooth rounded L-curve ending cleanly at the last submenu item (YouTube-style) */
 .lfes-nav-subitem:last-child::before {
   bottom: auto;
-  height: calc(50% + 4px);
+  height: calc(50% + 5px);
   width: 9px;
   border-bottom: 1.5px solid var(--lfes-tree-line);
   border-bottom-left-radius: 9px;
 }
 
-/* Slightly shorten top start on the first item so it sits cleanly below parent row */
 .lfes-nav-subitem:first-child::before {
-  top: 0;
+  top: -2px;
 }
 
 .lfes-nav-subitem:first-child:last-child::before {
-  height: 50%;
+  height: calc(50% + 3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lfes-nav-chevron,
+  .lfes-nav-collapse,
+  .lfes-nav-subitem {
+    transition: none !important;
+  }
 }
 
 .lfes-nav-subdot {
@@ -630,6 +685,7 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-sidebar.collapsed .lfes-nav-group-toggle,
+.lfes-sidebar.collapsed .lfes-nav-collapse,
 .lfes-sidebar.collapsed .lfes-nav-submenu {
   display: none;
 }

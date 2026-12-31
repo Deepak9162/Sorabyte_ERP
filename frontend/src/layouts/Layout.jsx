@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  ChevronUp,
   Bell,
   User as UserIcon,
   BarChart3,
@@ -776,7 +775,7 @@ const Layout = ({ children }) => {
                     {(isSidebarOpen || isMobileMenuOpen) && (
                       <button
                         type="button"
-                        className="lfes-nav-group-toggle"
+                        className={cn("lfes-nav-group-toggle", isExpanded && "is-open")}
                         aria-label={isExpanded ? `Collapse ${item.label}` : `Expand ${item.label}`}
                         aria-expanded={isExpanded}
                         onClick={(e) => {
@@ -787,43 +786,54 @@ const Layout = ({ children }) => {
                           }));
                         }}
                       >
-                        {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        <ChevronDown size={15} className="lfes-nav-chevron" />
                       </button>
                     )}
                   </div>
 
-                  {showExpanded && (
-                    <div className="lfes-nav-submenu" role="group" aria-label={`${item.label} submenu`}>
-                      {visibleChildren.map((child) => {
-                        const isActiveChild = location.pathname === child.path;
-                        return (
-                          <Link
-                            key={child.id}
-                            to={child.path}
-                            onMouseEnter={() => prefetchRoute(child.path)}
-                            onFocus={() => prefetchRoute(child.path)}
-                            onTouchStart={() => prefetchRoute(child.path)}
-                            onClick={() => setIsMobileMenuOpen(false)}
-                            className={cn(
-                              "lfes-nav-subitem",
-                              isActiveChild && "active",
-                            )}
-                          >
-                            <span className="lfes-nav-subdot" aria-hidden="true" />
-                            <child.icon size={15} strokeWidth={1.9} />
-                            <span className="lfes-nav-label">{child.label}</span>
-                            {child.id === "admissions" && pendingAdmissionsCount > 0 && (
-                              <span
-                                className="lfes-nav-badge-dot lfes-nav-badge-dot--sub"
-                                title={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
-                                aria-label={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
-                              />
-                            )}
-                          </Link>
-                        );
-                      })}
+                  <div
+                    className={cn("lfes-nav-collapse", showExpanded && "is-open")}
+                    aria-hidden={!showExpanded}
+                  >
+                    <div className="lfes-nav-collapse-inner">
+                      <div
+                        className="lfes-nav-submenu"
+                        role="group"
+                        aria-label={`${item.label} submenu`}
+                      >
+                        {visibleChildren.map((child, childIdx) => {
+                          const isActiveChild = location.pathname === child.path;
+                          return (
+                            <Link
+                              key={child.id}
+                              to={child.path}
+                              tabIndex={showExpanded ? 0 : -1}
+                              style={{ "--lfes-sub-idx": childIdx }}
+                              onMouseEnter={() => prefetchRoute(child.path)}
+                              onFocus={() => prefetchRoute(child.path)}
+                              onTouchStart={() => prefetchRoute(child.path)}
+                              onClick={() => setIsMobileMenuOpen(false)}
+                              className={cn(
+                                "lfes-nav-subitem",
+                                isActiveChild && "active",
+                              )}
+                            >
+                              <span className="lfes-nav-subdot" aria-hidden="true" />
+                              <child.icon size={15} strokeWidth={1.9} />
+                              <span className="lfes-nav-label">{child.label}</span>
+                              {child.id === "admissions" && pendingAdmissionsCount > 0 && (
+                                <span
+                                  className="lfes-nav-badge-dot lfes-nav-badge-dot--sub"
+                                  title={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                                  aria-label={`${pendingAdmissionsCount} pending admission request${pendingAdmissionsCount === 1 ? "" : "s"}`}
+                                />
+                              )}
+                            </Link>
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             }

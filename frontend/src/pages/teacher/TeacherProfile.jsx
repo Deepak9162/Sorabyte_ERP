@@ -19,7 +19,11 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
 import { StaffIdCardCR80 } from "../../components/id-cards/ApprovedIdCard";
-import { exportSingleCardPdf } from "../../utils/idCardExport";
+import {
+  exportSingleCardPdf,
+  exportSingleCardPng,
+  formatSchoolLocation,
+} from "../../utils/idCardExport";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -119,6 +123,25 @@ const TeacherProfile = () => {
 
   // Teacher ID Card modal (ID 08)
   const [idModalOpen, setIdModalOpen] = useState(false);
+  const [schoolInfo, setSchoolInfo] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/settings/institute-profile")
+      .then((res) => {
+        if (!active || !res?.data?.data) return;
+        const data = res.data.data;
+        setSchoolInfo({
+          schoolName: data.schoolName || undefined,
+          city: data.address ? formatSchoolLocation(data.address) : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -600,7 +623,28 @@ const TeacherProfile = () => {
               <h2 id="tp-idcard-title" className="tp-dialog-title">
                 Teacher ID Card
               </h2>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="tp-btn-secondary"
+                  style={{ height: 36, padding: "0 12px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                  onClick={async () => {
+                    const el = document.getElementById("lfes-teacher-id-card-preview");
+                    if (!el) return;
+                    try {
+                      addToast("Generating Teacher ID Card PNG...", "info");
+                      const safeName = String(fullName || "Teacher").replace(/[^a-z0-9]+/gi, "_");
+                      await exportSingleCardPng(el, `LFES_Staff_ID_${safeName}.png`);
+                      addToast("Staff ID Card PNG downloaded!", "success");
+                    } catch (err) {
+                      console.error("Teacher ID PNG export failed:", err);
+                      addToast("Unable to export PNG. Please try again.", "error");
+                    }
+                  }}
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>PNG</span>
+                </button>
                 <button
                   type="button"
                   className="tp-btn-primary"
@@ -609,7 +653,7 @@ const TeacherProfile = () => {
                     const el = document.getElementById("lfes-teacher-id-card-preview");
                     if (!el) return;
                     try {
-                      addToast("Generating print-ready CR80 PDF (54mm × 85.6mm)...", "info");
+                      addToast("Generating print-ready PDF...", "info");
                       const safeName = String(fullName || "Teacher").replace(/[^a-z0-9]+/gi, "_");
                       await exportSingleCardPdf(el, `LFES_Staff_ID_${safeName}.pdf`);
                       addToast("Staff ID Card PDF downloaded!", "success");
@@ -645,7 +689,8 @@ const TeacherProfile = () => {
                 validUntil={null}
                 photoUrl={savedPhoto || ""}
                 qrDataUrl={idCardQrUrl || ""}
-                showSlotGuide={true}
+                {...schoolInfo}
+                showSlotGuide={false}
               />
             </div>
 

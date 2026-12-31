@@ -25,6 +25,8 @@ import {
 import {
   exportBulkCardsPdf,
   exportSingleCardPdf,
+  exportSingleCardPng,
+  formatSchoolLocation,
   printCardElements,
 } from "../../utils/idCardExport";
 import "../../components/id-cards/idCardApproved.css";
@@ -86,10 +88,29 @@ export default function IdentityCardManagement() {
   // Preview + CR80 Controls
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [qrCache, setQrCache] = useState({});
-  const [showSlotGuide, setShowSlotGuide] = useState(true);
+  const [showSlotGuide, setShowSlotGuide] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
+  const [schoolInfo, setSchoolInfo] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/settings/institute-profile")
+      .then((res) => {
+        if (!active || !res?.data?.data) return;
+        const data = res.data.data;
+        setSchoolInfo({
+          schoolName: data.schoolName || undefined,
+          city: data.address ? formatSchoolLocation(data.address) : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Multi-select checkboxes for A4 9-Up bulk export / print
   const [checkedIds, setCheckedIds] = useState([]);
@@ -437,6 +458,24 @@ export default function IdentityCardManagement() {
     }
   };
 
+  const handleSinglePngDownload = async () => {
+    if (!previewSubject) return;
+    const node = document.getElementById("lfes-active-id-card-preview");
+    if (!node) return;
+    setExporting(true);
+    try {
+      const safeName = getDisplayName(previewSubject).replace(/[^a-z0-9]+/gi, "_");
+      const prefix = tab === "student" ? "LFES_Student_ID" : "LFES_Staff_ID";
+      await exportSingleCardPng(node, `${prefix}_${safeName}.png`);
+      addToast("ID Card PNG downloaded!", "success");
+    } catch (err) {
+      console.error(err);
+      addToast("Unable to export ID Card PNG. Please try again.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleSinglePdfDownload = async () => {
     if (!previewSubject) return;
     const node = document.getElementById("lfes-active-id-card-preview");
@@ -561,12 +600,16 @@ export default function IdentityCardManagement() {
           studentId={subject.studentId || subject.admissionNumber || ""}
           admissionNumber={subject.admissionNumber || subject.studentId || ""}
           fatherName={subject.fatherName || ""}
+          motherName={subject.motherName || ""}
           dob={subject.dob}
+          bloodGroup={subject.bloodGroup || ""}
           phone={subject.phone || subject.emergencyContact || ""}
           address={subject.address || ""}
           photoUrl={photoUrl}
           qrDataUrl={qrUrl}
+          {...schoolInfo}
           showSlotGuide={allowGuide}
+          width={256}
           scale={cardScale}
         />
       );
@@ -583,7 +626,9 @@ export default function IdentityCardManagement() {
         validUntil={card?.expiresAt || null}
         photoUrl={photoUrl}
         qrDataUrl={qrUrl}
+        {...schoolInfo}
         showSlotGuide={allowGuide}
+        width={256}
         scale={cardScale}
       />
     );
@@ -897,14 +942,14 @@ export default function IdentityCardManagement() {
         {/* Right Live CR80 Preview Panel */}
         <div className="lfes-idm-card-panel lfes-idm-preview-panel">
           <div className="lfes-idm-preview-head">
-            <h2>Live CR80 Preview (54 × 85.6 mm)</h2>
+            <h2>{tab === "student" ? "Live Student ID Preview" : "Live Staff ID Preview"}</h2>
             <div className="lfes-idm-toggle-row">
               <button
                 type="button"
                 className={`lfes-idm-toggle-chip ${showSlotGuide ? "is-on" : ""}`}
                 onClick={() => setShowSlotGuide((v) => !v)}
               >
-                <Scissors size={11} /> Slot Guide
+                <Scissors size={11} /> Trim Guide
               </button>
               <button
                 type="button"
@@ -948,17 +993,26 @@ export default function IdentityCardManagement() {
                 <button
                   type="button"
                   disabled={exporting}
-                  onClick={handleSinglePdfDownload}
+                  onClick={handleSinglePngDownload}
                   className="lfes-idm-btn lfes-idm-btn--primary"
                 >
                   {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                  <span>Download CR80 PDF</span>
+                  <span>Download PNG</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleSinglePdfDownload}
+                  className="lfes-idm-btn lfes-idm-btn--soft"
+                >
+                  <Download size={14} />
+                  <span>Print PDF</span>
                 </button>
                 <button
                   type="button"
                   disabled={exporting}
                   onClick={handleSinglePrint}
-                  className="lfes-idm-btn lfes-idm-btn--soft"
+                  className="lfes-idm-btn lfes-idm-btn--soft is-span-2"
                 >
                   <Printer size={14} />
                   <span>Print Card</span>
