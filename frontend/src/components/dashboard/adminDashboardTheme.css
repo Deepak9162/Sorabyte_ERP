@@ -667,20 +667,27 @@ body.lfes-admin-active > [role="listbox"] {
 
 .lfes-sidebar.collapsed .lfes-sidebar-footer {
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 8px;
+  gap: 10px;
+  padding: 12px 8px;
 }
 
 .lfes-sidebar.collapsed .lfes-sidebar-theme-slot {
   width: auto;
   flex: none;
+  justify-content: center;
 }
 
 .lfes-sidebar.collapsed .lfes-theme-switcher {
   flex-direction: column;
-  border-radius: 14px;
-  width: auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 999px;
+  box-sizing: border-box;
 }
 
 .lfes-sidebar.collapsed .lfes-theme-label {
@@ -688,9 +695,24 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-sidebar.collapsed .lfes-theme-btn {
+  flex: 0 0 30px;
   width: 30px;
-  height: 28px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
   padding: 0;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.lfes-sidebar.collapsed .lfes-theme-btn[aria-pressed="true"] {
+  box-shadow: var(--shadow-raised-sm);
+}
+
+.lfes-sidebar.collapsed .lfes-collapse-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
 }
 
 .lfes-collapse-btn {
@@ -1610,6 +1632,212 @@ button.lfes-status-pill:hover {
   margin-top: auto;
   border-top: 1px solid var(--lfes-border-hairline);
   font-size: 11.5px;
+}
+
+/* ── Holiday-Aware Attendance Banner & Paused Cards ── */
+.lfes-status-pill--neutral {
+  background: rgba(124, 133, 163, 0.14);
+  color: var(--lfes-text-secondary);
+  border: 1px solid var(--lfes-border-subtle);
+}
+
+.lfes-att-holiday-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 18px;
+  margin-bottom: 16px;
+  border-radius: 18px;
+  background: var(--lfes-green-soft);
+  border: 1px solid var(--lfes-green-border);
+  box-shadow: var(--lfes-shadow-raised-sm);
+}
+
+.lfes-att-holiday-banner.is-emergency {
+  background: var(--lfes-red-soft);
+  border-color: var(--lfes-red-border);
+}
+
+.lfes-att-holiday-banner.is-sunday {
+  background: var(--lfes-bg-surface);
+  border-color: var(--lfes-border-subtle);
+}
+
+.lfes-att-holiday-banner-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  min-width: 0;
+}
+
+.lfes-att-holiday-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(31, 122, 85, 0.14);
+  color: var(--lfes-green-solid);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lfes-att-holiday-banner.is-emergency .lfes-att-holiday-icon {
+  background: rgba(182, 61, 77, 0.14);
+  color: var(--lfes-red-solid);
+}
+
+.lfes-att-holiday-banner.is-sunday .lfes-att-holiday-icon {
+  background: rgba(124, 133, 163, 0.16);
+  color: var(--lfes-text-secondary);
+}
+
+.lfes-att-holiday-copy {
+  min-width: 0;
+}
+
+.lfes-att-holiday-kicker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.lfes-att-holiday-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lfes-green-solid);
+}
+
+.lfes-att-holiday-banner.is-emergency .lfes-att-holiday-kicker {
+  color: var(--lfes-red-solid);
+}
+
+.lfes-att-holiday-banner.is-sunday .lfes-att-holiday-kicker {
+  color: var(--lfes-text-secondary);
+}
+
+.lfes-att-holiday-copy h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--lfes-text-primary);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.lfes-att-holiday-copy p {
+  font-size: 12px;
+  color: var(--lfes-text-secondary);
+  margin: 2px 0 0;
+  line-height: 1.4;
+}
+
+.lfes-att-holiday-cta {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.lfes-att-upcoming-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--lfes-accent-indigo-soft);
+  border: 1px solid var(--accent-indigo-border);
+  color: var(--lfes-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lfes-att-upcoming-note svg {
+  color: var(--lfes-accent-indigo);
+  flex-shrink: 0;
+}
+
+.lfes-att-card--paused {
+  border-color: var(--lfes-green-border);
+  background: linear-gradient(160deg, var(--lfes-bg-card) 0%, var(--lfes-green-soft) 180%);
+}
+
+.lfes-att-card--paused.is-emergency {
+  border-color: var(--lfes-red-border);
+  background: linear-gradient(160deg, var(--lfes-bg-card) 0%, var(--lfes-red-soft) 180%);
+}
+
+.lfes-att-card--paused.is-sunday {
+  border-color: var(--lfes-border-subtle);
+  background: var(--lfes-bg-card);
+}
+
+.lfes-att-main--paused h3 {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.lfes-att-na {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lfes-text-muted);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--lfes-bg-inset);
+  border: 1px solid var(--lfes-border-subtle);
+  flex-shrink: 0;
+}
+
+.lfes-att-paused-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--lfes-text-secondary);
+  margin: 0;
+}
+
+.lfes-att-paused-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lfes-green-solid);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lfes-att-card--paused.is-emergency .lfes-att-paused-tag {
+  color: var(--lfes-red-solid);
+}
+
+.lfes-att-card--paused.is-sunday .lfes-att-paused-tag {
+  color: var(--lfes-text-secondary);
+}
+
+[data-theme="dark"] .lfes-att-holiday-icon {
+  background: rgba(79, 209, 157, 0.16);
+}
+
+[data-theme="dark"] .lfes-att-holiday-banner.is-emergency .lfes-att-holiday-icon {
+  background: rgba(240, 123, 140, 0.16);
+}
+
+[data-theme="dark"] .lfes-att-holiday-banner.is-sunday .lfes-att-holiday-icon {
+  background: rgba(148, 163, 214, 0.16);
+}
+
+@media (max-width: 720px) {
+  .lfes-att-holiday-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .lfes-att-holiday-cta {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 .lfes-error-card {

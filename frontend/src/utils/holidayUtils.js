@@ -715,3 +715,157 @@ export const getEffectiveAttendanceStatus = (status, isHoliday) => {
   }
   return status ? String(status).toLowerCase() : null;
 };
+
+/**
+ * Centralized School-Day Status Resolver for Dashboard Live Attendance Analytics.
+ * Combines live backend `analytics.schoolDay` with optional `upcomingAnnouncement`
+ * using strict Asia/Kolkata (IST) inclusive date semantics.
+ *
+ * Returns a single source of truth for the banner and all 3 cards:
+ * - Student Attendance
+ * - Teacher Attendance
+ * - Class Submissions
+ */
+export const resolveSchoolDayStatus = ({
+  analytics = null,
+  upcomingAnnouncement = null,
+  referenceDateKey = getTodayISTKey(),
+} = {}) => {
+  const refKey = toISTDateKey(referenceDateKey) || getTodayISTKey();
+  const schoolDay = analytics?.schoolDay || null;
+
+  const normalizeHolidayObj = (info) => {
+    if (!info || info.isWorkingDay !== false) return null;
+    const isSunday = Boolean(info.isSunday || info.type === 'Sunday' || info.statusCode === 'SUNDAY');
+    const isEmergency = Boolean(
+      info.isEmergency ||
+      info.type === 'Emergency Closure' ||
+      info.type === 'Government Order' ||
+      info.statusCode === 'SPECIAL_CLOSURE'
+    );
+    const startKey = toISTDateKey(info.startDate || refKey);
+    const endKey = toISTDateKey(info.endDate || info.startDate || refKey);
+    const dateRange = isSunday && startKey === endKey
+      ? formatHolidayDate(refKey)
+      : formatHolidayRange(startKey, endKey);
+
+    return {
+      isWorkingDay: false,
+      isSunday,
+      isEmergency,
+      statusCode: isEmergency ? 'SPECIAL_CLOSURE' : isSunday ? 'SUNDAY' : 'ONGOING_HOLIDAY',
+      badgeLabel: isEmergency ? 'SPECIAL CLOSURE' : isSunday ? 'WEEKLY OFF' : 'HOLIDAY',
+      name: info.name || (isSunday ? 'Sunday' : 'School Holiday'),
+      type: info.type || (isSunday ? 'Sunday' : 'School Holiday'),
+      reason: info.reason || info.description || info.name || '',
+      startKey,
+      endKey,
+      dateRange,
+      applicableTo: info.applicableTo || 'Both',
+    };
+  };
+
+  let studentHoliday = schoolDay ? normalizeHolidayObj(schoolDay.studentHoliday) : null;
+  let teacherHoliday = schoolDay ? normalizeHolidayObj(schoolDay.teacherHoliday) : null;
+
+  // Fallback check against upcomingAnnouncement if backend analytics response is from an older server
+  // (ensures zero false 100% / pending cards even before backend restart).
+  if (!schoolDay && upcomingAnnouncement?.startDate) {
+    const annStart = toISTDateKey(upcomingAnnouncement.startDate);
+    const annEnd = toISTDateKey(upcomingAnnouncement.endDate || upcomingAnnouncement.startDate);
+    if (annStart && annEnd && refKey >= annStart && refKey <= annEnd) {
+      const applicable = upcomingAnnouncement.applicableTo || 'Both';
+      const fallbackHoliday = normalizeHolidayObj({
+        isWorkingDay: false,
+        name: upcomingAnnouncement.holidayName || upcomingAnnouncement.title || 'School Holiday',
+        type: upcomingAnnouncement.holidayType || 'School Holiday',
+        reason: upcomingAnnouncement.description || upcomingAnnouncement.content || '',
+        startDate: upcomingAnnouncement.startDate,
+        endDate: upcomingAnnouncement.endDate || upcomingAnnouncement.startDate,
+        applicableTo: applicable,
+      });
+      if (applicable === 'Both' || applicable === 'Students') {
+        studentHoliday = fallbackHoliday;
+      }
+      if (applicable === 'Both' || applicable === 'Teachers') {
+        teacherHoliday = fallbackHoliday;
+      }
+    }
+  }
+
+  // Detect Sunday via IST key ONLY when backend didn't provide an explicit working-day override
+  if (!schoolDay && !studentHoliday && !teacherHoliday) {
+    const utcNoon = parseDateKeyToUTCNoon(refKey);
+    if (utcNoon && utcNoon.getUTCDay() === 0) {
+      const sundayObj = normalizeHolidayObj({
+        isWorkingDay: false,
+        isSunday: true,
+        type: 'Sunday',
+        name: 'Sunday',
+        reason: 'Weekly Off — school remains closed on Sundays.',
+        startDate: refKey,
+        endDate: refKey,
+        applicableTo: 'Both',
+      });
+      studentHoliday = sundayObj;
+      teacherHoliday = sundayObj;
+    }
+  }
+
+  const studentAttendanceRequired = !studentHoliday;
+  const teacherAttendanceRequired = !teacherHoliday;
+  const classSubmissionsRequired = !studentHoliday;
+
+  const activeHoliday =
+    studentHoliday && teacherHoliday
+      ? (studentHoliday.isEmergency ? studentHoliday : teacherHoliday.isEmergency ? teacherHoliday : studentHoliday)
+      : (studentHoliday || teacherHoliday || null);
+
+  // Check if there is an upcoming holiday (while today is still a working day)
+  let upcomingHoliday = null;
+  if (!activeHoliday && upcomingAnnouncement?.startDate) {
+    const uStart = toISTDateKey(upcomingAnnouncement.startDate);
+    const uEnd = toISTDateKey(upcomingAnnouncement.endDate || upcomingAnnouncement.startDate);
+    if (uStart && refKey < uStart) {
+      const startsInDays = diffDateKeys(refKey, uStart);
+      upcomingHoliday = {
+        name:
+          upcomingAnnouncement.holidayName ||
+          String(upcomingAnnouncement.title || '').replace(/^Upcoming Holiday:\s*/i, '').trim() ||
+          'Holiday',
+        startKey: uStart,
+        endKey: uEnd || uStart,
+        dateRange: formatHolidayRange(uStart, uEnd || uStart),
+        startsInDays,
+        shortNote: startsInDays === 1 ? 'Starts tomorrow' : `Starts in ${startsInDays} days`,
+        applicableTo: upcomingAnnouncement.applicableTo || 'Both',
+      };
+    }
+  }
+
+  const status = activeHoliday
+    ? activeHoliday.statusCode
+    : upcomingHoliday
+      ? 'UPCOMING_HOLIDAY'
+      : 'WORKING_DAY';
+
+  const bannerTone = activeHoliday
+    ? (activeHoliday.isEmergency ? 'emergency' : activeHoliday.isSunday ? 'sunday' : 'holiday')
+    : upcomingHoliday
+      ? 'upcoming'
+      : 'none';
+
+  return {
+    dateKey: refKey,
+    status,
+    bannerTone,
+    isWorkingDay: studentAttendanceRequired && teacherAttendanceRequired,
+    studentAttendanceRequired,
+    teacherAttendanceRequired,
+    classSubmissionsRequired,
+    studentHoliday,
+    teacherHoliday,
+    activeHoliday,
+    upcomingHoliday,
+  };
+};

@@ -98,25 +98,50 @@ class HolidayService {
   }
 
   /**
-   * Check if a given date is a Sunday or official Holiday and return the reason if so.
+   * Check if a given date is a Sunday or official Holiday and return structured status details.
+   * Checks official holiday records BEFORE generic Sunday fallback so special closures
+   * or official holidays falling on a Sunday are classified accurately.
    * @param {Date|string} date
    * @param {string} applicableTo
-   * @returns {Promise<{isWorkingDay: boolean, isHoliday: boolean, name: string|null, reason: string|null, type: string|null}>}
+   * @returns {Promise<object>}
    */
   async getHolidayDetails(date, applicableTo = 'Both') {
     if (!date) {
-      return { isWorkingDay: true, isHoliday: false, name: null, reason: null, type: null };
-    }
-
-    const dayOfWeek = getDayOfWeek(date);
-    if (dayOfWeek === 0) {
-      return { isWorkingDay: false, isHoliday: true, name: 'Sunday', reason: 'Sunday', type: 'Sunday' };
+      return {
+        isWorkingDay: true,
+        isHoliday: false,
+        isSunday: false,
+        isEmergency: false,
+        statusCode: 'WORKING_DAY',
+        name: null,
+        reason: null,
+        type: null,
+        description: null,
+        startDate: null,
+        endDate: null,
+        applicableTo: null,
+        holidayId: null,
+      };
     }
 
     const dayStart = getStartOfDay(date);
     const dayEnd = getEndOfDay(date);
     if (!dayStart || !dayEnd) {
-      return { isWorkingDay: true, isHoliday: false, name: null, reason: null, type: null };
+      return {
+        isWorkingDay: true,
+        isHoliday: false,
+        isSunday: false,
+        isEmergency: false,
+        statusCode: 'WORKING_DAY',
+        name: null,
+        reason: null,
+        type: null,
+        description: null,
+        startDate: null,
+        endDate: null,
+        applicableTo: null,
+        holidayId: null,
+      };
     }
 
     const queryApplicable = ['Both'];
@@ -129,13 +154,67 @@ class HolidayService {
       applicableTo: { $in: queryApplicable },
       startDate: { $lte: dayEnd },
       endDate: { $gte: dayStart }
-    });
+    }).sort({ startDate: 1 }).lean();
 
     if (holiday) {
-      return { isWorkingDay: false, isHoliday: true, name: holiday.name, reason: holiday.name, type: holiday.type };
+      const isEmergency =
+        holiday.type === 'Emergency Closure' || holiday.type === 'Government Order';
+      const isExplicitSunday = holiday.type === 'Sunday';
+      return {
+        isWorkingDay: false,
+        isHoliday: true,
+        isSunday: isExplicitSunday,
+        isEmergency,
+        statusCode: isEmergency
+          ? 'SPECIAL_CLOSURE'
+          : isExplicitSunday
+            ? 'SUNDAY'
+            : 'ONGOING_HOLIDAY',
+        name: holiday.name,
+        reason: holiday.reason || holiday.description || holiday.name,
+        type: holiday.type,
+        description: holiday.description || '',
+        startDate: holiday.startDate,
+        endDate: holiday.endDate,
+        applicableTo: holiday.applicableTo,
+        holidayId: holiday._id,
+      };
     }
 
-    return { isWorkingDay: true, isHoliday: false, name: null, reason: null, type: null };
+    const dayOfWeek = getDayOfWeek(date);
+    if (dayOfWeek === 0) {
+      return {
+        isWorkingDay: false,
+        isHoliday: true, // Preserved for legacy callers (Teacher attendance lock)
+        isSunday: true,
+        isEmergency: false,
+        statusCode: 'SUNDAY',
+        name: 'Sunday',
+        reason: 'Weekly Off (Sunday)',
+        type: 'Sunday',
+        description: 'Weekly Off — school remains closed on Sundays.',
+        startDate: dayStart,
+        endDate: dayEnd,
+        applicableTo: 'Both',
+        holidayId: null,
+      };
+    }
+
+    return {
+      isWorkingDay: true,
+      isHoliday: false,
+      isSunday: false,
+      isEmergency: false,
+      statusCode: 'WORKING_DAY',
+      name: null,
+      reason: null,
+      type: null,
+      description: null,
+      startDate: null,
+      endDate: null,
+      applicableTo: null,
+      holidayId: null,
+    };
   }
 
   // --- CRUD Operations ---

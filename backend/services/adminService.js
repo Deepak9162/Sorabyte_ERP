@@ -887,22 +887,37 @@ class AdminService {
    * @param {string} dateStr - Date string (YYYY-MM-DD)
    * @param {string} instituteId - Optional institute ID for multi-tenant isolation
    */
+  clearAnalyticsCache() {
+    this.analyticsCache = {
+      dateString: null,
+      instituteId: null,
+      data: null,
+      timestamp: 0,
+    };
+  }
+
   async getAttendanceAnalytics(dateStr, instituteId = null) {
     const holidayService = require('./holidayService');
-    const { getStartOfDay, getEndOfDay } = require('../utils/dateUtils');
+    const { getStartOfDay, getEndOfDay, getDayOfWeek } = require('../utils/dateUtils');
     const LeaveRequest = require('../models/LeaveRequest');
 
     const dayStart = getStartOfDay(dateStr);
     const dayEnd = getEndOfDay(dateStr);
-    const targetDate = dayStart;
 
-    const isWorkingDayForStudents = await holidayService.isWorkingDay(dayStart, 'Students');
-    const isWorkingDayForTeachers = await holidayService.isWorkingDay(dayStart, 'Teachers');
+    const [studentHolidayDetails, teacherHolidayDetails] = await Promise.all([
+      holidayService.getHolidayDetails(dayStart, 'Students'),
+      holidayService.getHolidayDetails(dayStart, 'Teachers'),
+    ]);
 
-    await this.syncAutoAbsentTeachers(dayStart);
+    const isWorkingDayForStudents = Boolean(studentHolidayDetails.isWorkingDay);
+    const isWorkingDayForTeachers = Boolean(teacherHolidayDetails.isWorkingDay);
+
+    if (isWorkingDayForTeachers) {
+      await this.syncAutoAbsentTeachers(dayStart);
+    }
 
     const now = Date.now();
-    // Cache for 60 seconds
+    // Cache for 15 seconds (also cleared immediately on any holiday mutation)
     if (
       this.analyticsCache.dateString === dateStr &&
       this.analyticsCache.instituteId === (instituteId ? instituteId.toString() : null) &&
@@ -1076,7 +1091,8 @@ class AdminService {
     }
 
     const attendanceCompleted = completedClasses.length;
-    const attendancePending = pendingClassesList.length;
+    const effectivePendingClassesList = isWorkingDayForStudents ? pendingClassesList : [];
+    const attendancePending = effectivePendingClassesList.length;
 
     // 5. Aggregate today's student attendance by class to calculate highest/lowest attendance
     const classAttendanceArray = await Attendance.aggregate([
@@ -1229,23 +1245,42 @@ class AdminService {
     const teacherMarkedCount = teacherAttendanceList.filter(item => item.isMarked).length;
     const teacherNotMarkedCount = teacherAttendanceList.filter(item => item.status === 'Not Marked').length;
 
-    // 6. Calculate percentages
-    const studentAttendancePercentage = (!isWorkingDayForStudents) ? 100 : (totalStudents > 0
-      ? Math.round((studentStats.present / totalStudents) * 100)
-      : 0);
+    // 6. Calculate percentages (null when attendance is not required on holiday / Sunday / closure)
+    const studentAttendancePercentage = !isWorkingDayForStudents
+      ? null
+      : (totalStudents > 0 ? Math.round((studentStats.present / totalStudents) * 100) : 0);
 
-    const teacherAttendancePercentage = (!isWorkingDayForTeachers) ? 100 : (totalTeachers > 0
-      ? Math.round((teacherStats.present / totalTeachers) * 100)
-      : 0);
+    const teacherAttendancePercentage = !isWorkingDayForTeachers
+      ? null
+      : (totalTeachers > 0 ? Math.round((teacherStats.present / totalTeachers) * 100) : 0);
 
-    const completionPercentage = totalClasses > 0
-      ? parseFloat(((attendanceCompleted / totalClasses) * 100).toFixed(1))
-      : 0;
+    const completionPercentage = !isWorkingDayForStudents
+      ? null
+      : (totalClasses > 0
+          ? parseFloat(((attendanceCompleted / totalClasses) * 100).toFixed(1))
+          : 0);
 
-    // 7. Compile Quick Insights
+    // Determine centralized school-day status
+    const primaryHoliday = !isWorkingDayForStudents && !isWorkingDayForTeachers
+      ? (studentHolidayDetails.isEmergency
+          ? studentHolidayDetails
+          : teacherHolidayDetails.isEmergency
+            ? teacherHolidayDetails
+            : studentHolidayDetails)
+      : !isWorkingDayForStudents
+        ? studentHolidayDetails
+        : !isWorkingDayForTeachers
+          ? teacherHolidayDetails
+          : null;
+
+    const schoolDayStatus = primaryHoliday
+      ? primaryHoliday.statusCode
+      : 'WORKING_DAY';
+
+    // 7. Compile Quick Insights (holiday-aware & IST timezone safe)
     const insights = [];
-
     const noStudentAttendanceMarked = studentStats.present === 0 && studentStats.absent === 0;
+    const dayOfWeekIST = getDayOfWeek(dayStart);
 
     if (totalStudents === 0) {
       insights.push('No active students registered in the system.');
@@ -1254,46 +1289,64 @@ class AdminService {
       insights.push('No active teachers registered in the system.');
     }
 
-    const dayOfWeek = targetDate.getDay();
-    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6; // Sunday or Saturday
+    if (!isWorkingDayForStudents && !isWorkingDayForTeachers) {
+      const label = primaryHoliday?.isSunday
+        ? 'Sunday (Weekly Off)'
+        : primaryHoliday?.isEmergency
+          ? `Special Closure (${primaryHoliday.name})`
+          : `Official Holiday (${primaryHoliday?.name || 'Holiday'})`;
+      insights.push(`Today is ${label}. Attendance marking and class submissions are not required.`);
+    } else {
+      if (!isWorkingDayForStudents) {
+        insights.push(`Students holiday today: ${studentHolidayDetails.name}. Attendance tracking paused for students.`);
+      } else if (noStudentAttendanceMarked && dayOfWeekIST === 0) {
+        insights.push('Today is Sunday (Weekly Off). No attendance has been marked.');
+      } else if (noStudentAttendanceMarked && studentStats.leave > 0) {
+        insights.push('Only leave requests processed today.');
+      } else if (noStudentAttendanceMarked) {
+        insights.push('No student attendance has been marked today yet.');
+      }
 
-    if (noStudentAttendanceMarked && isWeekend) {
-      insights.push(`Today is ${targetDate.toLocaleDateString(undefined, { weekday: 'long' })} (Weekend). No attendance has been marked.`);
-    } else if (noStudentAttendanceMarked && studentStats.leave > 0) {
-      insights.push('Only leave requests processed today.');
-    } else if (noStudentAttendanceMarked) {
-      insights.push('No student attendance has been marked today yet.');
+      if (isWorkingDayForStudents) {
+        if (attendancePending === 0 && totalClasses > 0) {
+          insights.push('All attendance completed for all classes.');
+        } else if (attendancePending > 0) {
+          insights.push(`${attendancePending} class${attendancePending > 1 ? 'es' : ''} still pending attendance.`);
+        }
+      }
+
+      if (!isWorkingDayForTeachers) {
+        insights.push(`Teachers holiday today: ${teacherHolidayDetails.name}. Teacher attendance tracking paused.`);
+      } else if (teacherAttendancePercentage !== null && totalTeachers > 0) {
+        if (teacherAttendancePercentage >= 95) {
+          insights.push(`Teacher attendance is excellent today at ${teacherAttendancePercentage}%`);
+        } else {
+          insights.push(`Teacher attendance is below expected threshold at ${teacherAttendancePercentage}%`);
+        }
+      }
+
+      if (
+        isWorkingDayForStudents &&
+        studentAttendancePercentage !== null &&
+        studentAttendancePercentage < 90 &&
+        totalStudents > 0 &&
+        !noStudentAttendanceMarked
+      ) {
+        insights.push(`Overall student attendance is below expected threshold at ${studentAttendancePercentage}%`);
+      }
     }
 
-    if (attendancePending === 0 && totalClasses > 0) {
-      insights.push('All attendance completed for all classes.');
-    } else if (attendancePending > 0) {
-      insights.push(`${attendancePending} class${attendancePending > 1 ? 'es' : ''} still pending attendance.`);
-    }
-
-    if (highestAttendanceClass && highestAttendanceClass.percentage > 0) {
+    if (isWorkingDayForStudents && highestAttendanceClass && highestAttendanceClass.percentage > 0) {
       insights.push(`Highest attendance today: Class ${highestAttendanceClass.className} (${highestAttendanceClass.percentage}%)`);
     }
 
-    if (lowestAttendanceClass && lowestAttendanceClass.percentage < 100 && (!highestAttendanceClass || lowestAttendanceClass.className !== highestAttendanceClass.className)) {
+    if (
+      isWorkingDayForStudents &&
+      lowestAttendanceClass &&
+      lowestAttendanceClass.percentage < 100 &&
+      (!highestAttendanceClass || lowestAttendanceClass.className !== highestAttendanceClass.className)
+    ) {
       insights.push(`Lowest attendance today: Class ${lowestAttendanceClass.className} (${lowestAttendanceClass.percentage}%)`);
-    }
-
-    if (teacherAttendancePercentage >= 95 && totalTeachers > 0) {
-      insights.push(`Teacher attendance is excellent today at ${teacherAttendancePercentage}%`);
-    } else if (teacherAttendancePercentage < 95 && totalTeachers > 0) {
-      insights.push(`Teacher attendance is below expected threshold at ${teacherAttendancePercentage}%`);
-    }
-
-    if (studentAttendancePercentage < 90 && totalStudents > 0 && !noStudentAttendanceMarked && isWorkingDayForStudents) {
-      insights.push(`Overall student attendance is below expected threshold at ${studentAttendancePercentage}%`);
-    }
-
-    if (!isWorkingDayForStudents) {
-      insights.push("Today is a holiday for students. Attendance tracking paused.");
-    }
-    if (!isWorkingDayForTeachers) {
-      insights.push("Today is a holiday for teachers. Attendance tracking paused.");
     }
 
     const responseData = {
@@ -1309,15 +1362,26 @@ class AdminService {
       attendanceCompleted,
       attendancePending,
       completionPercentage,
-      pendingClassesList,
-      absentStudentsList,
-      absentTeachersList,
+      pendingClassesList: effectivePendingClassesList,
+      absentStudentsList: isWorkingDayForStudents ? absentStudentsList : [],
+      absentTeachersList: isWorkingDayForTeachers ? absentTeachersList : [],
       teacherAttendanceList,
       teacherMarkedCount,
-      teacherNotMarkedCount,
+      teacherNotMarkedCount: isWorkingDayForTeachers ? teacherNotMarkedCount : 0,
+      schoolDay: {
+        date: dateStr,
+        status: schoolDayStatus,
+        isWorkingDay: isWorkingDayForStudents && isWorkingDayForTeachers,
+        studentAttendanceRequired: isWorkingDayForStudents,
+        teacherAttendanceRequired: isWorkingDayForTeachers,
+        classSubmissionsRequired: isWorkingDayForStudents,
+        studentHoliday: studentHolidayDetails,
+        teacherHoliday: teacherHolidayDetails,
+        activeHoliday: primaryHoliday,
+      },
       insights,
-      highestAttendanceClass,
-      lowestAttendanceClass,
+      highestAttendanceClass: isWorkingDayForStudents ? highestAttendanceClass : null,
+      lowestAttendanceClass: isWorkingDayForStudents ? lowestAttendanceClass : null,
       lastUpdated: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     };
 

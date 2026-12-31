@@ -1,4 +1,5 @@
 const holidayService = require('../services/holidayService');
+const adminService = require('../services/adminService');
 const Announcement = require('../models/Announcement');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const { getStartOfDay, getEndOfDay } = require('../utils/dateUtils');
@@ -18,6 +19,7 @@ const createHoliday = async (req, res, next) => {
       return errorResponse(res, 'End date cannot be before start date', 400);
     }
     const holiday = await holidayService.createHoliday(data, req.user._id);
+    adminService.clearAnalyticsCache();
 
     // Auto-create announcement for the holiday
     try {
@@ -66,6 +68,7 @@ const updateHoliday = async (req, res, next) => {
       }
     }
     const holiday = await holidayService.updateHoliday(id, data, req.user._id);
+    adminService.clearAnalyticsCache();
     return successResponse(res, holiday, 'Holiday updated successfully');
   } catch (error) {
     if (error.message.includes('overlaps')) {
@@ -113,6 +116,7 @@ const deleteHoliday = async (req, res, next) => {
   try {
     const { id } = req.params;
     await holidayService.deleteHoliday(id);
+    adminService.clearAnalyticsCache();
     return successResponse(res, null, 'Holiday deleted successfully');
   } catch (error) {
     if (error.message === 'Holiday not found') {

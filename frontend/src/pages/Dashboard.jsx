@@ -47,6 +47,7 @@ import {
   buildHolidayAnnouncementState,
   formatHolidayDate,
   getTodayISTKey,
+  resolveSchoolDayStatus,
   toISTDateKey,
 } from "../utils/holidayUtils";
 import "../components/dashboard/adminDashboardTheme.css";
@@ -336,7 +337,10 @@ const AdminDashboard = () => {
   const handleAttendanceSync = async () => {
     setIsManualAttendanceSyncing(true);
     try {
-      await attendanceQuery.refetch();
+      await Promise.all([
+        attendanceQuery.refetch(),
+        announcementQuery.refetch(),
+      ]);
     } finally {
       setIsManualAttendanceSyncing(false);
     }
@@ -456,9 +460,27 @@ const AdminDashboard = () => {
   const showCollectionError = Boolean(todayCollectionError) && !todayCollectionLoading;
   const showCollectionAmount = todayCollectionHasLoaded && !showCollectionError;
   const hasExtendedAbsenceAlert = (extendedAbsenceData?.totalAlertCount || 0) > 0;
-  const studentPct = Math.round(attendanceAnalytics?.studentAttendancePercentage || 0);
-  const teacherPct = Math.round(attendanceAnalytics?.teacherAttendancePercentage || 0);
-  const completionPct = Math.round(attendanceAnalytics?.completionPercentage || 0);
+  const schoolDayState = useMemo(
+    () =>
+      resolveSchoolDayStatus({
+        analytics: attendanceAnalytics,
+        upcomingAnnouncement: announcement,
+        referenceDateKey: todayISTKey,
+      }),
+    [attendanceAnalytics, announcement, todayISTKey],
+  );
+  const studentPct =
+    typeof attendanceAnalytics?.studentAttendancePercentage === "number"
+      ? Math.round(attendanceAnalytics.studentAttendancePercentage)
+      : 0;
+  const teacherPct =
+    typeof attendanceAnalytics?.teacherAttendancePercentage === "number"
+      ? Math.round(attendanceAnalytics.teacherAttendancePercentage)
+      : 0;
+  const completionPct =
+    typeof attendanceAnalytics?.completionPercentage === "number"
+      ? Math.round(attendanceAnalytics.completionPercentage)
+      : 0;
 
   return (
     <div className="lfes-content">
@@ -781,193 +803,401 @@ const AdminDashboard = () => {
             </button>
           </div>
         ) : (
-          <div className="lfes-att-grid">
-            {/* Student Attendance Card */}
-            <div
-              onClick={() => navigate("/reports/attendance")}
-              className="lfes-att-card"
-            >
-              <div className="lfes-att-header">
-                <span className="lfes-att-label">Student Attendance</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsAbsentStudentsModalOpen(true);
-                  }}
-                  className={cn(
-                    "lfes-status-pill",
-                    (attendanceAnalytics?.studentAbsent || 0) === 0
-                      ? "lfes-status-pill--green"
-                      : "lfes-status-pill--danger",
-                  )}
-                >
-                  Absent: {attendanceAnalytics?.studentAbsent || 0}
-                </button>
-              </div>
-              <div className="lfes-att-main">
-                <h3>{attendanceAnalytics?.studentPresent || 0} Present</h3>
-                <span className="lfes-att-pct">{studentPct}%</span>
-              </div>
-              <div className="lfes-progress-track">
-                <div
-                  className="lfes-progress-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, studentPct))}%` }}
-                />
-              </div>
-              <div className="lfes-att-meta">
-                <span>Total: {attendanceAnalytics?.totalStudents || 0}</span>
-              </div>
-              <div className="lfes-att-footer">
-                <span
-                  className={cn(
-                    "lfes-status-pill",
-                    studentPct >= 95
-                      ? "lfes-status-pill--green"
-                      : "lfes-status-pill--amber",
-                  )}
-                >
-                  {studentPct >= 95 ? "Excellent" : "Needs Follow-up"}
-                </span>
-                <button
-                  type="button"
-                  className="lfes-inline-link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsAbsentStudentsModalOpen(true);
-                  }}
-                >
-                  View Report →
-                </button>
-              </div>
-            </div>
-
-            {/* Teacher Attendance Card */}
-            <div
-              onClick={() => navigate("/admin/staff/attendance-history")}
-              className="lfes-att-card"
-            >
-              <div className="lfes-att-header">
-                <span className="lfes-att-label">Teacher Attendance</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsAbsentTeachersModalOpen(true);
-                  }}
-                  className={cn(
-                    "lfes-status-pill",
-                    (attendanceAnalytics?.teacherAbsent || 0) === 0
-                      ? "lfes-status-pill--green"
-                      : "lfes-status-pill--danger",
-                  )}
-                >
-                  Absent: {attendanceAnalytics?.teacherAbsent || 0}
-                </button>
-              </div>
-              <div className="lfes-att-main">
-                <h3>{attendanceAnalytics?.teacherPresent || 0} Present</h3>
-                <span className="lfes-att-pct">{teacherPct}%</span>
-              </div>
-              <div className="lfes-progress-track">
-                <div
-                  className="lfes-progress-fill lfes-progress-fill--green"
-                  style={{ width: `${Math.min(100, Math.max(0, teacherPct))}%` }}
-                />
-              </div>
-              <div className="lfes-att-meta">
+          <>
+            {!schoolDayState.activeHoliday && schoolDayState.upcomingHoliday && (
+              <div className="lfes-att-upcoming-note" role="status">
+                <Calendar size={14} strokeWidth={2} />
                 <span>
-                  Marked:{" "}
-                  {attendanceAnalytics?.teacherMarkedCount ??
-                    attendanceAnalytics?.teacherPresent ??
-                    0}
+                  Upcoming Holiday: <strong>{schoolDayState.upcomingHoliday.name}</strong>{" "}
+                  ({schoolDayState.upcomingHoliday.dateRange} ·{" "}
+                  {schoolDayState.upcomingHoliday.shortNote}) — Normal attendance applies today.
                 </span>
-                <span>•</span>
-                <span>
-                  Not Marked: {attendanceAnalytics?.teacherNotMarkedCount ?? 0}
-                </span>
-                <span>•</span>
-                <span>Total: {attendanceAnalytics?.totalTeachers || 0}</span>
               </div>
-              <div className="lfes-att-footer">
-                <span className="lfes-status-pill lfes-status-pill--green">
-                  Staff On Duty
-                </span>
-                <button
-                  type="button"
-                  className="lfes-inline-link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsTeacherAttendanceModalOpen(true);
-                  }}
-                >
-                  View Teacher Status →
-                </button>
-              </div>
-            </div>
+            )}
 
-            {/* Class Submissions Card */}
-            <div
-              onClick={() => setIsPendingModalOpen(true)}
-              className="lfes-att-card"
-            >
-              <div className="lfes-att-header">
-                <span className="lfes-att-label">Class Submissions</span>
-                <span
-                  className={cn(
-                    "lfes-status-pill",
-                    (attendanceAnalytics?.attendancePending || 0) === 0
-                      ? "lfes-status-pill--green"
-                      : "lfes-status-pill--amber",
-                  )}
-                >
-                  Pending: {attendanceAnalytics?.attendancePending || 0} classes
-                </span>
-              </div>
-              <div className="lfes-att-main">
-                <h3>
-                  {attendanceAnalytics?.attendanceCompleted || 0} /{" "}
-                  {attendanceAnalytics?.totalClasses || 0}
-                </h3>
-                <span className="lfes-att-pct">{completionPct}%</span>
-              </div>
-              <div className="lfes-progress-track">
+            <div className="lfes-att-grid">
+              {/* Student Attendance Card */}
+              {!schoolDayState.studentAttendanceRequired ? (
                 <div
-                  className="lfes-progress-fill"
-                  style={{
-                    width: `${Math.min(100, Math.max(0, completionPct))}%`,
-                  }}
-                />
-              </div>
-              <div className="lfes-att-meta">
-                <span>Daily class submissions</span>
-              </div>
-              <div className="lfes-att-footer">
-                <span
+                  onClick={() => navigate("/reports/attendance")}
                   className={cn(
-                    "lfes-status-pill",
-                    (attendanceAnalytics?.attendancePending || 0) === 0
-                      ? "lfes-status-pill--green"
-                      : "lfes-status-pill--amber",
+                    "lfes-att-card lfes-att-card--paused",
+                    schoolDayState.studentHoliday?.isEmergency && "is-emergency",
+                    schoolDayState.studentHoliday?.isSunday && "is-sunday",
                   )}
                 >
-                  {(attendanceAnalytics?.attendancePending || 0) === 0
-                    ? "100% Submitted"
-                    : "Pending Actions"}
-                </span>
-                <button
-                  type="button"
-                  className="lfes-inline-link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsPendingModalOpen(true);
-                  }}
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Student Attendance</span>
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        schoolDayState.studentHoliday?.isEmergency
+                          ? "lfes-status-pill--danger"
+                          : schoolDayState.studentHoliday?.isSunday
+                            ? "lfes-status-pill--neutral"
+                            : "lfes-status-pill--green",
+                      )}
+                    >
+                      {schoolDayState.studentHoliday?.badgeLabel || "HOLIDAY"}
+                    </span>
+                  </div>
+                  <div className="lfes-att-main lfes-att-main--paused">
+                    <h3>No Attendance Required</h3>
+                    <span className="lfes-att-na">N/A</span>
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>Total Students: {attendanceAnalytics?.totalStudents || 0}</span>
+                    <span>•</span>
+                    <span>{schoolDayState.studentHoliday?.dateRange}</span>
+                  </div>
+                  <p className="lfes-att-paused-note">
+                    {schoolDayState.studentHoliday?.isSunday
+                      ? "Attendance marking is not required today due to the weekly off (Sunday)."
+                      : schoolDayState.studentHoliday?.isEmergency
+                        ? `Attendance marking is paused today due to ${schoolDayState.studentHoliday?.name || "special closure"}.`
+                        : "Attendance marking is not required today because of the official school holiday."}
+                  </p>
+                  <div className="lfes-att-footer">
+                    <span className="lfes-att-paused-tag">
+                      {schoolDayState.studentHoliday?.name || "Holiday"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate("/reports/attendance");
+                      }}
+                    >
+                      View Attendance History →
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => navigate("/reports/attendance")}
+                  className="lfes-att-card"
                 >
-                  View Pending →
-                </button>
-              </div>
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Student Attendance</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsAbsentStudentsModalOpen(true);
+                      }}
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.studentAbsent || 0) === 0
+                          ? "lfes-status-pill--green"
+                          : "lfes-status-pill--danger",
+                      )}
+                    >
+                      Absent: {attendanceAnalytics?.studentAbsent || 0}
+                    </button>
+                  </div>
+                  <div className="lfes-att-main">
+                    <h3>{attendanceAnalytics?.studentPresent || 0} Present</h3>
+                    <span className="lfes-att-pct">{studentPct}%</span>
+                  </div>
+                  <div className="lfes-progress-track">
+                    <div
+                      className="lfes-progress-fill"
+                      style={{ width: `${Math.min(100, Math.max(0, studentPct))}%` }}
+                    />
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>Total: {attendanceAnalytics?.totalStudents || 0}</span>
+                  </div>
+                  <div className="lfes-att-footer">
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.studentPresent || 0) === 0 &&
+                          (attendanceAnalytics?.studentAbsent || 0) === 0
+                          ? "lfes-status-pill--neutral"
+                          : studentPct >= 95
+                            ? "lfes-status-pill--green"
+                            : "lfes-status-pill--amber",
+                      )}
+                    >
+                      {(attendanceAnalytics?.studentPresent || 0) === 0 &&
+                      (attendanceAnalytics?.studentAbsent || 0) === 0
+                        ? "Not Marked"
+                        : studentPct >= 95
+                          ? "Excellent"
+                          : "Needs Follow-up"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsAbsentStudentsModalOpen(true);
+                      }}
+                    >
+                      View Report →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Teacher Attendance Card */}
+              {!schoolDayState.teacherAttendanceRequired ? (
+                <div
+                  onClick={() => navigate("/admin/staff/attendance-history")}
+                  className={cn(
+                    "lfes-att-card lfes-att-card--paused",
+                    schoolDayState.teacherHoliday?.isEmergency && "is-emergency",
+                    schoolDayState.teacherHoliday?.isSunday && "is-sunday",
+                  )}
+                >
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Teacher Attendance</span>
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        schoolDayState.teacherHoliday?.isEmergency
+                          ? "lfes-status-pill--danger"
+                          : schoolDayState.teacherHoliday?.isSunday
+                            ? "lfes-status-pill--neutral"
+                            : "lfes-status-pill--green",
+                      )}
+                    >
+                      {schoolDayState.teacherHoliday?.badgeLabel || "HOLIDAY"}
+                    </span>
+                  </div>
+                  <div className="lfes-att-main lfes-att-main--paused">
+                    <h3>No Attendance Required</h3>
+                    <span className="lfes-att-na">N/A</span>
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>Total Teachers: {attendanceAnalytics?.totalTeachers || 0}</span>
+                    <span>•</span>
+                    <span>{schoolDayState.teacherHoliday?.dateRange}</span>
+                  </div>
+                  <p className="lfes-att-paused-note">
+                    {schoolDayState.teacherHoliday?.isSunday
+                      ? "Teacher attendance marking is not required today due to the weekly off (Sunday)."
+                      : schoolDayState.teacherHoliday?.isEmergency
+                        ? `Teacher attendance marking is paused today due to ${schoolDayState.teacherHoliday?.name || "special closure"}.`
+                        : "Teacher attendance marking is not required during the official school holiday."}
+                  </p>
+                  <div className="lfes-att-footer">
+                    <span className="lfes-att-paused-tag">
+                      {schoolDayState.teacherHoliday?.name || "Holiday"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate("/admin/staff/attendance-history");
+                      }}
+                    >
+                      View Teacher Attendance History →
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => navigate("/admin/staff/attendance-history")}
+                  className="lfes-att-card"
+                >
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Teacher Attendance</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsAbsentTeachersModalOpen(true);
+                      }}
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.teacherAbsent || 0) === 0
+                          ? "lfes-status-pill--green"
+                          : "lfes-status-pill--danger",
+                      )}
+                    >
+                      Absent: {attendanceAnalytics?.teacherAbsent || 0}
+                    </button>
+                  </div>
+                  <div className="lfes-att-main">
+                    <h3>{attendanceAnalytics?.teacherPresent || 0} Present</h3>
+                    <span className="lfes-att-pct">{teacherPct}%</span>
+                  </div>
+                  <div className="lfes-progress-track">
+                    <div
+                      className="lfes-progress-fill lfes-progress-fill--green"
+                      style={{ width: `${Math.min(100, Math.max(0, teacherPct))}%` }}
+                    />
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>
+                      Marked:{" "}
+                      {attendanceAnalytics?.teacherMarkedCount ??
+                        attendanceAnalytics?.teacherPresent ??
+                        0}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      Not Marked: {attendanceAnalytics?.teacherNotMarkedCount ?? 0}
+                    </span>
+                    <span>•</span>
+                    <span>Total: {attendanceAnalytics?.totalTeachers || 0}</span>
+                  </div>
+                  <div className="lfes-att-footer">
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.teacherMarkedCount ??
+                          attendanceAnalytics?.teacherPresent ??
+                          0) === 0 &&
+                          (attendanceAnalytics?.teacherAbsent || 0) === 0
+                          ? "lfes-status-pill--neutral"
+                          : "lfes-status-pill--green",
+                      )}
+                    >
+                      {(attendanceAnalytics?.teacherMarkedCount ??
+                        attendanceAnalytics?.teacherPresent ??
+                        0) === 0 &&
+                      (attendanceAnalytics?.teacherAbsent || 0) === 0
+                        ? "Not Marked"
+                        : "Staff On Duty"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsTeacherAttendanceModalOpen(true);
+                      }}
+                    >
+                      View Teacher Status →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Class Submissions Card */}
+              {!schoolDayState.classSubmissionsRequired ? (
+                <div
+                  onClick={() => navigate("/admin/holidays")}
+                  className={cn(
+                    "lfes-att-card lfes-att-card--paused",
+                    schoolDayState.studentHoliday?.isEmergency && "is-emergency",
+                    schoolDayState.studentHoliday?.isSunday && "is-sunday",
+                  )}
+                >
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Class Submissions</span>
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        schoolDayState.studentHoliday?.isEmergency
+                          ? "lfes-status-pill--danger"
+                          : schoolDayState.studentHoliday?.isSunday
+                            ? "lfes-status-pill--neutral"
+                            : "lfes-status-pill--green",
+                      )}
+                    >
+                      {schoolDayState.studentHoliday?.badgeLabel || "HOLIDAY"}
+                    </span>
+                  </div>
+                  <div className="lfes-att-main lfes-att-main--paused">
+                    <h3>No Submission Required</h3>
+                    <span className="lfes-att-na">N/A</span>
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>Class submissions are not required today.</span>
+                  </div>
+                  <p className="lfes-att-paused-note">
+                    {schoolDayState.studentHoliday?.isSunday
+                      ? "No daily class submission is expected on the weekly off (Sunday)."
+                      : schoolDayState.studentHoliday?.isEmergency
+                        ? `No daily class submission is expected during ${schoolDayState.studentHoliday?.name || "special closure"}.`
+                        : "No daily class submission is expected during the official school holiday."}
+                  </p>
+                  <div className="lfes-att-footer">
+                    <span className="lfes-att-paused-tag">
+                      Not Required
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate("/admin/holidays");
+                      }}
+                    >
+                      Holiday Calendar →
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => setIsPendingModalOpen(true)}
+                  className="lfes-att-card"
+                >
+                  <div className="lfes-att-header">
+                    <span className="lfes-att-label">Class Submissions</span>
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.attendancePending || 0) === 0
+                          ? "lfes-status-pill--green"
+                          : "lfes-status-pill--amber",
+                      )}
+                    >
+                      Pending: {attendanceAnalytics?.attendancePending || 0} classes
+                    </span>
+                  </div>
+                  <div className="lfes-att-main">
+                    <h3>
+                      {attendanceAnalytics?.attendanceCompleted || 0} /{" "}
+                      {attendanceAnalytics?.totalClasses || 0}
+                    </h3>
+                    <span className="lfes-att-pct">{completionPct}%</span>
+                  </div>
+                  <div className="lfes-progress-track">
+                    <div
+                      className="lfes-progress-fill"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, completionPct))}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="lfes-att-meta">
+                    <span>Daily class submissions</span>
+                  </div>
+                  <div className="lfes-att-footer">
+                    <span
+                      className={cn(
+                        "lfes-status-pill",
+                        (attendanceAnalytics?.attendancePending || 0) === 0
+                          ? "lfes-status-pill--green"
+                          : "lfes-status-pill--amber",
+                      )}
+                    >
+                      {(attendanceAnalytics?.attendancePending || 0) === 0
+                        ? "100% Submitted"
+                        : "Pending Actions"}
+                    </span>
+                    <button
+                      type="button"
+                      className="lfes-inline-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsPendingModalOpen(true);
+                      }}
+                    >
+                      View Pending →
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          </>
         )}
       </section>
 
