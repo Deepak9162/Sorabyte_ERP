@@ -518,14 +518,21 @@ body.lfes-admin-active > [role="listbox"] {
 }
 
 .lfes-nav-submenu {
+  --lfes-tree-line: rgba(115, 123, 145, 0.36);
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 2px 0 6px 10px;
-  padding: 2px 0 2px 6px;
+  margin: 4px 0 6px 0;
+  padding: 2px 0 2px 32px;
+}
+
+[data-theme="dark"] .lfes-nav-submenu {
+  --lfes-tree-line: rgba(180, 189, 214, 0.28);
 }
 
 .lfes-nav-subitem {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -537,6 +544,36 @@ body.lfes-admin-active > [role="listbox"] {
   text-decoration: none;
   border: 1px solid transparent;
   transition: background 0.15s ease, color 0.15s ease;
+}
+
+/* Continuous vertical tree line directly beneath the parent menu icon */
+.lfes-nav-subitem::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: -3px;
+  bottom: -3px;
+  width: 0;
+  border-left: 1.5px solid var(--lfes-tree-line);
+  pointer-events: none;
+}
+
+/* Smooth rounded L-curve ending cleanly at the last submenu item (YouTube-style) */
+.lfes-nav-subitem:last-child::before {
+  bottom: auto;
+  height: calc(50% + 4px);
+  width: 9px;
+  border-bottom: 1.5px solid var(--lfes-tree-line);
+  border-bottom-left-radius: 9px;
+}
+
+/* Slightly shorten top start on the first item so it sits cleanly below parent row */
+.lfes-nav-subitem:first-child::before {
+  top: 0;
+}
+
+.lfes-nav-subitem:first-child:last-child::before {
+  height: 50%;
 }
 
 .lfes-nav-subdot {

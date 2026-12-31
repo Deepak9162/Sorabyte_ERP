@@ -125,10 +125,11 @@
 }
 
 .lfes-idm-btn--sm {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 9px;
-  font-size: 11.5px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  gap: 3px;
 }
 
 /* Toolbar */
@@ -238,8 +239,8 @@
 /* Main 2-column workspace */
 .lfes-idm-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(350px, 0.85fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 14px;
   align-items: start;
 }
 
@@ -249,17 +250,29 @@
   border-radius: 20px;
   box-shadow: var(--shadow-raised);
   overflow: hidden;
+  min-width: 0;
 }
 
 .lfes-idm-table-wrap {
   overflow-x: auto;
   max-height: 70vh;
+  scrollbar-width: thin;
+}
+
+.lfes-idm-table-wrap::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.lfes-idm-table-wrap::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
 }
 
 .lfes-idm-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -269,11 +282,11 @@
   z-index: 2;
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 11px 12px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
@@ -293,7 +306,7 @@
 }
 
 .lfes-idm-table tbody td {
-  padding: 10px 12px;
+  padding: 9px 8px;
   color: var(--text-primary);
   vertical-align: middle;
 }
@@ -301,13 +314,13 @@
 .lfes-idm-person-cell {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-width: 150px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .lfes-idm-thumb {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   object-fit: cover;
   object-position: center top;
@@ -317,12 +330,12 @@
 }
 
 .lfes-idm-thumb-fallback {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: var(--accent-indigo-soft);
   color: var(--accent-indigo);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -334,11 +347,22 @@
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
 }
 
 .lfes-idm-person-meta {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+@media (max-width: 1180px) {
+  .lfes-idm-workspace {
+    grid-template-columns: 1fr;
+  }
 }
 
 .lfes-idm-pill {
