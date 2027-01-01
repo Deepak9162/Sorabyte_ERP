@@ -1,4 +1,5 @@
 import React from "react";
+import { Download, Loader2, MessageCircle } from "lucide-react";
 import {
   formatClassGroup,
   formatPaidTime,
@@ -6,11 +7,43 @@ import {
   formatPaymentDescription,
 } from "./collectionUtils";
 
-const CollectionCard = ({ payment }) => {
+const normalizeWhatsAppPhone = (raw = "") => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  return digits;
+};
+
+const CollectionCard = ({
+  payment,
+  busyReceipt = { id: "", action: "" },
+  onDownloadReceipt,
+  onShareWhatsApp,
+}) => {
   const amountPaise = Number.isFinite(Number(payment.amountPaise))
     ? Math.round(Number(payment.amountPaise))
     : Math.round(Number(payment.amount || 0) * 100);
   const receipt = payment.receiptNumber || payment.transactionId || "—";
+  const txKey = String(payment._id || payment.transactionId || payment.receiptNumber || "");
+  const isThisDownloading = busyReceipt.id === txKey && busyReceipt.action === "pdf";
+  const isThisSharing = busyReceipt.id === txKey && busyReceipt.action === "wa";
+  const isAnyBusy = Boolean(busyReceipt.id);
+
+  const rawParentPhone =
+    payment.parentPhone ||
+    payment.whatsappNumber ||
+    payment.emergencyContact ||
+    payment.phone ||
+    "";
+  const waPhone = normalizeWhatsAppPhone(rawParentPhone);
+  const safeFileBase = String(receipt !== "—" ? receipt : txKey || "receipt").replace(
+    /[^a-zA-Z0-9_-]/g,
+    "_"
+  );
+  const fileName = /^SCH-/i.test(safeFileBase)
+    ? `${safeFileBase}.pdf`
+    : `Receipt_${safeFileBase}.pdf`;
 
   return (
     <article className="sb-coll-payment">
@@ -121,22 +154,63 @@ const CollectionCard = ({ payment }) => {
           <dd> {payment.address || "—"}</dd>
         </div>
       </dl>
-      <p className="sb-coll-paid-time">
-        <svg
-          className="sb-ui-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="M12 7v5l3 2m7-2a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" />
-        </svg>
-        Paid at: {formatPaidTime(payment.paymentDate)}
-      </p>
+
+      <div className="sb-coll-card-footer">
+        <p className="sb-coll-paid-time">
+          <svg
+            className="sb-ui-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M12 7v5l3 2m7-2a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" />
+          </svg>
+          Paid at: {formatPaidTime(payment.paymentDate)}
+        </p>
+
+        {txKey && (
+          <div className="sb-coll-card-actions">
+            <button
+              type="button"
+              className="sb-coll-action-btn sb-coll-action-btn--pdf"
+              onClick={() => onDownloadReceipt?.(payment)}
+              disabled={isAnyBusy}
+              title={`Download ${fileName}`}
+            >
+              {isThisDownloading ? (
+                <Loader2 size={14} className="sb-coll-spin" aria-hidden="true" />
+              ) : (
+                <Download size={14} aria-hidden="true" />
+              )}
+              <span>{isThisDownloading ? "Generating…" : "Receipt PDF"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="sb-coll-action-btn sb-coll-action-btn--wa"
+              onClick={() => onShareWhatsApp?.(payment)}
+              disabled={isAnyBusy}
+              title={
+                waPhone
+                  ? `Share receipt PDF on WhatsApp (+${waPhone})`
+                  : "Parent WhatsApp number not available"
+              }
+            >
+              {isThisSharing ? (
+                <Loader2 size={14} className="sb-coll-spin" aria-hidden="true" />
+              ) : (
+                <MessageCircle size={14} aria-hidden="true" />
+              )}
+              <span>{isThisSharing ? "Preparing…" : "WhatsApp"}</span>
+            </button>
+          </div>
+        )}
+      </div>
     </article>
   );
 };

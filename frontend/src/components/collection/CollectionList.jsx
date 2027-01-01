@@ -7,6 +7,9 @@ const CollectionList = ({
   error = "",
   onRetry,
   scrollResetKey = "",
+  busyReceipt = { id: "", action: "" },
+  onDownloadReceipt,
+  onShareWhatsApp,
 }) => {
   const listRef = useRef(null);
 
@@ -72,8 +75,11 @@ const CollectionList = ({
     <div className="sb-coll-list" ref={listRef}>
       {payments.map((payment, idx) => (
         <CollectionCard
-          key={payment.transactionId || payment.receiptNumber || idx}
+          key={payment._id || payment.transactionId || payment.receiptNumber || idx}
           payment={payment}
+          busyReceipt={busyReceipt}
+          onDownloadReceipt={onDownloadReceipt}
+          onShareWhatsApp={onShareWhatsApp}
         />
       ))}
     </div>

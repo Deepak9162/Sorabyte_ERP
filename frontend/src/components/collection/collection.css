@@ -731,11 +731,98 @@
   vertical-align: -2px;
 }
 
+.sb-coll-card-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--coll-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .sb-coll-paid-time {
-  margin: 9px 0 0;
+  margin: 0;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--coll-muted);
+}
+
+.sb-coll-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sb-coll-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sb-coll-action-btn:hover:enabled {
+  transform: translateY(-1px);
+}
+
+.sb-coll-action-btn:active:enabled {
+  transform: translateY(0) scale(0.98);
+}
+
+.sb-coll-action-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.sb-coll-action-btn--pdf {
+  background: var(--coll-accent-soft);
+  border: 1px solid var(--coll-accent-border);
+  color: var(--coll-accent);
+}
+
+.sb-coll-action-btn--pdf:hover:enabled {
+  background: var(--coll-accent);
+  border-color: var(--coll-accent);
+  color: #ffffff;
+}
+
+.sb-coll-action-btn--wa {
+  background: var(--coll-green-soft);
+  border: 1px solid var(--coll-green-border);
+  color: var(--coll-green);
+}
+
+.sb-coll-action-btn--wa:hover:enabled {
+  background: var(--coll-green);
+  border-color: var(--coll-green);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .sb-coll-action-btn--wa:hover:enabled {
+  background: #1f7a55;
+  border-color: #2ea072;
+  color: #ffffff;
+}
+
+@keyframes sbCollSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sb-coll-spin {
+  animation: sbCollSpin 0.8s linear infinite;
 }
 
 .sb-coll-empty {
@@ -797,6 +884,19 @@
   }
   .sb-coll-payment dl {
     grid-template-columns: 1fr;
+  }
+  .sb-coll-card-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sb-coll-card-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .sb-coll-action-btn {
+    min-height: 38px;
+    width: 100%;
   }
 }
 

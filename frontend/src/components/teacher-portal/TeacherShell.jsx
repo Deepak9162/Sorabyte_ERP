@@ -355,7 +355,20 @@ const TeacherShell = ({
         </header>
 
         <main className={`tp-wrap tp-main ${isCustomShellPage ? "" : "tp-main--subpage"}`}>
-          {isCustomShellPage ? children : <div className="tp-surface">{children}</div>}
+          <span
+            key={`tp-bar-${location.pathname}`}
+            className="erp-route-bar"
+            aria-hidden="true"
+          />
+          {isCustomShellPage ? (
+            <div key={location.pathname} className="erp-page-transition">
+              {children}
+            </div>
+          ) : (
+            <div key={location.pathname} className="tp-surface erp-page-transition">
+              {children}
+            </div>
+          )}
         </main>
       </div>
 

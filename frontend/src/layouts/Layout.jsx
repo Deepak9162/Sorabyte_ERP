@@ -302,6 +302,13 @@ const getRouteHeader = (path, getPageTitle) => {
 const Layout = ({ children }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const mainScrollRef = useRef(null);
+
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [location.pathname]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -950,6 +957,7 @@ const Layout = ({ children }) => {
         </header>
 
         <main
+          ref={mainScrollRef}
           id="main-scroll-container"
           className={cn(
             "lfes-main-scroll",
@@ -960,15 +968,24 @@ const Layout = ({ children }) => {
                 : "px-4 py-4 sm:px-6 lg:px-8"),
           )}
         >
+          <span
+            key={`bar-${location.pathname}`}
+            className="erp-route-bar"
+            aria-hidden="true"
+          />
           {isAdminDashboardRoute ? (
-            children
+            <div key={location.pathname} className="erp-page-transition">
+              {children}
+            </div>
           ) : (
             <div
-              className={
+              key={location.pathname}
+              className={cn(
+                "erp-page-transition",
                 location.pathname === "/fees"
                   ? "w-full"
-                  : "max-w-7xl mx-auto pb-16"
-              }
+                  : "max-w-7xl mx-auto pb-16",
+              )}
             >
               {children}
             </div>

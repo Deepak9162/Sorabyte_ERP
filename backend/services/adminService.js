@@ -250,7 +250,7 @@ class AdminService {
 
     const students = studentIds.length
       ? await Student.find({ _id: { $in: studentIds } })
-          .select('fullName fatherName address className section admissionNumber')
+          .select('fullName fatherName address className section admissionNumber studentId rollNumber whatsappNumber emergencyContact phone')
           .lean()
       : [];
     const studentById = new Map(students.map((student) => [String(student._id), student]));
@@ -270,22 +270,34 @@ class AdminService {
       const student = studentById.get(studentId) || {};
       const amountPaise = Math.round(Number(tx.amount || 0) * 100);
       totalPaise += amountPaise;
+      const parentPhone =
+        student.whatsappNumber || student.emergencyContact || student.phone || '';
       return {
+        _id: tx._id ? String(tx._id) : '',
         transactionId: tx.transactionId || '',
         receiptNumber: tx.receiptNumber || '',
+        academicYear: tx.academicYear || '',
+        status: tx.status || 'Paid',
         studentId: student._id || studentId || null,
+        studentCode: student.studentId || '',
+        rollNumber: student.rollNumber || '',
         studentName: student.fullName || 'Student details unavailable',
         fatherName: student.fatherName || '—',
         className: student.className || '—',
         section: student.section || '',
         admissionNumber: student.admissionNumber || '—',
         address: student.address || '—',
+        whatsappNumber: student.whatsappNumber || '',
+        emergencyContact: student.emergencyContact || '',
+        phone: student.phone || '',
+        parentPhone,
         amountPaise,
         amount: amountPaise / 100,
         type: tx.type || 'Fee',
         month: tx.month || '—',
         transportAmount: Number(tx.transportAmount || 0),
         customFees: Array.isArray(tx.customFees) ? tx.customFees : [],
+        allocations: Array.isArray(tx.allocations) ? tx.allocations : [],
         remarks: tx.remarks || '',
         paymentMode: tx.paymentMode || '—',
         paymentDate: tx.paymentDate || tx.createdAt || null
