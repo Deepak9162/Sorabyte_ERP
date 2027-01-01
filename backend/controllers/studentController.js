@@ -63,13 +63,14 @@ const getOrCreateClass = async (className, section) => {
  */
 const getAllStudents = async (req, res, next) => {
   try {
-    const { grade, className, class: classQuery, section, isActive, transportMode, feeWaiverOnly, academicYear } = req.query;
+    const { grade, className, class: classQuery, classId, section, isActive, transportMode, feeWaiverOnly, academicYear } = req.query;
     const isTeacher = req.user && req.user.role === 'teacher';
     const pageNum = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limitNum = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
 
     // Build filter object
     const filter = {};
+    let teacherScopeIds = null;
     if (isTeacher) {
       const scope = await getTeacherScope(req.user._id);
       if (!scope.teacher || scope.assignedClassObjectIds.length === 0) {
@@ -78,7 +79,19 @@ const getAllStudents = async (req, res, next) => {
           pagination: { total: 0, page: pageNum, limit: limitNum, totalPages: 0 },
         }, 'Students fetched successfully');
       }
+      teacherScopeIds = scope.assignedClassIdSet;
       filter.class = { $in: scope.assignedClassObjectIds };
+    }
+
+    if (classId && typeof classId === 'string' && /^[0-9a-fA-F]{24}$/.test(classId.trim())) {
+      const targetClassId = classId.trim();
+      if (isTeacher && teacherScopeIds && !teacherScopeIds.has(targetClassId)) {
+        return successResponse(res, {
+          students: [],
+          pagination: { total: 0, page: pageNum, limit: limitNum, totalPages: 0 },
+        }, 'Students fetched successfully');
+      }
+      filter.class = targetClassId;
     }
 
     const cls = grade || className || classQuery;

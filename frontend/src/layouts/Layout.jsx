@@ -18,6 +18,7 @@ import {
   BookOpen,
   Network,
   Calendar,
+  FileText,
   KeyRound,
   UserPlus,
   Search,
@@ -214,6 +215,12 @@ const routeHeaderConfig = {
     title: "Homework Management Center",
     description:
       "Review, approve, and export class consolidated homework summaries.",
+  },
+  "/admin/notes": {
+    category: "ERP Executive Console",
+    title: "Notes Management Center",
+    description:
+      "Monitor teacher-wise note counts and inspect chapter study materials.",
   },
   "/admin/staff/attendance-history": {
     category: "Staff Management",
@@ -547,6 +554,13 @@ const Layout = ({ children }) => {
           path: "/academic/timetable",
           label: "Timetable Management",
           icon: Calendar,
+          roles: ["admin"],
+        },
+        {
+          id: "admin-notes",
+          path: "/admin/notes",
+          label: "Notes Center",
+          icon: FileText,
           roles: ["admin"],
         },
       ],

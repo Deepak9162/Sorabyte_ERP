@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Clock,
+  FileText,
   GraduationCap,
   Home,
   LayoutGrid,
@@ -39,6 +40,7 @@ const MODULE_ICON_MAP = {
   "student-attendance": ClipboardCheck,
   "my-attendance": Clock,
   homework: BookOpen,
+  notes: FileText,
   "my-classes": GraduationCap,
   students: Users,
   examination: Award,
@@ -85,6 +87,7 @@ const TeacherShell = ({
   const isProfile = location.pathname.startsWith("/teacher/profile");
   const isMyAttendance = location.pathname.startsWith("/teacher/my-attendance");
   const isHomework = location.pathname.startsWith("/teacher/homework");
+  const isNotes = location.pathname.startsWith("/teacher/notes");
   const isAttendance = location.pathname.startsWith("/attendance");
   const isTimetable = location.pathname.startsWith("/teacher/timetable");
   const isStudents = location.pathname.startsWith("/teacher/students");
@@ -96,6 +99,7 @@ const TeacherShell = ({
     isProfile ||
     isMyAttendance ||
     isHomework ||
+    isNotes ||
     isAttendance ||
     isTimetable ||
     isStudents ||

@@ -31,6 +31,13 @@ export const TEACHER_MENU_MODULES = [
     matchPrefixes: ["/teacher/homework"],
   },
   {
+    id: "notes",
+    label: "Notes",
+    description: "Chapter-wise notes, Q&A & PDFs",
+    path: "/teacher/notes",
+    matchPrefixes: ["/teacher/notes"],
+  },
+  {
     id: "my-classes",
     label: "My Classes",
     description: "Assigned classes & timetable",

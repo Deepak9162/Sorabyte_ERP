@@ -1141,6 +1141,8 @@ class ExamService {
         startTime: item.startTime || '09:00 AM',
         endTime: item.endTime || '12:00 PM',
         reportingTime: item.reportingTime || '08:30 AM',
+        shift: typeof item.shift === 'string' ? item.shift.trim() : '',
+        duration: typeof item.duration === 'string' ? item.duration.trim() : '',
         room: item.room || '',
       });
     }
@@ -1189,8 +1191,13 @@ class ExamService {
    * PHASE 19 REQUIREMENT: Get Exam Schedule with Role-Based Visibility
    */
   async getExamSchedule(examId, user) {
+    const InstituteSettings = require('../models/InstituteSettings');
     const exam = await Exam.findById(examId)
-      .populate('class', 'name section')
+      .populate({
+        path: 'class',
+        select: 'name section teacher',
+        populate: { path: 'teacher', select: 'firstName lastName' },
+      })
       .populate('schedule.subject', 'name type')
       .lean();
 
@@ -1201,12 +1208,35 @@ class ExamService {
       throw new Error('Exam date sheet has not been published yet.');
     }
 
+    const institute = await InstituteSettings.findOne()
+      .select('schoolName address phone email website affiliation principalName')
+      .lean();
+
+    const examTypeLabels = {
+      MONTHLY: 'MONTHLY EXAMINATION',
+      HALF_YEARLY: 'HALF YEARLY EXAMINATION',
+      ANNUAL: 'ANNUAL EXAMINATION',
+    };
+    const rawType = String(exam.examType || '').trim().toUpperCase();
+    const examTypeLabel =
+      examTypeLabels[rawType] ||
+      (rawType ? `${rawType.replace(/_/g, ' ')} EXAMINATION` : 'EXAMINATION');
+
+    const classTeacher = exam.class?.teacher
+      ? `${exam.class.teacher.firstName || ''} ${exam.class.teacher.lastName || ''}`.trim()
+      : '';
+
     return {
       examId: exam._id,
       name: exam.name,
       session: exam.session,
       examType: exam.examType,
+      examTypeLabel,
+      term: exam.name || examTypeLabel,
+      section: exam.section || exam.class?.section || '',
       class: exam.class,
+      classTeacher,
+      institute: institute || null,
       scheduleStatus: exam.scheduleStatus,
       instructions: exam.instructions,
       schedule: (exam.schedule || []).sort((a, b) => new Date(a.examDate) - new Date(b.examDate)),

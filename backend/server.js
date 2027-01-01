@@ -48,6 +48,7 @@ const settingsRoutes = require('./routes/settingsRoutes');
 const holidayRoutes = require('./routes/holidayRoutes');
 const leaveRoutes = require('./routes/leaveRoutes');
 const homeworkRoutes = require('./routes/homeworkRoutes');
+const noteRoutes = require('./routes/noteRoutes');
 const examRoutes = require('./routes/examRoutes');
 const identityRoutes = require('./routes/identityRoutes');
 const fileRoutes = require('./routes/fileRoutes');
@@ -210,7 +211,7 @@ const { clean: xssClean } = require('xss-clean/lib/xss');
 const PASSWORD_KEYS = new Set(['password', 'newPassword', 'currentPassword', 'confirmPassword']);
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const sanitizeObj = (obj) => {
+const sanitizeObj = (obj, options = {}) => {
   if (obj && typeof obj === 'object') {
     for (let key in obj) {
       if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
@@ -222,17 +223,22 @@ const sanitizeObj = (obj) => {
       if (typeof key === 'string' && PASSWORD_KEYS.has(key)) {
         continue;
       }
+      // Preserve rich-text note HTML for strict allowlist sanitization inside noteSanitizer.js
+      if (options.isNotesRoute && key === 'content' && typeof obj[key] === 'string') {
+        continue;
+      }
       if (typeof obj[key] === 'string') {
         obj[key] = xssClean(obj[key]);
       } else if (typeof obj[key] === 'object') {
-        sanitizeObj(obj[key]);
+        sanitizeObj(obj[key], options);
       }
     }
   }
 };
 
 app.use((req, res, next) => {
-  sanitizeObj(req.body);
+  const isNotesRoute = typeof req.path === 'string' && req.path.startsWith('/api/notes');
+  sanitizeObj(req.body, { isNotesRoute });
   sanitizeObj(req.query);
   sanitizeObj(req.params);
   next();
@@ -252,7 +258,7 @@ if (process.env.NODE_ENV === 'development') {
 const PUBLIC_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 
 // Explicitly block direct public access to sensitive directories
-app.use(['/uploads/private', '/uploads/receipts', '/uploads/homework'], (req, res) => {
+app.use(['/uploads/private', '/uploads/receipts', '/uploads/homework', '/uploads/notes'], (req, res) => {
   return res.status(403).json({
     success: false,
     message: 'Access denied. Use authenticated file endpoints.',
@@ -326,6 +332,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/holidays', holidayRoutes);
 app.use('/api/leaves', leaveRoutes); // Teacher Leave Request & Approval Routes
 app.use('/api/homework', homeworkRoutes);
+app.use('/api/notes', noteRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/identity', identityRoutes);
 app.use('/api/files', fileRoutes);

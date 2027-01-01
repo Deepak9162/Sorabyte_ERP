@@ -73,6 +73,16 @@ const scheduleSchema = new mongoose.Schema(
       type: String,
       default: '08:30 AM',
     },
+    shift: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    duration: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     room: {
       type: String,
       default: '',

@@ -6,6 +6,7 @@ const ROUTE_PREFETCHERS = {
   "/attendance": () => import("../pages/Attendance"),
   "/teacher/my-attendance": () => import("../pages/teacher/MyAttendance"),
   "/teacher/homework": () => import("../pages/teacher/TeacherHomework"),
+  "/teacher/notes": () => import("../pages/teacher/TeacherNotes"),
   "/teacher/timetable": () => import("../pages/TeacherTimetableView"),
   "/teacher/students": () => import("../pages/teacher/TeacherStudentDirectory"),
   "/academic/exams/dashboard": () => import("../pages/exams/ExamDashboard"),

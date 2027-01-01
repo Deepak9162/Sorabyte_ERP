@@ -42,8 +42,10 @@ const AdmissionRequestDetails = lazy(() => import("./pages/admission/AdmissionRe
 const AdmissionDirectForm = lazy(() => import("./pages/admission/AdmissionDirectForm"));
 const HolidayManagement = lazy(() => import("./pages/admin/HolidayManagement"));
 const TeacherHomework = lazy(() => import("./pages/teacher/TeacherHomework"));
+const TeacherNotes = lazy(() => import("./pages/teacher/TeacherNotes"));
 const TeacherNotices = lazy(() => import("./pages/teacher/TeacherNotices"));
 const AdminHomework = lazy(() => import("./pages/admin/AdminHomework"));
+const AdminNotes = lazy(() => import("./pages/admin/AdminNotes"));
 const MarksEntry = lazy(() => import("./pages/MarksEntry"));
 const ExamDashboard = lazy(() => import("./pages/exams/ExamDashboard"));
 const MonthlyResults = lazy(() => import("./pages/exams/MonthlyResults"));
@@ -553,6 +555,26 @@ function App() {
                 <ProtectedRoute allowedRoles={["admin"]}>
                   <Layout>
                     <AdminHomework />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/teacher/notes"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <TeacherNotes />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/admin/notes"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout>
+                    <AdminNotes />
                   </Layout>
                 </ProtectedRoute>
               }

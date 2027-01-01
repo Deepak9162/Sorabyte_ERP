@@ -1,0 +1,610 @@
+/* ==========================================================================
+   Sorabyte ERP — Exam Date Sheet & Admit Card A4 Print Preview (.lfes-exdoc-*)
+   Always pure white print-friendly surface inspired by Weekly Timetable PDF.
+   ========================================================================== */
+
+.lfes-exdoc-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-inset, #e8ecf8);
+  border: 1px solid var(--border-hairline, rgba(31, 37, 68, 0.08));
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lfes-exdoc-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.lfes-exdoc-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4c567a);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lfes-exdoc-tab.is-active {
+  background: var(--bg-card, #ffffff);
+  color: var(--accent-indigo, #4e5bc9);
+  box-shadow: 0 3px 10px rgba(27, 31, 69, 0.10);
+}
+
+.lfes-exdoc-stage {
+  background: var(--bg-inset, #e8ecf8);
+  border: 1px solid var(--border-subtle, rgba(31, 37, 68, 0.10));
+  border-radius: 16px;
+  padding: 18px;
+  overflow-x: auto;
+}
+
+/* Always crisp white A4 document sheet — immune to ERP dark mode */
+.lfes-exdoc-sheet {
+  width: 100%;
+  max-width: 794px;
+  min-width: 0;
+  margin: 0 auto;
+  background: #ffffff !important;
+  color: #1b1f45 !important;
+  border: 1px solid #c5cee6;
+  border-radius: 6px;
+  padding: 26px 30px;
+  box-shadow: 0 10px 30px rgba(27, 31, 69, 0.10);
+  box-sizing: border-box;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.lfes-exdoc-topbar {
+  display: flex;
+  height: 3.5px;
+  margin-bottom: 14px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.lfes-exdoc-topbar-navy {
+  width: 72%;
+  background: #1b1f45;
+}
+
+.lfes-exdoc-topbar-indigo {
+  width: 28%;
+  background: #5159c9;
+}
+
+.lfes-exdoc-school-hdr {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.lfes-exdoc-logo {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  object-fit: contain;
+  border: 1px solid #c5cee6;
+  padding: 2px;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.lfes-exdoc-school-text {
+  flex: 1;
+  text-align: center;
+  padding-right: 54px;
+  min-width: 0;
+}
+
+.lfes-exdoc-school-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #1b1f45 !important;
+  line-height: 1.2;
+}
+
+.lfes-exdoc-school-addr {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #465073 !important;
+}
+
+.lfes-exdoc-school-contact {
+  margin: 2px 0 0;
+  font-size: 10px;
+  color: #6b7496 !important;
+}
+
+.lfes-exdoc-title-strip {
+  background: #eef1fa !important;
+  border: 1px solid #c5cee6;
+  border-left: 4px solid #1b1f45;
+  padding: 8px 12px;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.lfes-exdoc-title-strip h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #1b1f45 !important;
+}
+
+.lfes-exdoc-title-strip p {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #5159c9 !important;
+}
+
+.lfes-exdoc-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #f7f8fc !important;
+  border: 1px solid #c5cee6;
+  margin-bottom: 14px;
+}
+
+.lfes-exdoc-meta-cell {
+  padding: 8px 10px;
+  border-right: 1px solid #dde2f2;
+  min-width: 0;
+}
+
+.lfes-exdoc-meta-cell:last-child {
+  border-right: none;
+}
+
+.lfes-exdoc-meta-cell span {
+  display: block;
+  font-size: 8.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #6b7496 !important;
+}
+
+.lfes-exdoc-meta-cell strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1b1f45 !important;
+  overflow-wrap: break-word;
+}
+
+/* Admit Card student info + exact passport size photo (35mm x 45mm) */
+.lfes-exdoc-student-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 35mm;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+.lfes-exdoc-student-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: #f7f8fc !important;
+  border: 1px solid #c5cee6;
+}
+
+.lfes-exdoc-student-cell {
+  padding: 7px 11px;
+  border-right: 1px solid #dde2f2;
+  border-bottom: 1px solid #dde2f2;
+  min-width: 0;
+}
+
+.lfes-exdoc-student-cell:nth-child(2n) {
+  border-right: none;
+}
+
+.lfes-exdoc-student-cell:nth-last-child(-n+2) {
+  border-bottom: none;
+}
+
+.lfes-exdoc-student-cell span {
+  display: block;
+  font-size: 8.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b7496 !important;
+}
+
+.lfes-exdoc-student-cell strong {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1b1f45 !important;
+  overflow-wrap: break-word;
+}
+
+.lfes-exdoc-photo-box {
+  width: 35mm;
+  height: 45mm;
+  border: 1px solid #c5cee6;
+  background: #ffffff !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 2px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #6b7496 !important;
+  align-self: center;
+}
+
+.lfes-exdoc-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.lfes-exdoc-section-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #1b1f45 !important;
+  margin: 0 0 7px;
+}
+
+.lfes-exdoc-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-bottom: 16px;
+}
+
+.lfes-exdoc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  background: #ffffff !important;
+}
+
+.lfes-exdoc-table thead th {
+  background: #e6eaf7 !important;
+  color: #1b1f45 !important;
+  font-weight: 800;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 9px 10px;
+  border: 1px solid #b4bedb;
+  border-bottom: 1.5px solid #1b1f45;
+  white-space: nowrap;
+}
+
+.lfes-exdoc-table tbody td {
+  padding: 8px 9px;
+  border: 1px solid #c5cee6;
+  color: #1b1f45 !important;
+  vertical-align: middle;
+}
+
+.lfes-exdoc-table tbody tr:nth-child(even) td {
+  background: #fafbfd !important;
+}
+
+/* Side-by-side double-shift cell styles */
+.lfes-exdoc-shift-cell {
+  border-left: 1px solid #c5cee6 !important;
+  vertical-align: middle !important;
+  padding: 10px 11px !important;
+}
+
+.lfes-exdoc-shift-item + .lfes-exdoc-shift-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #dde2f2;
+}
+
+.lfes-exdoc-shift-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid #c5cee6;
+  background: #f7f8fc !important;
+  color: #5159c9 !important;
+  font-size: 8.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+}
+
+.lfes-exdoc-shift-subject {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1b1f45 !important;
+  line-height: 1.25;
+}
+
+.lfes-exdoc-shift-time {
+  font-size: 9.5px;
+  color: #465073 !important;
+  margin-top: 2px;
+}
+
+.lfes-exdoc-shift-empty {
+  text-align: center;
+  color: #6b7496 !important;
+  font-size: 12px;
+  padding: 8px 0;
+}
+
+.lfes-exdoc-instructions {
+  border: 1px solid #c5cee6;
+  border-left: 4px solid #5159c9;
+  padding: 10px 13px;
+  background: #ffffff !important;
+  margin-bottom: 22px;
+}
+
+.lfes-exdoc-instructions h4 {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #1b1f45 !important;
+  text-transform: uppercase;
+}
+
+.lfes-exdoc-instructions p {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #465073 !important;
+  white-space: pre-line;
+}
+
+.lfes-exdoc-sigs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  padding-top: 26px;
+  text-align: center;
+}
+
+.lfes-exdoc-sig-line {
+  border-top: 1px solid #9aa4c2;
+  padding-top: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #1b1f45 !important;
+}
+
+.lfes-exdoc-sig-sub {
+  font-size: 9.5px;
+  color: #6b7496 !important;
+  margin-top: 1px;
+}
+
+.lfes-exdoc-footer {
+  margin-top: 20px;
+  padding-top: 8px;
+  border-top: 1px solid #dde2f2;
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: #6b7496 !important;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Mobile scaled preview — screen ONLY so A4 print never collapses to mobile stack */
+@media screen and (max-width: 767px) {
+  .lfes-exdoc-tabs {
+    width: 100%;
+    display: flex;
+  }
+
+  .lfes-exdoc-tab {
+    flex: 1 1 0;
+    padding: 8px 8px;
+    font-size: 11px;
+  }
+
+  .lfes-exdoc-stage {
+    padding: 10px;
+  }
+
+  .lfes-exdoc-sheet {
+    padding: 14px 12px;
+  }
+
+  .lfes-exdoc-school-text {
+    padding-right: 0;
+  }
+
+  .lfes-exdoc-logo {
+    width: 42px;
+    height: 42px;
+  }
+
+  .lfes-exdoc-school-name {
+    font-size: 14px;
+  }
+
+  .lfes-exdoc-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lfes-exdoc-meta-cell {
+    border-bottom: 1px solid #dde2f2;
+  }
+
+  .lfes-exdoc-student-wrap {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .lfes-exdoc-student-cell {
+    padding: 5px 7px;
+  }
+
+  .lfes-exdoc-student-cell span {
+    font-size: 7px;
+    letter-spacing: 0.03em;
+  }
+
+  .lfes-exdoc-student-cell strong {
+    font-size: 9.5px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .lfes-exdoc-photo-box {
+    width: 92px;
+    height: auto;
+    aspect-ratio: 35 / 45;
+    margin: 0;
+    font-size: 8px;
+    line-height: 1.25;
+    align-self: center;
+  }
+
+  .lfes-exdoc-sigs {
+    gap: 10px;
+    padding-top: 20px;
+  }
+
+  .lfes-exdoc-sig-line {
+    font-size: 9px;
+  }
+}
+
+@media screen and (max-width: 440px) {
+  .lfes-exdoc-student-wrap {
+    grid-template-columns: minmax(0, 1fr) 74px;
+    gap: 6px;
+  }
+
+  .lfes-exdoc-student-cell {
+    padding: 4px 6px;
+  }
+
+  .lfes-exdoc-student-cell span {
+    font-size: 6.5px;
+  }
+
+  .lfes-exdoc-student-cell strong {
+    font-size: 9px;
+  }
+
+  .lfes-exdoc-photo-box {
+    width: 74px;
+    font-size: 7px;
+  }
+}
+
+/* Print Optimization — Hide app chrome, print crisp A4 portrait */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .lfes-sidebar,
+  .lfes-topbar,
+  .print\:hidden,
+  .no-print {
+    display: none !important;
+  }
+
+  .lfes-exdoc-stage {
+    background: #ffffff !important;
+    border: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .lfes-exdoc-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .lfes-exdoc-school-text {
+    padding-right: 54px !important;
+  }
+
+  .lfes-exdoc-logo {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  .lfes-exdoc-school-name {
+    font-size: 18px !important;
+  }
+
+  .lfes-exdoc-meta-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+
+  .lfes-exdoc-meta-cell {
+    border-bottom: none !important;
+  }
+
+  .lfes-exdoc-student-wrap {
+    grid-template-columns: minmax(0, 1fr) 35mm !important;
+    gap: 12px !important;
+  }
+
+  .lfes-exdoc-photo-box {
+    margin: 0 !important;
+    width: 35mm !important;
+    height: 45mm !important;
+  }
+
+  .lfes-exdoc-sigs {
+    gap: 24px !important;
+    padding-top: 26px !important;
+  }
+
+  .lfes-exdoc-sig-line {
+    font-size: 10.5px !important;
+  }
+
+  .lfes-exdoc-table thead {
+    display: table-header-group;
+  }
+
+  .lfes-exdoc-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

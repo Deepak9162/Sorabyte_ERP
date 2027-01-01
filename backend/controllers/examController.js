@@ -219,8 +219,14 @@ exports.generateDateSheetPdf = async (req, res, next) => {
     const scheduleData = await examService.getExamSchedule(id, req.user);
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
+    const safeName = String(scheduleData.name || scheduleData.examType || 'Exam')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 60);
+
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="LFES_${scheduleData.name}_DateSheet.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="DateSheet_${safeName}.pdf"`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
 
     await admitCardPdfCompiler.compileDateSheetPdf(scheduleData, res);
   } catch (error) {
@@ -234,8 +240,20 @@ exports.generateBulkAdmitCardsPdf = async (req, res, next) => {
     const { classId, section, studentId } = req.query;
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
+    // Validate exam access and student availability before streaming PDF headers
+    const scheduleData = await examService.getExamSchedule(id, req.user);
+    const safeName = String(scheduleData.name || scheduleData.examType || 'Exam')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 50);
+
+    const filename = studentId
+      ? `AdmitCard_${safeName}.pdf`
+      : `AdmitCards_${safeName}.pdf`;
+
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="LFES_AdmitCards.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
 
     await admitCardPdfCompiler.compileBulkAdmitCardsPdf(
       { examId: id, classId, section, studentId },
