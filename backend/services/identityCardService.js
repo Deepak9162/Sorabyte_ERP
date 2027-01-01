@@ -608,6 +608,18 @@ async function getCardAuditLogs(cardId, limit = 50) {
  * Build strictly allowlisted public identity payload.
  * Never returns phone, email, DOB, address, parent names, MongoDB IDs, or fees.
  */
+function resolveSafePortraitUrl(...candidates) {
+  for (const raw of candidates) {
+    const val = typeof raw === 'string' ? raw.trim() : '';
+    if (!val) continue;
+    if (/^https?:\/\//i.test(val) || val.startsWith('data:image/')) return val;
+    if (val.startsWith('/uploads/students/') || val.startsWith('/uploads/teachers/')) {
+      return val;
+    }
+  }
+  return '';
+}
+
 function buildPublicIdentityDto(subjectType, subjectDoc, card) {
   if (subjectType === 'teacher') {
     const displayName = [subjectDoc.firstName, subjectDoc.lastName].filter(Boolean).join(' ').trim();
@@ -619,7 +631,7 @@ function buildPublicIdentityDto(subjectType, subjectDoc, card) {
       employeeIdMasked: maskIdentifier(card.cardNumber),
       cardNumber: card.cardNumber,
       validUntil: card.expiresAt ? card.expiresAt.toISOString() : null,
-      photo: subjectDoc.photo || '',
+      photo: resolveSafePortraitUrl(subjectDoc.photo),
     };
   }
 
@@ -634,8 +646,8 @@ function buildPublicIdentityDto(subjectType, subjectDoc, card) {
     address: subjectDoc.address || '',
     cardNumber: card.cardNumber,
     validUntil: card.expiresAt ? card.expiresAt.toISOString() : null,
-    // Keep student photos off public verification responses by default for minor privacy
-    photo: '',
+    // Return portrait only for verified active cards with valid 256-bit token
+    photo: resolveSafePortraitUrl(subjectDoc.studentPhoto, subjectDoc.photoUrl),
   };
 }
 

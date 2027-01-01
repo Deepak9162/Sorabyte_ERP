@@ -1,4 +1,4 @@
-import React, { useMemo, useImperativeHandle, forwardRef } from "react";
+import React, { useEffect, useImperativeHandle, forwardRef, useRef, useState } from "react";
 import {
   Printer,
   Download,
@@ -26,6 +26,43 @@ import { jsPDF } from "jspdf";
 
 const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => {
   const { addToast } = useToast();
+  const [verifyQrDataUrl, setVerifyQrDataUrl] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
+  const qrPromiseRef = useRef(Promise.resolve());
+
+  const qrLookupId = transaction?._id || transaction?.mongoId || transaction?.receiptNumber || "";
+
+  useEffect(() => {
+    if (!qrLookupId) {
+      setVerifyQrDataUrl("");
+      setQrLoading(false);
+      qrPromiseRef.current = Promise.resolve();
+      return undefined;
+    }
+
+    let cancelled = false;
+    setQrLoading(true);
+    setVerifyQrDataUrl("");
+
+    const promise = api
+      .get(`/fees/receipt/${encodeURIComponent(String(qrLookupId))}/verify-qr`)
+      .then((res) => {
+        if (cancelled) return;
+        const dataUrl = res?.data?.data?.qrDataUrl || "";
+        if (dataUrl) setVerifyQrDataUrl(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setVerifyQrDataUrl("");
+      })
+      .finally(() => {
+        if (!cancelled) setQrLoading(false);
+      });
+
+    qrPromiseRef.current = promise;
+    return () => {
+      cancelled = true;
+    };
+  }, [qrLookupId]);
 
   if (!transaction) return null;
 
@@ -133,6 +170,13 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
     const originalBorderRadius = element.style.borderRadius;
 
     try {
+      // Wait briefly for the real server-signed verification QR PNG to render before capture
+      await Promise.race([
+        qrPromiseRef.current,
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
       // Force standard A4 print dimensions and clear card decorations
       element.style.width = "794px";
       element.style.maxWidth = "none";
@@ -419,14 +463,7 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
     return convert(num) + " Rupees Only";
   };
 
-  const qrPayload = JSON.stringify({
-    receiptNo,
-    studentName,
-    amount: totalAmount,
-    date: formattedDate,
-    session,
-  });
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrPayload)}`;
+  const qrCodeUrl = verifyQrDataUrl;
 
   return (
     <div className={cn("space-y-4 w-full mx-auto", className)}>
@@ -811,11 +848,17 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
               {/* QR Verification */}
               <div className="flex items-center gap-2.5">
                 <div className="w-16 h-16 border border-gray-200 rounded-xl p-1 bg-white shrink-0 shadow-sm flex items-center justify-center">
-                  <img
-                    src={qrCodeUrl}
-                    alt="Verification QR Code"
-                    className="w-full h-full object-contain"
-                  />
+                  {qrCodeUrl ? (
+                    <img
+                      src={qrCodeUrl}
+                      alt="Verification QR Code"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[7px] font-bold text-gray-400 text-center leading-tight uppercase">
+                      {qrLoading ? "Loading QR" : "QR N/A"}
+                    </span>
+                  )}
                 </div>
                 <div className="space-y-0.5">
                   <p className="text-[9px] font-black text-gray-900 tracking-tight uppercase flex items-center gap-1">

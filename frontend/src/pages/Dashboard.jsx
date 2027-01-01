@@ -869,7 +869,8 @@ const AdminDashboard = () => {
                         navigate("/reports/attendance");
                       }}
                     >
-                      View Attendance History →
+                      <span className="lfes-att-link-full">View Attendance History →</span>
+                      <span className="lfes-att-link-short">View History →</span>
                     </button>
                   </div>
                 </div>
@@ -995,7 +996,8 @@ const AdminDashboard = () => {
                         navigate("/admin/staff/attendance-history");
                       }}
                     >
-                      View Teacher Attendance History →
+                      <span className="lfes-att-link-full">View Teacher Attendance History →</span>
+                      <span className="lfes-att-link-short">View History →</span>
                     </button>
                   </div>
                 </div>
@@ -1073,7 +1075,8 @@ const AdminDashboard = () => {
                         setIsTeacherAttendanceModalOpen(true);
                       }}
                     >
-                      View Teacher Status →
+                      <span className="lfes-att-link-full">View Teacher Status →</span>
+                      <span className="lfes-att-link-short">View Status →</span>
                     </button>
                   </div>
                 </div>

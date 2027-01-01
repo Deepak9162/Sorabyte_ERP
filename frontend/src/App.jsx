@@ -54,6 +54,7 @@ const ExamManagement = lazy(() => import("./pages/exams/ExamManagement"));
 const ExamScheduleAdmitCard = lazy(() => import("./pages/exams/ExamScheduleAdmitCard"));
 const MarksCorrectionConsole = lazy(() => import("./pages/exams/MarksCorrectionConsole"));
 const VerifyIdentityPage = lazy(() => import("./pages/verify/VerifyIdentityPage"));
+const VerifyReceiptPage = lazy(() => import("./pages/verify/VerifyReceiptPage"));
 const IdentityCardManagement = lazy(() => import("./pages/admin/IdentityCardManagement"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -92,6 +93,7 @@ function App() {
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/verify/id" element={<VerifyIdentityPage />} />
+              <Route path="/verify/receipt" element={<VerifyReceiptPage />} />
 
             <Route
               path="/dashboard"

@@ -6,6 +6,8 @@
 
 const Student = require('../models/Student');
 const FeeLedger = require('../models/FeeLedger');
+const FeeTransaction = require('../models/FeeTransaction');
+const QRCode = require('qrcode');
 const feeService = require('../services/feeService');
 const logger = require('../utils/logger');
 const { generateFeeReceipt } = require('../utils/pdfGenerator');
@@ -750,6 +752,182 @@ const waiveMonths = async (req, res, next) => {
   }
 };
 
+const buildReceiptVerifySignature = (txId) => {
+  const secret = process.env.ID_VERIFY_HMAC_SECRET || process.env.JWT_SECRET;
+  if (!secret) throw new Error('Verification signing secret is not configured');
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`receipt-verify:${txId}`, 'utf8')
+    .digest('hex');
+};
+
+const verifyReceiptVerifySignature = (txId, suppliedSig) => {
+  if (!/^[0-9a-fA-F]{24}$/.test(String(txId || ''))) return false;
+  if (!/^[0-9a-f]{64}$/i.test(String(suppliedSig || ''))) return false;
+  try {
+    const expected = buildReceiptVerifySignature(String(txId));
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(String(suppliedSig).toLowerCase(), 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+};
+
+const maskAdmNumber = (val = '') => {
+  const str = String(val || '').trim();
+  if (!str) return '—';
+  if (str.length <= 4) return `***${str.slice(-2)}`;
+  return `${str.slice(0, 2)}${'*'.repeat(Math.min(Math.max(str.length - 5, 2), 6))}${str.slice(-3)}`;
+};
+
+const resolveVerifyFrontendOrigin = (req) => {
+  const configured =
+    process.env.IDENTITY_VERIFY_BASE_URL ||
+    process.env.FRONTEND_URL ||
+    (process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',')[0].trim() : '');
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // fall through
+    }
+  }
+  const originHeader = req.get('origin');
+  if (originHeader) {
+    try {
+      return new URL(originHeader).origin;
+    } catch {
+      // fall through
+    }
+  }
+  return 'http://localhost:5173';
+};
+
+/**
+ * @desc    Generate signed permanent verification QR code (PNG data URL) for a fee receipt
+ * @route   GET /api/fees/receipt/:transactionId/verify-qr
+ * @access  Private (Admin only)
+ */
+const getReceiptVerifyQr = async (req, res, next) => {
+  try {
+    const rawId = String(req.params.transactionId || '').trim();
+    let tx = null;
+    if (/^[0-9a-fA-F]{24}$/.test(rawId)) {
+      tx = await FeeTransaction.findById(rawId).select('_id receiptNumber status').lean();
+    } else if (rawId) {
+      tx = await FeeTransaction.findOne({
+        $or: [{ receiptNumber: rawId }, { transactionId: rawId }],
+      }).select('_id receiptNumber status').lean();
+    }
+
+    if (!tx) {
+      return errorResponse(res, 'Receipt not found', 404);
+    }
+
+    const txId = String(tx._id);
+    const sig = buildReceiptVerifySignature(txId);
+    const token = `${txId}.${sig}`;
+    const frontendOrigin = resolveVerifyFrontendOrigin(req);
+    const verifyUrl = `${frontendOrigin}/verify/receipt#${encodeURIComponent(token)}`;
+
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 240,
+      color: { dark: '#111827', light: '#FFFFFF' },
+    });
+
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    return successResponse(res, {
+      transactionId: txId,
+      receiptNumber: tx.receiptNumber || txId,
+      verifyUrl,
+      qrDataUrl,
+    }, 'Receipt verification QR generated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Public live verification of a scanned fee receipt QR token
+ * @route   POST /api/fees/verify-receipt
+ * @access  Public (strictly rate-limited, HMAC-SHA256 verified)
+ */
+const verifyReceiptToken = async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const verifiedAt = new Date().toISOString();
+    const InstituteSettings = require('../models/InstituteSettings');
+    const settings = await InstituteSettings.findOne({})
+      .select('schoolName address')
+      .lean()
+      .catch(() => null);
+    const school = {
+      name: settings?.schoolName || 'Sorabyte Public School',
+      location: settings?.address || 'City, State',
+    };
+
+    const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const dotIdx = rawToken.indexOf('.');
+    if (dotIdx === -1) {
+      return successResponse(res, { status: 'INVALID', verifiedAt, school, receipt: null }, 'Verification checked');
+    }
+
+    const txId = rawToken.slice(0, dotIdx);
+    const sig = rawToken.slice(dotIdx + 1);
+    if (!verifyReceiptVerifySignature(txId, sig)) {
+      return successResponse(res, { status: 'INVALID', verifiedAt, school, receipt: null }, 'Verification checked');
+    }
+
+    const tx = await FeeTransaction.findById(txId)
+      .select('receiptNumber amount type status paymentDate paymentMode month academicYear transportAmount customFees student')
+      .lean();
+    if (!tx) {
+      return successResponse(res, { status: 'NOT_FOUND', verifiedAt, school, receipt: null }, 'Verification checked');
+    }
+
+    const student = tx.student
+      ? await Student.findById(tx.student)
+          .select('fullName className section admissionNumber')
+          .lean()
+      : null;
+
+    const statusUpper = String(tx.status || '').toUpperCase();
+    let verifyStatus = 'INVALID';
+    if (statusUpper === 'PAID') verifyStatus = 'VERIFIED';
+    else if (statusUpper === 'REVERSED') verifyStatus = 'REVERSED';
+    else if (statusUpper === 'FAILED') verifyStatus = 'FAILED';
+    else if (statusUpper === 'PENDING') verifyStatus = 'PENDING';
+
+    const receiptPayload = {
+      receiptNumber: tx.receiptNumber || String(tx._id),
+      amount: Number(tx.amount || 0),
+      type: tx.type || 'Fee',
+      month: tx.month || '—',
+      paymentMode: String(tx.paymentMode || 'CASH').toUpperCase(),
+      paymentDate: tx.paymentDate || null,
+      academicYear: tx.academicYear || '',
+      studentName: student?.fullName || 'Student',
+      classLabel: [student?.className, student?.section].filter(Boolean).join(' - ') || '—',
+      admissionNumberMasked: maskAdmNumber(student?.admissionNumber),
+      transportAmount: Number(tx.transportAmount || 0),
+      customFeeCount: Array.isArray(tx.customFees) ? tx.customFees.length : 0,
+      dbStatus: tx.status || 'Unknown',
+    };
+
+    return successResponse(res, {
+      status: verifyStatus,
+      verifiedAt,
+      school,
+      receipt: receiptPayload,
+    }, 'Verification checked');
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getWhatsAppNotificationStatus,
   getFeeWaiverStudents,
@@ -761,6 +939,8 @@ module.exports = {
   downloadReceipt,
   getReceiptShareLink,
   downloadSharedReceipt,
+  getReceiptVerifyQr,
+  verifyReceiptToken,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,

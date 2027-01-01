@@ -8,7 +8,19 @@
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
+
+const receiptVerifyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.NODE_ENV === 'production' ? 20 : 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many verification attempts. Please wait a minute and try again.',
+  },
+});
 const {
   getFeeDetails,
   recordPayment,
@@ -16,6 +28,8 @@ const {
   downloadReceipt,
   getReceiptShareLink,
   downloadSharedReceipt,
+  getReceiptVerifyQr,
+  verifyReceiptToken,
   getStudentFeesByMonth,
   getPendingFeesStudents,
   getMonthlyFinancialSummary,
@@ -34,6 +48,9 @@ const { protect, isAdmin } = require('../middleware/auth');
 // Public signed receipt PDF link (HMAC-SHA256 + expiry — used for direct WhatsApp sharing)
 router.get('/receipt/:transactionId/share', downloadSharedReceipt);
 
+// Public live fee receipt QR verification (token in POST body — rate-limited, no-store)
+router.post('/verify-receipt', receiptVerifyLimiter, verifyReceiptToken);
+
 // All remaining fee routes require authenticated Administrator role
 router.use(protect);
 router.use(isAdmin);
@@ -42,6 +59,7 @@ router.use(isAdmin);
 router.get('/reports', getFeeReport);
 router.get('/student/:studentId', getStudentFeesByMonth);
 router.get('/receipt/:transactionId/share-link', getReceiptShareLink);
+router.get('/receipt/:transactionId/verify-qr', getReceiptVerifyQr);
 router.get('/receipt/:transactionId', downloadReceipt);
 router.get('/whatsapp-status/:transactionId', getWhatsAppNotificationStatus);
 router.get('/pending-students', getPendingFeesStudents);

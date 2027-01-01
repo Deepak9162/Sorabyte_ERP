@@ -114,7 +114,28 @@ function readInitialToken() {
   }
 }
 
+function resolvePhotoUrl(rawUrl) {
+  const val = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (!val) return "";
+  if (/^https?:\/\//i.test(val) || val.startsWith("data:image/")) return val;
+  const apiBase = String(api.defaults.baseURL || "").replace(/\/api\/?$/i, "");
+  return val.startsWith("/") ? `${apiBase}${val}` : `${apiBase}/${val}`;
+}
+
+function getInitials(name = "") {
+  return (
+    String(name)
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "ID"
+  );
+}
+
 export default function VerifyIdentityPage() {
+  const [photoFailed, setPhotoFailed] = useState(false);
   // Preserve the initial fragment in component memory so React StrictMode's
   // effect replay can retry verification after the URL fragment is stripped.
   const [initialToken] = useState(() => readInitialToken());
@@ -164,6 +185,7 @@ export default function VerifyIdentityPage() {
           },
           identity: payload.status === "VERIFIED" ? payload.identity || null : null,
         });
+        setPhotoFailed(false);
       })
       .catch(() => {
         if (cancelled) return;
@@ -184,6 +206,7 @@ export default function VerifyIdentityPage() {
   const meta = STATUS_META[state.status] || STATUS_META.INVALID;
   const StatusIcon = meta.icon;
   const identity = state.status === "VERIFIED" ? state.identity : null;
+  const photoUrl = identity ? resolvePhotoUrl(identity.photo) : "";
 
   return (
     <div
@@ -335,20 +358,46 @@ export default function VerifyIdentityPage() {
                     padding: "14px",
                   }}
                 >
-                  {identity.type === "teacher" && identity.photo && (
-                    <div style={{ display: "flex", justifyContent: "center", marginBottom: "12px" }}>
-                      <img
-                        src={identity.photo}
-                        alt={identity.displayName}
-                        style={{
-                          width: "84px",
-                          height: "88px",
-                          borderRadius: "12px",
-                          objectFit: "cover",
-                          objectPosition: "center top",
-                          border: "2px solid #D6AD58",
-                        }}
-                      />
+                  {identity && (
+                    <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
+                      {photoUrl && !photoFailed ? (
+                        <img
+                          src={photoUrl}
+                          alt={identity.displayName}
+                          onError={() => setPhotoFailed(true)}
+                          style={{
+                            width: "96px",
+                            height: "100px",
+                            borderRadius: "16px",
+                            objectFit: "cover",
+                            objectPosition: "center top",
+                            border: "2.5px solid #D6AD58",
+                            boxShadow: "0 8px 20px rgba(57, 8, 23, 0.14)",
+                            background: "#FFF9EF",
+                          }}
+                        />
+                      ) : (
+                        <div
+                          aria-label={identity.displayName}
+                          style={{
+                            width: "96px",
+                            height: "100px",
+                            borderRadius: "16px",
+                            border: "2.5px solid #D6AD58",
+                            background: "linear-gradient(145deg, #570D21 0%, #741B32 100%)",
+                            color: "#FFF9EC",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: "28px",
+                            fontWeight: 800,
+                            letterSpacing: "1px",
+                            boxShadow: "0 8px 20px rgba(57, 8, 23, 0.14)",
+                          }}
+                        >
+                          {getInitials(identity.displayName)}
+                        </div>
+                      )}
                     </div>
                   )}
 
