@@ -430,11 +430,10 @@ const requireStudentSelf = async (req, res, next) => {
       return errorResponse(res, 'Student account is inactive. Contact administration.', 403);
     }
 
-    // Extra defense-in-depth: ensure User.loginId matches Student.admissionNumber (or legacy studentId)
-    const expectedAdm = String(student.admissionNumber || '').trim().toUpperCase();
-    const expectedLegacy = String(student.studentId || '').trim().toUpperCase();
+    // Extra defense-in-depth: ensure User.loginId matches Student.studentId
+    const expectedStudentId = String(student.studentId || '').trim().toUpperCase();
     const actualLogin = String(req.user.loginId || '').trim().toUpperCase();
-    if (actualLogin && actualLogin !== expectedAdm && actualLogin !== expectedLegacy) {
+    if (actualLogin && expectedStudentId && actualLogin !== expectedStudentId) {
       return errorResponse(res, 'Account identity mismatch. Contact administration.', 403);
     }
 

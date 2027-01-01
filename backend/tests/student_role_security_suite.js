@@ -428,11 +428,11 @@ const req = (server, method, url, { token, body } = {}) =>
     assert.strictEqual((await req(server, 'POST', `/api/admin/student-accounts/${STU_1_ID}/provision`, { token: teacherToken })).status, 403);
     pass('D', 'Provisioning restricted to Admin only; public register blocked');
 
-    // A + C. Provision existing Student.admissionNumber directly as loginId + short CSPRNG password
+    // A + C. Provision existing Student.studentId directly as loginId + short CSPRNG password
     const prov1 = await req(server, 'POST', `/api/admin/student-accounts/${STU_1_ID}/provision`, { token: adminToken });
     assert.strictEqual(prov1.status, 201, JSON.stringify(prov1.body));
-    assert.strictEqual(prov1.body.data.credentials.loginId, 'ADM-0001');
-    assert.strictEqual(studentsStore.get(STU_1_ID).admissionNumber, 'ADM-0001');
+    assert.strictEqual(prov1.body.data.credentials.loginId, 'STU-2026-0001');
+    assert.strictEqual(studentsStore.get(STU_1_ID).studentId, 'STU-2026-0001');
     assert.match(prov1.headers['cache-control'] || '', /no-store/);
     const initPw = prov1.body.data.credentials.initialPassword;
     assert.strictEqual(validateStudentPassword(initPw), null);
@@ -447,13 +447,13 @@ const req = (server, method, url, { token, body } = {}) =>
     // Ensure audit log contains ZERO plaintext password
     const serializedAudit = JSON.stringify(auditEvents);
     assert.ok(!serializedAudit.includes(initPw), 'Plaintext password leaked in audit log!');
-    pass('A', 'Existing Student.admissionNumber reused 1:1 as immutable User.loginId');
+    pass('A', 'Existing Student.studentId reused 1:1 as immutable User.loginId');
     pass('C', 'Short CSPRNG password passes student policy, hashed at rest, never logged');
 
-    // A (legacy student with missing studentId still uses Admission Number as loginId)
+    // A (legacy student with missing studentId gets auto-generated STU-YYYY-XXXX as loginId)
     const provLegacy = await req(server, 'POST', `/api/admin/student-accounts/${STU_LEGACY_ID}/provision`, { token: adminToken });
     assert.strictEqual(provLegacy.status, 201);
-    assert.strictEqual(provLegacy.body.data.credentials.loginId, 'ADM-LEG');
+    assert.match(provLegacy.body.data.credentials.loginId, /^STU-\d{4}-\d{4,}$/);
 
     // B. Concurrent provisioning for the same student (STU_2_ID) — exactly ONE succeeds
     const concurrent = await Promise.all([
@@ -470,16 +470,16 @@ const req = (server, method, url, { token, body } = {}) =>
     pass('B', 'Concurrent provisioning creates exactly 1 account (duplicates -> 409)');
 
     // F. Student login success (trimmed + lowercase normalized) & failure (generic 401)
-    const badLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'adm-0001', password: 'wrongpassword' } });
-    const unknownLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'ADM-9999', password: 'wrongpassword' } });
+    const badLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'stu-2026-0001', password: 'wrongpassword' } });
+    const unknownLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'STU-2026-9999', password: 'wrongpassword' } });
     assert.strictEqual(badLogin.status, 401);
     assert.strictEqual(unknownLogin.status, 401);
     assert.strictEqual(badLogin.body.message, unknownLogin.body.message);
 
-    const goodLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: '  adm-0001  ', password: initPw } });
+    const goodLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: '  stu-2026-0001  ', password: initPw } });
     assert.strictEqual(goodLogin.status, 200, JSON.stringify(goodLogin.body));
     assert.strictEqual(goodLogin.body.data.user.role, 'student');
-    assert.strictEqual(goodLogin.body.data.user.loginId, 'ADM-0001');
+    assert.strictEqual(goodLogin.body.data.user.loginId, 'STU-2026-0001');
     const studentToken = goodLogin.body.data.token;
     pass('F', 'Student login normalized (trim + uppercase), generic 401 on failure');
 
@@ -559,7 +559,7 @@ const req = (server, method, url, { token, body } = {}) =>
     // G. Disabled student account login rejection
     const disRes = await req(server, 'PATCH', `/api/admin/student-accounts/${STU_1_ID}/status`, { token: adminToken, body: { isActive: false } });
     assert.strictEqual(disRes.status, 200);
-    const disLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'ADM-0001', password: resetRes.body.data.credentials.newPassword } });
+    const disLogin = await req(server, 'POST', '/api/auth/login', { body: { loginId: 'STU-2026-0001', password: resetRes.body.data.credentials.newPassword } });
     assert.strictEqual(disLogin.status, 403);
     // Inactive student cannot be provisioned
     assert.strictEqual((await req(server, 'POST', `/api/admin/student-accounts/${STU_DISABLED_ID}/provision`, { token: adminToken })).status, 409);

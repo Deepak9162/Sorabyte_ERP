@@ -362,7 +362,7 @@ const StudentAccounts = () => {
             </h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
-            Generate or reset short random passwords (5 alphanumeric + 1 special char) class-wise. Students log in using their existing Admission Number.
+            Generate or reset short random passwords (5 alphanumeric + 1 special char) class-wise. Students log in using their Student ID.
           </p>
         </div>
 
@@ -478,7 +478,7 @@ const StudentAccounts = () => {
               <tr className="bg-slate-50 dark:bg-[#161a2e] border-b border-slate-200 dark:border-slate-700/60 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
                 <th className="py-3 px-4">Roll</th>
                 <th className="py-3 px-4">Student</th>
-                <th className="py-3 px-4">Login ID (Admission No)</th>
+                <th className="py-3 px-4">Login ID (Student ID)</th>
                 <th className="py-3 px-4">Class</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Last Seen</th>
@@ -513,7 +513,7 @@ const StudentAccounts = () => {
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
-                        {row.loginId || row.admissionNumber || "—"}
+                        {row.loginId || row.studentId || "—"}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-slate-700 dark:text-slate-300 font-semibold">
                         {row.className}

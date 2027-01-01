@@ -2,8 +2,8 @@
  * Student Account Provisioning & Lifecycle Service
  *
  * Single source of truth:
- * - Reuses existing `Student.admissionNumber` directly as immutable `User.loginId`
- *   (NO second ID generated — old and new students log in with their Admission Number).
+ * - Reuses existing `Student.studentId` directly as immutable `User.loginId`
+ *   (only generates a new `STU-YYYY-XXXX` via atomic Counter for legacy records missing `studentId`).
  * - Enforces strict 1:1 bidirectional linkage (`User.student` <-> `Student.user`).
  * - Uses MongoDB transactions when available, with duplicate-key (11000) protection
  *   and compensating rollback fallback for standalone MongoDB instances.
@@ -14,8 +14,10 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Student = require('../models/Student');
+const Counter = require('../models/Counter');
+const { extractYearMonth } = require('../utils/dateUtils');
 
-// Accepts existing Student.admissionNumber values (e.g., DEMO-2026-0013, 2026/001, LFES-01)
+// Accepts existing Student.studentId values (e.g., STU-2026-0001, DEMO-STU-0001, LFES-01)
 const STUDENT_ID_REGEX = /^[A-Z0-9][A-Z0-9/_-]{1,39}$/;
 
 const normalizeLoginId = (value) => String(value || '').trim().toUpperCase();
@@ -69,16 +71,22 @@ const isTransactionUnsupportedError = (err) => {
 };
 
 /**
- * Find a student by Admission Number, legacy Student ID, OR Mongo `_id`.
+ * Find a student by Student ID, Admission Number, OR Mongo `_id`.
  */
 const resolveStudentDoc = async (identifier, session = null) => {
   const raw = String(identifier || '').trim();
   if (!raw) return null;
   const upper = normalizeLoginId(raw);
 
-  let query = Student.findOne({ $or: [{ admissionNumber: upper }, { studentId: upper }] });
+  let query = Student.findOne({ studentId: upper });
   if (session) query = query.session(session);
   let student = await query.lean();
+
+  if (!student) {
+    let byAdm = Student.findOne({ admissionNumber: upper });
+    if (session) byAdm = byAdm.session(session);
+    student = await byAdm.lean();
+  }
 
   if (!student && mongoose.isValidObjectId(raw)) {
     let byId = Student.findById(raw);
@@ -119,14 +127,26 @@ const provisionStudentAccount = async (studentIdentifier) => {
       throw makeHttpError('A login account already exists for this student', 409);
     }
 
-    // Reuse existing Student.admissionNumber directly as loginId (single ID, never duplicate!)
-    const loginId = normalizeLoginId(student.admissionNumber);
+    // Reuse existing Student.studentId directly as loginId (never overwrite existing IDs).
+    // Only generate a STU-YYYY-XXXX ID for legacy records genuinely missing studentId.
+    let loginId = normalizeLoginId(student.studentId);
+    const updateStudentFields = {};
     if (!loginId) {
-      throw makeHttpError('Student record is missing an Admission Number. Add an Admission Number before provisioning.', 400);
+      const counterOpts = { new: true, upsert: true };
+      if (session) counterOpts.session = session;
+      const counter = await Counter.findOneAndUpdate(
+        { name: 'studentId' },
+        { $inc: { seq: 1 } },
+        counterOpts
+      );
+      const ym = extractYearMonth(new Date());
+      const year = ym ? ym.year : new Date().getFullYear();
+      loginId = `STU-${year}-${String(counter.seq).padStart(4, '0')}`;
+      updateStudentFields.studentId = loginId;
     }
 
     if (!STUDENT_ID_REGEX.test(loginId)) {
-      throw makeHttpError(`Admission Number '${loginId}' is not a valid login ID format`, 400);
+      throw makeHttpError(`Student ID '${loginId}' is not a valid login ID format`, 400);
     }
 
     const existingByLoginQuery = User.findOne({ loginId }).select('_id');
@@ -159,7 +179,7 @@ const provisionStudentAccount = async (studentIdentifier) => {
         _id: student._id,
         $or: [{ user: { $exists: false } }, { user: null }],
       },
-      { $set: { user: userDoc._id } },
+      { $set: { user: userDoc._id, ...updateStudentFields } },
       linkOpts
     ).lean();
 

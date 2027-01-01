@@ -162,7 +162,7 @@ const login = async (req, res, next) => {
 
     if (user.role === 'student' && studentDoc) {
       responseUser.admissionNumber = studentDoc.admissionNumber;
-      responseUser.studentId = studentDoc.admissionNumber || studentDoc.studentId;
+      responseUser.studentId = studentDoc.studentId;
       responseUser.className = studentDoc.className;
       responseUser.section = studentDoc.section;
       responseUser.rollNumber = studentDoc.rollNumber;
@@ -246,7 +246,7 @@ const getMe = async (req, res, next) => {
         .lean();
       if (studentDoc) {
         userObj.admissionNumber = studentDoc.admissionNumber;
-        userObj.studentId = studentDoc.admissionNumber || studentDoc.studentId;
+        userObj.studentId = studentDoc.studentId;
         userObj.className = studentDoc.className;
         userObj.section = studentDoc.section;
         userObj.rollNumber = studentDoc.rollNumber;
