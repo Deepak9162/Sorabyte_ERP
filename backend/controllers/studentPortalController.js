@@ -16,10 +16,14 @@ const Exam = require('../models/Exam');
 const Homework = require('../models/Homework');
 const IdentityCard = require('../models/IdentityCard');
 const Announcement = require('../models/Announcement');
+const Holiday = require('../models/Holiday');
 const FeeLedger = require('../models/FeeLedger');
 const FeeTransaction = require('../models/FeeTransaction');
 const NoteChapter = require('../models/NoteChapter');
 const adminService = require('../services/adminService');
+const holidayService = require('../services/holidayService');
+const { getHomeworkRetentionCutoff } = require('../services/homeworkCleanupService');
+const { formatDateString, getStartOfDay } = require('../utils/dateUtils');
 const timetableService = require('../services/timetableService');
 const examService = require('../services/examService');
 const marksheetService = require('../services/marksheetService');
@@ -63,11 +67,32 @@ exports.getMyProfile = async (req, res, next) => {
 exports.getMyAttendance = async (req, res, next) => {
   try {
     const studentId = String(req.studentProfile._id);
-    const [report, analysis] = await Promise.all([
+    const [report, analysis, activeHolidays] = await Promise.all([
       adminService.getStudentAttendanceReport(studentId),
       adminService.getStudentAttendanceAnalysis(studentId),
+      holidayService.getActiveHolidays(null, null, 'Students'),
     ]);
-    return successResponse(res, { report, analysis }, 'Attendance fetched successfully');
+
+    const holidays = (activeHolidays || [])
+      .map((h) => ({
+        name: h.name || 'Holiday',
+        type: h.type || 'School Holiday',
+        startDate: formatDateString(h.startDate),
+        endDate: formatDateString(h.endDate),
+      }))
+      .filter((h) => h.startDate && h.endDate);
+
+    return successResponse(
+      res,
+      {
+        report,
+        analysis,
+        holidays,
+        admissionDate: formatDateString(req.studentProfile.admissionDate) || null,
+        today: formatDateString(new Date()),
+      },
+      'Attendance fetched successfully'
+    );
   } catch (error) {
     next(error);
   }
@@ -84,16 +109,18 @@ exports.getMyHomework = async (req, res, next) => {
     }
 
     const section = String(req.studentProfile.section || '').trim();
+    const retentionCutoff = getHomeworkRetentionCutoff();
     const filter = {
       class: classId,
       status: 'Approved',
+      homeworkDate: { $gte: retentionCutoff },
     };
     if (section) {
       filter.$or = [{ section: '' }, { section: null }, { section: new RegExp(`^${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }];
     }
 
     const items = await Homework.find(filter)
-      .select('class className section subject subjectName teacherName homeworkDate submissionDate title description attachment homeworkType priority status createdAt')
+      .select('class className section subject subjectName teacherName homeworkDate submissionDate title description attachment referenceLinks homeworkType priority status createdAt')
       .sort({ homeworkDate: -1, createdAt: -1 })
       .limit(100)
       .lean();
@@ -457,25 +484,81 @@ exports.getMyIdCard = async (req, res, next) => {
  */
 exports.getMyAnnouncements = async (req, res, next) => {
   try {
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const announcements = await Announcement.find({
-      createdAt: { $gte: cutoff },
-      audience: { $in: ['students', 'all'] },
-    })
-      .populate('createdBy', 'name')
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const startOfToday = getStartOfDay(now) || now;
 
-    const safe = announcements.map((item) => ({
-      _id: item._id,
-      title: item.title || 'School Announcement',
-      content: item.content || '',
-      publisher: item.createdBy?.name || 'School Administration',
-      createdAt: item.createdAt,
-    }));
+    const [announcements, upcomingHolidays] = await Promise.all([
+      Announcement.find({
+        createdAt: { $gte: cutoff },
+        audience: { $in: ['students', 'all'] },
+      })
+        .populate('createdBy', 'name')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      Holiday.find({
+        status: 'Active',
+        applicableTo: { $in: ['Students', 'Both'] },
+        endDate: { $gte: startOfToday },
+      })
+        .sort({ startDate: 1 })
+        .limit(20)
+        .lean(),
+    ]);
 
-    return successResponse(res, safe, 'Announcements fetched successfully');
+    const formatIstShort = (d) =>
+      new Date(d).toLocaleDateString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+
+    const seenHolidayTitles = new Set();
+    const safeAnnouncements = announcements.map((item) => {
+      const title = item.title || 'School Announcement';
+      if (title.toLowerCase().startsWith('upcoming holiday:')) {
+        seenHolidayTitles.add(title.trim().toLowerCase());
+      }
+      return {
+        _id: item._id,
+        title,
+        content: item.content || '',
+        publisher: item.createdBy?.name || 'School Administration',
+        createdAt: item.createdAt,
+      };
+    });
+
+    // Always include active upcoming/ongoing student holidays (even if older than 24h or missing audience)
+    const holidayNotices = [];
+    for (const h of upcomingHolidays) {
+      const title = `Upcoming Holiday: ${h.name}`;
+      if (seenHolidayTitles.has(title.trim().toLowerCase())) continue;
+      seenHolidayTitles.add(title.trim().toLowerCase());
+
+      const startKey = formatDateString(h.startDate);
+      const endKey = formatDateString(h.endDate);
+      const dateStr =
+        startKey && endKey && startKey === endKey
+          ? formatIstShort(h.startDate)
+          : `${formatIstShort(h.startDate)} to ${formatIstShort(h.endDate)}`;
+      const targetStr = h.applicableTo === 'Both' ? 'Students and Staff' : h.applicableTo;
+
+      holidayNotices.push({
+        _id: `holiday-${h._id}`,
+        title,
+        content: `School will remain closed for ${targetStr} on ${dateStr} due to ${h.name}.`,
+        publisher: 'School Administration',
+        createdAt: h.createdAt || h.startDate,
+      });
+    }
+
+    const merged = [...safeAnnouncements, ...holidayNotices].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    return successResponse(res, merged, 'Announcements fetched successfully');
   } catch (error) {
     next(error);
   }
@@ -646,11 +729,17 @@ exports.getMyNotes = async (req, res, next) => {
         content: b.content || '',
         items: Array.isArray(b.items) ? b.items : [],
         images: (Array.isArray(b.images) ? b.images : []).map((img) => {
-          const fname = path.basename(String(img.filePath || ''));
+          const rawPath = String(img.filePath || '').trim();
+          const isCloudinary = /^https:\/\/res\.cloudinary\.com\//i.test(rawPath);
+          const fname = isCloudinary ? '' : path.basename(rawPath);
           return {
             id: img.id,
-            fileName: img.fileName || fname,
-            url: fname ? `/api/student/me/notes/media/${encodeURIComponent(fname)}` : '',
+            fileName: img.fileName || fname || 'Note image',
+            url: isCloudinary
+              ? rawPath
+              : fname
+                ? `/api/student/me/notes/media/${encodeURIComponent(fname)}`
+                : '',
           };
         }),
       }));
@@ -664,6 +753,7 @@ exports.getMyNotes = async (req, res, next) => {
         publishedAt: snap.publishedAt || ch.publishedAt || ch.updatedAt,
         hasText: safeBlocks.length > 0,
         blocks: safeBlocks,
+        referenceLinks: Array.isArray(snap.referenceLinks) ? snap.referenceLinks : [],
       });
     }
 

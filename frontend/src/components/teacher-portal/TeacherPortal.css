@@ -339,12 +339,14 @@
   display: none;
 }
 
-/* Modal / Main Menu sheet */
-.tp-portal:has(.tp-backdrop) .tp-main {
+/* Modal / Main Menu sheet (also lifts & hides dock when Notes modals open) */
+.tp-portal:has(.tp-backdrop) .tp-main,
+.tp-portal:has(.lfes-nt-modal-overlay) .tp-main {
   z-index: 80;
 }
 
-.tp-portal:has(.tp-backdrop) .tp-bottom-nav {
+.tp-portal:has(.tp-backdrop) .tp-bottom-nav,
+.tp-portal:has(.lfes-nt-modal-overlay) .tp-bottom-nav {
   display: none;
 }
 
@@ -5153,4 +5155,102 @@
     grid-template-columns: 32px minmax(0, 1fr) 64px 54px;
     padding: 10px;
   }
+}
+
+/* ── Match DeepPillSelect to Teacher Portal light modal/surfaces ── */
+.tp-dialog .lfes-dp-dd,
+.tp-cast-controls .lfes-dp-dd,
+.tp-hw-form-card .lfes-dp-dd {
+  --bg-inset: #ffffff;
+  --bg-card-elevated: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #f1f5ff;
+  --text-primary: #1b254b;
+  --text-secondary: #3f4b73;
+  --text-muted: #7a85a3;
+  --border-hairline: #d9e1f2;
+  --border-subtle: #e5ebf7;
+  --border-default: #d2dbf0;
+  --accent-indigo: #2f56dc;
+  --accent-indigo-soft: rgba(47, 86, 220, 0.1);
+  --accent-indigo-border: rgba(47, 86, 220, 0.42);
+  --shadow-inset: 0 1px 2px rgba(27, 37, 75, 0.04);
+  --shadow-elevated: 0 16px 36px rgba(27, 37, 75, 0.14), 0 4px 10px rgba(27, 37, 75, 0.06);
+  width: 100%;
+}
+
+.tp-dialog .lfes-dp-dd-trigger,
+.tp-cast-controls .lfes-dp-dd-trigger,
+.tp-hw-form-card .lfes-dp-dd-trigger {
+  height: 44px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid #d9e1f2;
+  color: #1b254b;
+  box-shadow: 0 1px 2px rgba(27, 37, 75, 0.04);
+}
+
+.tp-dialog .lfes-dp-dd-trigger:hover,
+.tp-cast-controls .lfes-dp-dd-trigger:hover,
+.tp-hw-form-card .lfes-dp-dd-trigger:hover {
+  border-color: #9bb0e8;
+  background: #fafcff;
+}
+
+.tp-dialog .lfes-dp-dd-trigger.is-open,
+.tp-cast-controls .lfes-dp-dd-trigger.is-open,
+.tp-hw-form-card .lfes-dp-dd-trigger.is-open {
+  border-color: #2f56dc;
+  box-shadow: 0 0 0 3px rgba(47, 86, 220, 0.14);
+}
+
+.tp-dialog .lfes-dp-dd-trigger:focus-visible,
+.tp-cast-controls .lfes-dp-dd-trigger:focus-visible,
+.tp-hw-form-card .lfes-dp-dd-trigger:focus-visible {
+  outline: none;
+  border-color: #2f56dc;
+  box-shadow: 0 0 0 3px rgba(47, 86, 220, 0.16);
+}
+
+.tp-dialog .lfes-dp-dd-val,
+.tp-cast-controls .lfes-dp-dd-val,
+.tp-hw-form-card .lfes-dp-dd-val {
+  color: #1b254b;
+}
+
+.tp-dialog .lfes-dp-dd-caret,
+.tp-cast-controls .lfes-dp-dd-caret,
+.tp-hw-form-card .lfes-dp-dd-caret {
+  color: #5b6787;
+}
+
+.tp-dialog .lfes-dp-dd-menu,
+.tp-cast-controls .lfes-dp-dd-menu,
+.tp-hw-form-card .lfes-dp-dd-menu {
+  background: #ffffff;
+  border: 1px solid #d9e1f2;
+  border-radius: 14px;
+  box-shadow: 0 18px 38px rgba(27, 37, 75, 0.16), 0 4px 12px rgba(27, 37, 75, 0.08);
+  z-index: 90;
+}
+
+.tp-dialog .lfes-dp-dd-opt,
+.tp-cast-controls .lfes-dp-dd-opt,
+.tp-hw-form-card .lfes-dp-dd-opt {
+  color: #1b254b;
+}
+
+.tp-dialog .lfes-dp-dd-opt:hover,
+.tp-cast-controls .lfes-dp-dd-opt:hover,
+.tp-hw-form-card .lfes-dp-dd-opt:hover {
+  background: #f1f5ff;
+  color: #1b254b;
+}
+
+.tp-dialog .lfes-dp-dd-opt.is-selected,
+.tp-cast-controls .lfes-dp-dd-opt.is-selected,
+.tp-hw-form-card .lfes-dp-dd-opt.is-selected {
+  background: rgba(47, 86, 220, 0.1);
+  color: #2f56dc;
+  font-weight: 700;
 }

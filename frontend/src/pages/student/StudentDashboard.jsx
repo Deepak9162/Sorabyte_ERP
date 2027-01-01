@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Calendar, LogOut, Menu } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
@@ -24,15 +25,19 @@ import {
   ResultsPage,
   TestResultsPage,
 } from './portal/StudentPortalPagesB';
-import { formatClassLabel, formatIstDateLong, NAV_ITEMS } from './portal/studentPortalUtils';
+import { formatIstDateLong, NAV_ITEMS } from './portal/studentPortalUtils';
+import { StudentPageSkeleton } from './portal/StudentPortalSkeleton';
 import './portal/studentPortal.css';
 
 const THEME_STORAGE_KEY = 'lfes-student-theme';
+const VALID_PAGE_IDS = new Set(NAV_ITEMS.map((i) => i.id));
 
 const StudentDashboard = () => {
   const { user, logout } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activePage, setActivePage] = useState('Home');
+  const rawPage = searchParams.get('page') || 'Home';
+  const activePage = VALID_PAGE_IDS.has(rawPage) ? rawPage : 'Home';
   const [themePref, setThemePref] = useState(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) || 'system';
@@ -123,7 +128,6 @@ const StudentDashboard = () => {
   }, []);
 
   const displayName = profile?.fullName || user?.name || 'Student';
-  const displayClass = formatClassLabel(profile?.className || user?.className, profile?.section || user?.section);
   const displayPhoto = profile?.studentPhoto || profile?.photoUrl || user?.photo || '';
   const activeNavMeta = NAV_ITEMS.find((i) => i.id === activePage) || NAV_ITEMS[0];
   const schoolName = institute?.schoolName || 'Sorabyte Public School';
@@ -132,8 +136,20 @@ const StudentDashboard = () => {
   const schoolSub = schoolWords.length >= 3 ? schoolWords.slice(2).join(' ') : 'Student Portal';
 
   const handleNavigate = (pageId) => {
-    setActivePage(pageId);
+    const safePage = VALID_PAGE_IDS.has(pageId) ? pageId : 'Home';
     setSheetOpen(false);
+    setModal(null);
+
+    const currentParamPage = searchParams.get('page') || 'Home';
+    const hasSubParams = Boolean(searchParams.get('subject') || searchParams.get('chapter'));
+
+    if (safePage !== currentParamPage || hasSubParams) {
+      if (safePage === 'Home') {
+        setSearchParams({}, { replace: false });
+      } else {
+        setSearchParams({ page: safePage }, { replace: false });
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -198,17 +214,6 @@ const StudentDashboard = () => {
               Theme
             </span>
             <SpThemeSwitch pref={themePref} onChange={setThemePref} />
-          </div>
-
-          <div className="lfes-sp-sidebar-student" style={{ marginTop: 0 }}>
-            <SpAvatar src={displayPhoto} name={displayName} />
-            <div style={{ minWidth: 0 }}>
-              <strong>{displayName}</strong>
-              <span>
-                {displayClass}
-                {profile?.studentId || user?.studentId ? ` · ${profile?.studentId || user?.studentId}` : ''}
-              </span>
-            </div>
           </div>
         </aside>
 
@@ -286,9 +291,7 @@ const StudentDashboard = () => {
 
           <main className="lfes-sp-main">
             {loading ? (
-              <div className="lfes-sp-card" style={{ padding: '42px', textAlign: 'center', color: 'var(--sp-muted)' }}>
-                Loading your student portal…
-              </div>
+              <StudentPageSkeleton page={activePage} />
             ) : (
               <>
                 {activePage === 'Home' && (

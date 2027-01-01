@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Download, Upload, X } from "lucide-react";
+import { Download, ExternalLink, Upload, X } from "lucide-react";
 import {
   BLOCK_TYPE_MAP,
   sanitizeDisplayHtml,
@@ -75,6 +75,22 @@ export default function NotePreviewModal({
               <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
                 {chapter.description}
               </p>
+            )}
+            {Array.isArray(chapter.referenceLinks) && chapter.referenceLinks.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                {chapter.referenceLinks.map((lnk, idx) => (
+                  <a
+                    key={`${lnk.url}-${idx}`}
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lfes-nt-btn"
+                    style={{ textDecoration: "none", fontSize: 12.5, padding: "6px 12px" }}
+                  >
+                    <ExternalLink size={13} /> {lnk.label || "Open Study Link"}
+                  </a>
+                ))}
+              </div>
             )}
           </div>
 

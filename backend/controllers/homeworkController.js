@@ -25,6 +25,7 @@ const createHomework = async (req, res, next) => {
       homeworkType,
       priority,
       overwrite,
+      referenceLinks,
     } = req.body;
 
     const attachment = req.homeworkAttachment || null;
@@ -41,6 +42,7 @@ const createHomework = async (req, res, next) => {
       homeworkType,
       priority,
       attachment,
+      referenceLinks,
       overwrite: overwrite === true || overwrite === 'true',
     });
 
@@ -60,7 +62,7 @@ const createHomework = async (req, res, next) => {
  */
 const updateTeacherHomework = async (req, res, next) => {
   try {
-    const { title, description, submissionDate, homeworkType, priority } = req.body;
+    const { title, description, submissionDate, homeworkType, priority, referenceLinks } = req.body;
     const attachment = req.homeworkAttachment || null;
 
     const homework = await homeworkService.updateTeacherHomework({
@@ -72,6 +74,7 @@ const updateTeacherHomework = async (req, res, next) => {
       homeworkType,
       priority,
       attachment,
+      referenceLinks,
     });
 
     return successResponse(res, homework, 'Homework updated and resubmitted successfully');

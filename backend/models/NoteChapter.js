@@ -16,6 +16,7 @@ const noteImageSchema = new mongoose.Schema(
     id: { type: String, required: true, trim: true },
     fileName: { type: String, required: true, trim: true },
     filePath: { type: String, required: true, trim: true },
+    publicId: { type: String, trim: true, default: '' },
     fileType: { type: String, trim: true, default: '' },
     fileSize: { type: Number, default: 0 },
   },
@@ -59,12 +60,21 @@ const noteBlockSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const noteReferenceLinkSchema = new mongoose.Schema(
+  {
+    label: { type: String, trim: true, maxlength: 120, default: '' },
+    url: { type: String, required: true, trim: true, maxlength: 2000 },
+  },
+  { _id: false }
+);
+
 const publishedSnapshotSchema = new mongoose.Schema(
   {
     chapterNumber: { type: String, trim: true, default: '' },
     title: { type: String, trim: true, default: '' },
     description: { type: String, trim: true, default: '' },
     blocks: { type: [noteBlockSchema], default: [] },
+    referenceLinks: { type: [noteReferenceLinkSchema], default: [] },
     pdf: { type: notePdfSchema, default: null },
     publishedAt: { type: Date, default: Date.now },
   },
@@ -159,6 +169,10 @@ const noteChapterSchema = new mongoose.Schema(
     },
     blocks: {
       type: [noteBlockSchema],
+      default: [],
+    },
+    referenceLinks: {
+      type: [noteReferenceLinkSchema],
       default: [],
     },
     pdf: {

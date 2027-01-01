@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Sorabyte ERP — Teacher & Admin Notes Module (.lfes-nt-*)
+   LFES ERP — Teacher & Admin Notes Module (.lfes-nt-*)
    Matches the approved LFES Teacher Notes Handoff design system.
    Fully bound to Light & Dark theme tokens in src/styles/lfes-themes.css.
    Supports crisp English (Inter) & Hindi (Noto Sans Devanagari) typography.
@@ -379,8 +379,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: nowrap;
+  gap: 8px 10px;
+  flex-wrap: wrap;
 }
 
 .lfes-nt-auto-pill {
@@ -394,21 +394,29 @@
   color: var(--accent-indigo);
   font-size: 12px;
   font-weight: 700;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 100%;
   white-space: nowrap;
 }
 
+.lfes-nt-auto-pill svg {
+  flex-shrink: 0;
+}
+
 .lfes-nt-auto-pill span {
-  opacity: 0.72;
+  opacity: 0.85;
   font-weight: 600;
 }
 
 .lfes-nt-filter-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .lfes-nt-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .lfes-nt-filter-grid--admin {
@@ -751,6 +759,12 @@
   flex: 1 1 0;
   min-width: 0;
   padding: 0 10px;
+  white-space: nowrap;
+}
+
+.lfes-nt-card-actions > .lfes-nt-btn svg,
+.lfes-nt-btn svg {
+  flex-shrink: 0;
 }
 
 /* ── Empty State ── */
@@ -888,12 +902,21 @@
 }
 
 .lfes-nt-readonly-tag {
-  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   background: var(--accent-indigo-soft);
   color: var(--accent-indigo);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lfes-nt-readonly-tag svg {
+  flex-shrink: 0;
 }
 
 .lfes-nt-existing-box {
@@ -1650,12 +1673,17 @@
   }
 
   .tp-portal .lfes-nt-page {
-    padding: 46px 0 164px;
+    padding: 46px 0 196px;
   }
 
   .tp-portal .lfes-nt-sticky-bar {
-    bottom: 66px;
+    left: 10px;
+    right: 10px;
+    bottom: calc(86px + env(safe-area-inset-bottom));
     padding: 10px 12px;
+    border-radius: 18px;
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 10px 28px rgba(31, 37, 68, 0.14);
   }
 
   .lfes-nt-page--admin {
@@ -1823,6 +1851,65 @@
   }
 }
 
+@media (max-width: 560px) {
+  .lfes-nt-chapter-card {
+    padding: 15px;
+  }
+
+  .lfes-nt-chapter-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .lfes-nt-chapter-head-left {
+    display: contents;
+  }
+
+  .lfes-nt-chapter-head-left > .lfes-nt-num-badge {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .lfes-nt-chapter-top > .lfes-nt-status-badge {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    max-width: 100%;
+  }
+
+  .lfes-nt-chapter-head-left > div {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .lfes-nt-chapter-title {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+
+  .lfes-nt-chapter-meta {
+    margin-top: 4px;
+    gap: 5px;
+  }
+
+  .lfes-nt-card-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .lfes-nt-card-actions > .lfes-nt-btn {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    justify-content: center;
+    font-size: 12.5px;
+  }
+}
+
 @media (max-width: 480px) {
   .lfes-nt-filter-grid--admin {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1832,8 +1919,167 @@
   .lfes-nt-filter-grid--admin > .lfes-nt-field:first-child {
     grid-column: 1 / -1;
   }
+}
 
-  .lfes-nt-card-actions {
-    flex-wrap: wrap;
+/* ── Responsive Study Links Card (Teacher Notes) ── */
+.lfes-nt-links-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.28));
+  background: var(--card-bg, var(--bg-surface, rgba(255, 255, 255, 0.04)));
+  margin-bottom: 14px;
+}
+
+.lfes-nt-links-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.lfes-nt-links-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.lfes-nt-links-title svg {
+  flex-shrink: 0;
+  color: var(--accent-color, #4e5bc9);
+}
+
+.lfes-nt-links-badge {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  background: rgba(78, 91, 201, 0.12);
+  border: 1px solid rgba(78, 91, 201, 0.25);
+  padding: 3px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.lfes-nt-links-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.lfes-nt-links-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.lfes-nt-links-grid .lfes-nt-field {
+  margin: 0;
+  min-width: 0;
+}
+
+.lfes-nt-links-grid input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+  background: var(--input-bg, var(--bg-surface, transparent));
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lfes-nt-links-grid input:focus {
+  border-color: #4e5bc9;
+  box-shadow: 0 0 0 3px rgba(78, 91, 201, 0.15);
+}
+
+.lfes-nt-links-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lfes-nt-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 11px;
+  border-radius: 999px;
+  background: rgba(78, 91, 201, 0.12);
+  border: 1px solid rgba(78, 91, 201, 0.3);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.lfes-nt-link-chip svg {
+  flex-shrink: 0;
+}
+
+.lfes-nt-link-chip a {
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lfes-nt-link-chip a:hover {
+  text-decoration: underline;
+}
+
+.lfes-nt-link-chip-rm {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .lfes-nt-links-card {
+    padding: 14px;
+  }
+
+  .lfes-nt-links-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .lfes-nt-links-grid .lfes-nt-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .lfes-nt-link-chip {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .lfes-nt-link-chip a {
+    flex: 1;
+    max-width: none;
   }
 }

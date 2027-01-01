@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  BadgeCheck,
   BookOpen,
   Camera,
   ChevronRight,
@@ -114,6 +115,7 @@ const TeacherProfile = () => {
 
   // Photo editor modal (IDs 06 & 07)
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [idCardMeta, setIdCardMeta] = useState(null);
   const [idCardQrUrl, setIdCardQrUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -152,21 +154,32 @@ const TeacherProfile = () => {
       try {
         const res = await api.get("/teachers/me");
         if (active && res.data?.success) {
-          setProfile(res.data.data);
-          writeProfileCache(profileCacheKey, res.data.data);
+          const data = res.data.data || {};
+          const { idCard: embeddedCard, ...cacheSafeProfile } = data;
+          setProfile(data);
+          writeProfileCache(profileCacheKey, cacheSafeProfile);
+
+          if (embeddedCard) {
+            setIdCardMeta(embeddedCard);
+            if (embeddedCard.qrDataUrl) setIdCardQrUrl(embeddedCard.qrDataUrl);
+          }
+
           if (
-            res.data.data?.photo &&
-            res.data.data.photo !== user?.photo &&
+            data.photo &&
+            data.photo !== user?.photo &&
             typeof updateUser === "function"
           ) {
-            updateUser({ photo: res.data.data.photo });
+            updateUser({ photo: data.photo });
           }
           try {
             const cardRes = await api.get("/identity/my-card");
-            const qrDataUrl = cardRes?.data?.data?.qrDataUrl || "";
-            if (active && qrDataUrl) setIdCardQrUrl(qrDataUrl);
+            const cardPayload = cardRes?.data?.data || null;
+            if (active && cardPayload) {
+              setIdCardMeta(cardPayload);
+              if (cardPayload.qrDataUrl) setIdCardQrUrl(cardPayload.qrDataUrl);
+            }
           } catch {
-            // Keep neutral pending state if teacher card not yet issued
+            // Keep embedded card or neutral pending state if not yet issued
           }
         }
       } catch (err) {
@@ -373,6 +386,27 @@ const TeacherProfile = () => {
           <section className="tp-panel">
             <h2 className="tp-panel-title">Professional Information</h2>
             <dl className="tp-dl">
+              <div>
+                <span className="tp-mini-icon" aria-hidden="true">
+                  <BadgeCheck size={19} />
+                </span>
+                <div>
+                  <dt>Employee ID</dt>
+                  <dd
+                    className={
+                      profile?.employeeId || idCardMeta?.cardNumber || profile?.cardNumber
+                        ? ""
+                        : "is-empty"
+                    }
+                    style={{ fontFamily: "monospace", letterSpacing: "0.02em" }}
+                  >
+                    {profile?.employeeId ||
+                      idCardMeta?.cardNumber ||
+                      profile?.cardNumber ||
+                      "Not assigned"}
+                  </dd>
+                </div>
+              </div>
               <div>
                 <span className="tp-mini-icon" aria-hidden="true">
                   <BookOpen size={19} />
@@ -682,11 +716,17 @@ const TeacherProfile = () => {
                 id="lfes-teacher-id-card-preview"
                 name={fullName}
                 designation={profile?.subject || roleLabel || "FACULTY"}
-                employeeId={profile?.employeeId || profile?.staffId || ""}
+                employeeId={
+                  profile?.employeeId ||
+                  idCardMeta?.cardNumber ||
+                  profile?.cardNumber ||
+                  profile?.staffId ||
+                  ""
+                }
                 bloodGroup={profile?.bloodGroup || ""}
                 joiningDate={profile?.joiningDate || profile?.dateOfJoining || profile?.createdAt || null}
                 contact={profile?.phone || ""}
-                validUntil={null}
+                validUntil={idCardMeta?.expiresAt || null}
                 photoUrl={savedPhoto || ""}
                 qrDataUrl={idCardQrUrl || ""}
                 {...schoolInfo}

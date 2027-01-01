@@ -21,10 +21,16 @@ const { successResponse, errorResponse } = require('../utils/apiResponse');
 const {
   sanitizePlainText,
   sanitizeBlocks,
+  sanitizeReferenceLinks,
   SAFE_NOTE_FILE_PATH,
 } = require('../utils/noteSanitizer');
 const { NOTES_UPLOAD_DIR } = require('../middleware/noteUpload');
 const { isValidObjectId } = require('../middleware/authPolicy');
+const {
+  isCloudinaryConfigured,
+  uploadImageBufferToCloudinary,
+  deleteCloudinaryImage,
+} = require('../utils/cloudinaryUpload');
 
 /**
  * Derive current Indian academic session label (April–March).
@@ -48,7 +54,7 @@ const formatClassLabel = (cls) => {
 };
 
 const unlinkNoteFileSafely = (filePath) => {
-  if (!filePath || !SAFE_NOTE_FILE_PATH.test(filePath)) return;
+  if (!filePath || !/^\/api\/files\/notes\/[a-zA-Z0-9._-]+$/.test(filePath)) return;
   const filename = path.basename(filePath);
   const fullPath = path.resolve(NOTES_UPLOAD_DIR, filename);
   if (!fullPath.startsWith(NOTES_UPLOAD_DIR + path.sep)) return;
@@ -236,6 +242,7 @@ const serializeChapter = (ch) => {
     status: obj.status,
     hasUnpublishedChanges: Boolean(obj.hasUnpublishedChanges),
     blocks: Array.isArray(obj.blocks) ? obj.blocks : [],
+    referenceLinks: Array.isArray(obj.referenceLinks) ? obj.referenceLinks : [],
     pdf: obj.pdf || null,
     publishedAt: obj.publishedAt || null,
     hasPublishedSnapshot: Boolean(obj.publishedSnapshot),
@@ -592,9 +599,11 @@ const updateChapter = async (req, res, next) => {
 
     if (req.body.blocks !== undefined) {
       // Collect previously referenced images in working draft (not snapshot) for orphan cleanup
-      const oldDraftImgs = new Set();
+      const oldDraftImgs = new Map();
       (chapter.blocks || []).forEach((b) =>
-        (b.images || []).forEach((img) => img?.filePath && oldDraftImgs.add(img.filePath))
+        (b.images || []).forEach((img) => {
+          if (img?.filePath) oldDraftImgs.set(img.filePath, img.publicId || '');
+        })
       );
 
       const cleanBlocks = sanitizeBlocks(req.body.blocks);
@@ -603,9 +612,20 @@ const updateChapter = async (req, res, next) => {
 
       // Remove images that are no longer referenced anywhere (neither new draft nor live snapshot)
       const keptPaths = collectChapterFilePaths(chapter);
-      oldDraftImgs.forEach((p) => {
-        if (!keptPaths.has(p)) unlinkNoteFileSafely(p);
+      oldDraftImgs.forEach((publicId, p) => {
+        if (!keptPaths.has(p)) {
+          if (publicId) {
+            deleteCloudinaryImage(publicId).catch(() => {});
+          } else {
+            unlinkNoteFileSafely(p);
+          }
+        }
       });
+    }
+
+    if (req.body.referenceLinks !== undefined) {
+      chapter.referenceLinks = sanitizeReferenceLinks(req.body.referenceLinks);
+      modified = true;
     }
 
     if (modified) {
@@ -671,6 +691,7 @@ const publishChapter = async (req, res, next) => {
       title: chapter.title,
       description: chapter.description,
       blocks: chapter.blocks,
+      referenceLinks: Array.isArray(chapter.referenceLinks) ? chapter.referenceLinks : [],
       pdf: chapter.pdf,
       publishedAt: now,
     };
@@ -749,8 +770,21 @@ const deleteChapter = async (req, res, next) => {
     }
 
     const filesToDelete = collectChapterFilePaths(chapter);
+    const cloudinaryIds = new Set();
+    const collectPublicIds = (src) => {
+      if (!src || !Array.isArray(src.blocks)) return;
+      src.blocks.forEach((b) =>
+        (b.images || []).forEach((img) => {
+          if (img?.publicId) cloudinaryIds.add(img.publicId);
+        })
+      );
+    };
+    collectPublicIds(chapter);
+    collectPublicIds(chapter?.publishedSnapshot);
+
     await chapter.deleteOne();
     filesToDelete.forEach((p) => unlinkNoteFileSafely(p));
+    cloudinaryIds.forEach((pid) => deleteCloudinaryImage(pid).catch(() => {}));
 
     return successResponse(res, { _id: String(chapter._id) }, 'Chapter deleted successfully');
   } catch (err) {
@@ -760,32 +794,65 @@ const deleteChapter = async (req, res, next) => {
 
 /**
  * POST /api/notes/chapters/:id/upload-image
+ * Uploads strictly to Cloudinary. Fails hard if Cloudinary is missing or rejects upload
+ * (NO local disk fallback and NO MongoDB binary fallback).
  */
 const uploadNoteImage = async (req, res, next) => {
   try {
     if (!isValidObjectId(req.params.id)) {
-      if (req.noteFile?.filePath) unlinkNoteFileSafely(req.noteFile.filePath);
       return errorResponse(res, 'Invalid chapter ID.', 400);
     }
 
     const scope = await resolveTeacherNotesScope(req.user._id);
     const chapter = await NoteChapter.findById(req.params.id).select('teacher class').lean();
     if (!chapter) {
-      if (req.noteFile?.filePath) unlinkNoteFileSafely(req.noteFile.filePath);
       return errorResponse(res, 'Chapter not found.', 404);
     }
     if (!isOwnerTeacher(chapter, scope)) {
-      if (req.noteFile?.filePath) unlinkNoteFileSafely(req.noteFile.filePath);
       return errorResponse(res, 'You are not authorized to upload to this chapter.', 403);
+    }
+
+    if (!isCloudinaryConfigured()) {
+      return errorResponse(
+        res,
+        'Cloudinary is not configured on the server. Note image upload is disabled — image was not saved.',
+        503
+      );
+    }
+
+    let uploaded;
+    try {
+      uploaded = await uploadImageBufferToCloudinary(req.file.buffer, {
+        mimetype: req.file.mimetype,
+        folder: 'lbs-school/notes',
+      });
+    } catch (cloudErr) {
+      return errorResponse(
+        res,
+        `Cloudinary upload failed: ${cloudErr?.message || 'Unable to upload image'}. Image was not saved.`,
+        502
+      );
+    }
+
+    if (!uploaded?.secureUrl) {
+      return errorResponse(
+        res,
+        'Cloudinary did not return a valid image URL. Image was not saved.',
+        502
+      );
     }
 
     return successResponse(
       res,
       {
         id: `img-${Date.now()}-${Math.round(Math.random() * 1e6)}`,
-        ...req.noteFile,
+        fileName: path.basename(String(req.file.originalname || 'image')).slice(0, 180),
+        filePath: uploaded.secureUrl,
+        publicId: uploaded.publicId || '',
+        fileType: req.file.mimetype,
+        fileSize: req.file.size,
       },
-      'Image uploaded successfully',
+      'Image uploaded to Cloudinary successfully',
       201
     );
   } catch (err) {

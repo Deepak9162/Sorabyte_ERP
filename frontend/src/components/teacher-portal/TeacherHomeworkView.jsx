@@ -28,6 +28,7 @@ import api from "../../services/api";
 import TeacherShell from "./TeacherShell";
 import { SCHOOL_TIMEZONE } from "./teacherPortalConfig";
 import homeworkIcon from "../../assets/teacher-portal/Homework.webp";
+import DeepPillSelect from "../ui/DeepPillSelect";
 import noticesIcon from "../../assets/teacher-portal/Notices.webp";
 
 const HW_TYPES = ["Home Assignment", "Classwork Revision", "Project", "Reading", "Worksheet"];
@@ -1022,18 +1023,17 @@ const TeacherHomeworkView = () => {
                   />
                 </div>
                 <div className="tp-cast-controls">
-                  <select
-                    aria-label="Broadcast class"
-                    className="tp-cast-select"
+                  <DeepPillSelect
+                    ariaLabel="Broadcast class"
+                    className="w-full"
                     value={castClassId}
-                    onChange={(e) => setCastClassId(e.target.value)}
-                  >
-                    {assignedClassTeacher.map((c) => (
-                      <option key={c._id || c.id} value={c._id || c.id}>
-                        {formatClassLabel(c.name, c.section)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setCastClassId(val)}
+                    placeholder="Select class"
+                    options={assignedClassTeacher.map((c) => ({
+                      value: c._id || c.id,
+                      label: formatClassLabel(c.name, c.section),
+                    }))}
+                  />
                   <button
                     type="button"
                     className="tp-cast-date-btn"
@@ -1271,74 +1271,81 @@ const TeacherHomeworkView = () => {
             </div>
             <div className="tp-field">
               <label>Class</label>
-              <select
+              <DeepPillSelect
+                ariaLabel="Filter by class"
+                className="w-full"
                 value={filters.classId}
-                onChange={(e) => setFilters((p) => ({ ...p, classId: e.target.value }))}
-              >
-                <option value="">All classes</option>
-                {allClasses.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {formatClassLabel(c.name, c.section)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setFilters((p) => ({ ...p, classId: val }))}
+                placeholder="All classes"
+                options={[
+                  { value: "", label: "All classes" },
+                  ...allClasses.map((c) => ({
+                    value: c._id,
+                    label: formatClassLabel(c.name, c.section),
+                  })),
+                ]}
+              />
             </div>
             <div className="tp-field-row">
               <div className="tp-field">
                 <label>Subject</label>
-                <select
+                <DeepPillSelect
+                  ariaLabel="Filter by subject"
+                  className="w-full"
                   value={filters.subject}
-                  onChange={(e) => setFilters((p) => ({ ...p, subject: e.target.value }))}
-                >
-                  <option value="">All subjects</option>
-                  {allSubjects.map((s) => (
-                    <option key={s._id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFilters((p) => ({ ...p, subject: val }))}
+                  placeholder="All subjects"
+                  options={[
+                    { value: "", label: "All subjects" },
+                    ...allSubjects.map((s) => ({ value: s.name, label: s.name })),
+                  ]}
+                />
               </div>
               <div className="tp-field">
                 <label>Status</label>
-                <select
+                <DeepPillSelect
+                  ariaLabel="Filter by status"
+                  className="w-full"
                   value={filters.status}
-                  onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))}
-                >
-                  <option value="">All statuses</option>
-                  <option value="approved">Approved</option>
-                  <option value="pending">Pending</option>
-                  <option value="rejected">Rejected</option>
-                </select>
+                  onChange={(val) => setFilters((p) => ({ ...p, status: val }))}
+                  placeholder="All statuses"
+                  options={[
+                    { value: "", label: "All statuses" },
+                    { value: "approved", label: "Approved" },
+                    { value: "pending", label: "Pending" },
+                    { value: "rejected", label: "Rejected" },
+                  ]}
+                />
               </div>
             </div>
             <div className="tp-field-row">
               <div className="tp-field">
                 <label>Type</label>
-                <select
+                <DeepPillSelect
+                  ariaLabel="Filter by type"
+                  className="w-full"
                   value={filters.type}
-                  onChange={(e) => setFilters((p) => ({ ...p, type: e.target.value }))}
-                >
-                  <option value="">All types</option>
-                  {HW_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFilters((p) => ({ ...p, type: val }))}
+                  placeholder="All types"
+                  options={[
+                    { value: "", label: "All types" },
+                    ...HW_TYPES.map((t) => ({ value: t, label: t })),
+                  ]}
+                />
               </div>
               <div className="tp-field">
                 <label>Priority</label>
-                <select
+                <DeepPillSelect
+                  ariaLabel="Filter by priority"
+                  className="w-full"
                   value={filters.priority}
-                  onChange={(e) => setFilters((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  <option value="">All priorities</option>
-                  {HW_PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFilters((p) => ({ ...p, priority: val }))}
+                  placeholder="All priorities"
+                  options={[
+                    { value: "", label: "All priorities" },
+                    ...HW_PRIORITIES.map((p) => ({ value: p, label: p })),
+                  ]}
+                />
               </div>
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
@@ -1450,48 +1457,50 @@ const TeacherHomeworkView = () => {
                 </h3>
                 <div className="tp-field-row">
                   <div className="tp-field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="tp-hw-class">Class</label>
-                    <select
-                      id="tp-hw-class"
+                    <label>Class</label>
+                    <DeepPillSelect
+                      ariaLabel="Class"
+                      className="w-full"
                       value={form.classId}
-                      onChange={(e) => {
-                        const cls = allClasses.find((c) => c._id === e.target.value);
+                      onChange={(val) => {
+                        const cls = allClasses.find((c) => c._id === val);
                         setFormDirty(true);
                         setForm((p) => ({
                           ...p,
-                          classId: e.target.value,
+                          classId: val,
                           section: cls?.section || "",
                           subjectId: "",
                         }));
                       }}
-                      required
-                    >
-                      <option value="">Select class</option>
-                      {allClasses.map((c) => (
-                        <option key={c._id} value={c._id}>
-                          {formatClassLabel(c.name, c.section)}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Select class"
+                      options={[
+                        { value: "", label: "Select class" },
+                        ...allClasses.map((c) => ({
+                          value: c._id,
+                          label: formatClassLabel(c.name, c.section),
+                        })),
+                      ]}
+                    />
                   </div>
                   <div className="tp-field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="tp-hw-subj">Subject</label>
-                    <select
-                      id="tp-hw-subj"
+                    <label>Subject</label>
+                    <DeepPillSelect
+                      ariaLabel="Subject"
+                      className="w-full"
                       value={form.subjectId}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         setFormDirty(true);
-                        setForm((p) => ({ ...p, subjectId: e.target.value }));
+                        setForm((p) => ({ ...p, subjectId: val }));
                       }}
-                      required
-                    >
-                      <option value="">Select subject</option>
-                      {formSubjects.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Select subject"
+                      options={[
+                        { value: "", label: "Select subject" },
+                        ...formSubjects.map((s) => ({
+                          value: s._id,
+                          label: s.name,
+                        })),
+                      ]}
+                    />
                   </div>
                 </div>
               </div>
@@ -1535,38 +1544,30 @@ const TeacherHomeworkView = () => {
                 </div>
                 <div className="tp-field-row">
                   <div className="tp-field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="tp-hw-type">Homework Type</label>
-                    <select
-                      id="tp-hw-type"
+                    <label>Homework Type</label>
+                    <DeepPillSelect
+                      ariaLabel="Homework Type"
+                      className="w-full"
                       value={form.homeworkType}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         setFormDirty(true);
-                        setForm((p) => ({ ...p, homeworkType: e.target.value }));
+                        setForm((p) => ({ ...p, homeworkType: val }));
                       }}
-                    >
-                      {HW_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                      options={HW_TYPES.map((t) => ({ value: t, label: t }))}
+                    />
                   </div>
                   <div className="tp-field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="tp-hw-prio">Priority</label>
-                    <select
-                      id="tp-hw-prio"
+                    <label>Priority</label>
+                    <DeepPillSelect
+                      ariaLabel="Priority"
+                      className="w-full"
                       value={form.priority}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         setFormDirty(true);
-                        setForm((p) => ({ ...p, priority: e.target.value }));
+                        setForm((p) => ({ ...p, priority: val }));
                       }}
-                    >
-                      {HW_PRIORITIES.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
+                      options={HW_PRIORITIES.map((p) => ({ value: p, label: p }))}
+                    />
                   </div>
                 </div>
               </div>

@@ -37,10 +37,17 @@ const createHoliday = async (req, res, next) => {
         : `${formatDate(data.startDate)} to ${formatDate(data.endDate)}`;
       
       const targetStr = data.applicableTo === 'Both' ? 'Students and Staff' : data.applicableTo;
-      
+      const audience =
+        data.applicableTo === 'Students'
+          ? 'students'
+          : data.applicableTo === 'Teachers'
+            ? 'teachers'
+            : 'all';
+
       await Announcement.create({
         title: `Upcoming Holiday: ${data.name}`,
         content: `School will remain closed for ${targetStr} on ${dateStr} due to ${data.name}.`,
+        audience,
         createdBy: req.user._id
       });
     } catch (err) {

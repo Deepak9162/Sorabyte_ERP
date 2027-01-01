@@ -29,37 +29,126 @@ const MONTH_LABELS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const parseAttendanceMonths = (attendanceBundle) => {
+const buildHolidayDateMap = (holidays = []) => {
+  const map = new Map();
+  if (!Array.isArray(holidays)) return map;
+  holidays.forEach((h) => {
+    const startKey = String(h?.startDate || '').slice(0, 10);
+    const endKey = String(h?.endDate || h?.startDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startKey) || !/^\d{4}-\d{2}-\d{2}$/.test(endKey)) return;
+    const [sy, sm, sd] = startKey.split('-').map(Number);
+    const [ey, em, ed] = endKey.split('-').map(Number);
+    const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+    const end = new Date(Date.UTC(ey, em - 1, ed));
+    let guard = 0;
+    while (cursor <= end && guard < 400) {
+      const key = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}-${String(cursor.getUTCDate()).padStart(2, '0')}`;
+      if (!map.has(key)) {
+        map.set(key, h.name || 'Holiday');
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+      guard += 1;
+    }
+  });
+  return map;
+};
+
+const parseYearMonthKey = (dateInput) => {
+  if (!dateInput) return null;
+  const s = String(dateInput).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})/);
+  if (isoMatch) {
+    return { year: Number(isoMatch[1]), monthIdx: Number(isoMatch[2]) - 1 };
+  }
+  const dt = new Date(dateInput);
+  if (Number.isNaN(dt.getTime())) return null;
+  return { year: dt.getFullYear(), monthIdx: dt.getMonth() };
+};
+
+const parseAttendanceMonths = (attendanceBundle, fallbackAdmissionDate = null) => {
   const records =
     attendanceBundle?.report?.records ||
     attendanceBundle?.report?.attendance ||
     attendanceBundle?.analysis?.records ||
     [];
+  const holidayMap = buildHolidayDateMap(attendanceBundle?.holidays || []);
   const byMonth = new Map();
+
+  const ensureMonth = (year, monthIdx) => {
+    const ym = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    if (!byMonth.has(ym)) {
+      byMonth.set(ym, {
+        key: ym,
+        year,
+        monthIdx,
+        label: `${MONTH_LABELS[monthIdx]} ${year}`,
+        days: {},
+        holidayNames: {},
+      });
+    }
+    return byMonth.get(ym);
+  };
 
   if (Array.isArray(records)) {
     records.forEach((rec) => {
       const dtStr = rec.date || rec.attendanceDate;
       const dt = new Date(dtStr);
       if (Number.isNaN(dt.getTime())) return;
-      const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
-      if (!byMonth.has(ym)) {
-        byMonth.set(ym, {
-          key: ym,
-          year: dt.getFullYear(),
-          monthIdx: dt.getMonth(),
-          label: `${MONTH_LABELS[dt.getMonth()]} ${dt.getFullYear()}`,
-          days: {},
-        });
-      }
+      const monthObj = ensureMonth(dt.getFullYear(), dt.getMonth());
       const statusRaw = String(rec.status || '').toLowerCase();
       let mapped = 'unmarked';
       if (statusRaw.startsWith('p')) mapped = 'present';
       else if (statusRaw.startsWith('a')) mapped = 'absent';
       else if (statusRaw.startsWith('h') || statusRaw.includes('holiday')) mapped = 'holiday';
-      byMonth.get(ym).days[dt.getDate()] = mapped;
+      monthObj.days[dt.getDate()] = mapped;
     });
   }
+
+  // Dynamically fill continuous months from admissionDate (or earliest record) through today (e.g. Jan 2027)
+  const todayYm = parseYearMonthKey(attendanceBundle?.today) || parseYearMonthKey(new Date());
+  const admYm = parseYearMonthKey(attendanceBundle?.admissionDate || fallbackAdmissionDate);
+  const existingKeys = Array.from(byMonth.keys()).sort();
+  const earliestRecYm = existingKeys.length ? parseYearMonthKey(`${existingKeys[0]}-01`) : null;
+  const latestRecYm = existingKeys.length ? parseYearMonthKey(`${existingKeys[existingKeys.length - 1]}-01`) : null;
+
+  const toLinear = (ym) => ym.year * 12 + ym.monthIdx;
+  let startLin = null;
+  if (admYm && earliestRecYm) startLin = Math.min(toLinear(admYm), toLinear(earliestRecYm));
+  else if (admYm) startLin = toLinear(admYm);
+  else if (earliestRecYm) startLin = toLinear(earliestRecYm);
+  else if (todayYm) startLin = toLinear(todayYm);
+
+  let endLin = todayYm ? toLinear(todayYm) : startLin;
+  if (latestRecYm && endLin !== null) {
+    endLin = Math.max(endLin, toLinear(latestRecYm));
+  }
+
+  if (startLin !== null && endLin !== null && endLin >= startLin) {
+    // Safety cap: at most 60 continuous months (5 years)
+    const cappedStart = Math.max(startLin, endLin - 59);
+    for (let lin = cappedStart; lin <= endLin; lin += 1) {
+      ensureMonth(Math.floor(lin / 12), lin % 12);
+    }
+  }
+
+  // Overlay official active holidays & Sunday weekly offs on unmarked days
+  byMonth.forEach((monthObj) => {
+    const daysInMonth = new Date(monthObj.year, monthObj.monthIdx + 1, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dateKey = `${monthObj.year}-${String(monthObj.monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const officialHolidayName = holidayMap.get(dateKey);
+      const isSunday = new Date(monthObj.year, monthObj.monthIdx, d).getDay() === 0;
+      const existing = monthObj.days[d];
+
+      if (officialHolidayName && (!existing || existing === 'unmarked' || existing === 'holiday')) {
+        monthObj.days[d] = 'holiday';
+        monthObj.holidayNames[d] = officialHolidayName;
+      } else if (isSunday && (!existing || existing === 'unmarked' || existing === 'holiday')) {
+        monthObj.days[d] = 'holiday';
+        monthObj.holidayNames[d] = monthObj.holidayNames[d] || 'Sunday (Weekly Off)';
+      }
+    }
+  });
 
   return Array.from(byMonth.values()).sort((a, b) => a.key.localeCompare(b.key));
 };
@@ -105,8 +194,20 @@ export const HomePage = ({
   const sessionLabel = profile?.session || '—';
   const photo = profile?.studentPhoto || profile?.photoUrl || '';
 
-  const months = useMemo(() => parseAttendanceMonths(attendance), [attendance]);
-  const latestMonth = months.length ? months[months.length - 1] : null;
+  const months = useMemo(
+    () => parseAttendanceMonths(attendance, profile?.admissionDate),
+    [attendance, profile?.admissionDate]
+  );
+  const latestMonth = useMemo(() => {
+    if (!months.length) return null;
+    for (let i = months.length - 1; i >= 0; i -= 1) {
+      const hasMarked = Object.values(months[i].days || {}).some(
+        (v) => v === 'present' || v === 'absent'
+      );
+      if (hasMarked) return months[i];
+    }
+    return months[months.length - 1];
+  }, [months]);
   const attSummary = useMemo(() => summarizeMonth(latestMonth), [latestMonth]);
 
   const activeFeeSession =
@@ -345,9 +446,29 @@ export const HomePage = ({
    ────────────────────────────────────────────── */
 export const AttendancePage = ({ profile, attendance }) => {
   const sessionLabel = profile?.session || 'Current Session';
-  const months = useMemo(() => parseAttendanceMonths(attendance), [attendance]);
-  const [selectedIdx, setSelectedIdx] = useState(() => Math.max(0, months.length - 1));
-  const safeIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, months.length - 1));
+  const months = useMemo(
+    () => parseAttendanceMonths(attendance, profile?.admissionDate),
+    [attendance, profile?.admissionDate]
+  );
+  const [selectedKey, setSelectedKey] = useState(null);
+  const todayKey = useMemo(() => {
+    const t = attendance?.today;
+    if (typeof t === 'string' && /^\d{4}-\d{2}/.test(t)) return t.slice(0, 7);
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }, [attendance?.today]);
+
+  const safeIdx = useMemo(() => {
+    if (!months.length) return 0;
+    if (selectedKey) {
+      const found = months.findIndex((m) => m.key === selectedKey);
+      if (found >= 0) return found;
+    }
+    const todayIdx = months.findIndex((m) => m.key === todayKey);
+    if (todayIdx >= 0) return todayIdx;
+    return months.length - 1;
+  }, [months, selectedKey, todayKey]);
+
   const activeMonth = months[safeIdx] || null;
   const summary = useMemo(() => summarizeMonth(activeMonth), [activeMonth]);
 
@@ -370,7 +491,10 @@ export const AttendancePage = ({ profile, attendance }) => {
               id="sp-att-month"
               className="lfes-sp-select"
               value={safeIdx}
-              onChange={(e) => setSelectedIdx(Number(e.target.value))}
+              onChange={(e) => {
+                const picked = months[Number(e.target.value)];
+                if (picked) setSelectedKey(picked.key);
+              }}
             >
               {months.map((m, idx) => (
                 <option key={m.key} value={idx}>
@@ -397,7 +521,10 @@ export const AttendancePage = ({ profile, attendance }) => {
                 type="button"
                 className="lfes-sp-icon-btn"
                 disabled={safeIdx <= 0}
-                onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
+                onClick={() => {
+                  const prev = months[safeIdx - 1];
+                  if (prev) setSelectedKey(prev.key);
+                }}
                 aria-label="Previous month"
               >
                 <ChevronLeft size={16} />
@@ -407,7 +534,10 @@ export const AttendancePage = ({ profile, attendance }) => {
                 type="button"
                 className="lfes-sp-icon-btn"
                 disabled={safeIdx >= months.length - 1}
-                onClick={() => setSelectedIdx((i) => Math.min(months.length - 1, i + 1))}
+                onClick={() => {
+                  const next = months[safeIdx + 1];
+                  if (next) setSelectedKey(next.key);
+                }}
                 aria-label="Next month"
               >
                 <ChevronRight size={16} />
@@ -427,11 +557,15 @@ export const AttendancePage = ({ profile, attendance }) => {
                 const day = idx + 1;
                 const st = activeMonth.days[day] || 'unmarked';
                 const short = st === 'present' ? 'Pre' : st === 'absent' ? 'Abs' : st === 'holiday' ? 'Hol' : '';
+                const dayTitle =
+                  st === 'holiday' && activeMonth.holidayNames?.[day]
+                    ? `${day} ${activeMonth.label}: ${activeMonth.holidayNames[day]}`
+                    : `${day} ${activeMonth.label}: ${st}`;
                 return (
                   <div
                     key={day}
                     className={`lfes-sp-cal-day is-${st}`}
-                    title={`${day} ${activeMonth.label}: ${st}`}
+                    title={dayTitle}
                   >
                     <span>{day}</span>
                     {short && <small>{short}</small>}
@@ -731,7 +865,7 @@ export const HomeworkPage = ({ homework = [], onOpenModal }) => {
       <div className="lfes-sp-page-hdr">
         <div>
           <h1>Homework</h1>
-          <p>Daily class assignments organized by date</p>
+          <p>Daily class assignments from the last 7 days</p>
         </div>
       </div>
 

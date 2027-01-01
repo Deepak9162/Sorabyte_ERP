@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUrlTab } from "../hooks/useUrlState";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft, BadgePercent, BarChart3, CalendarDays, CheckCircle2, Clock3, Download,
@@ -55,7 +56,7 @@ const FeeReportsRegister = () => {
   const [months, setMonths] = useState([]);
   const [paymentStatus, setPaymentStatus] = useState("ALL");
   const [studentProfile, setStudentProfile] = useState("ALL");
-  const [activeTab, setActiveTab] = useState("transactions");
+  const [activeTab, setActiveTab] = useUrlTab("tab", "transactions", ["transactions", "register", "backdue", "waived"]);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -121,7 +122,7 @@ const FeeReportsRegister = () => {
     () => ({
       schoolName: "Sorabyte Public School",
       address: "School Campus, City, State",
-      website: "www.sorabyte.in",
+      website: "www.lfesCity.in",
       logo: "/schoollogo.png",
       ...(instituteProfileQuery.data || {}),
     }),
@@ -175,7 +176,7 @@ const FeeReportsRegister = () => {
     } else {
       setAppliedFilters(nextFilters);
     }
-  }, [academicYear, classId, months, paymentStatus, appliedFilters, reportQuery, addToast]);
+  }, [academicYear, classId, months, paymentStatus, appliedFilters, reportQuery, addToast, setActiveTab]);
 
   const allStudents = reportData?.details || [];
   const filteredStudents = useMemo(() => {

@@ -98,7 +98,14 @@ const sanitizePlainText = (val, maxLen = 5000) => {
     .slice(0, maxLen);
 };
 
-const SAFE_NOTE_FILE_PATH = /^\/api\/files\/notes\/[a-zA-Z0-9._-]+$/;
+const SAFE_LOCAL_NOTE_FILE_PATH = /^\/api\/files\/notes\/[a-zA-Z0-9._-]+$/;
+const SAFE_CLOUDINARY_NOTE_URL = /^https:\/\/res\.cloudinary\.com\/[a-zA-Z0-9._/-]+$/;
+const SAFE_NOTE_FILE_PATH = {
+  test: (val) => {
+    const s = String(val || '').trim();
+    return SAFE_LOCAL_NOTE_FILE_PATH.test(s) || SAFE_CLOUDINARY_NOTE_URL.test(s);
+  },
+};
 
 const sanitizeImageList = (images) => {
   if (!Array.isArray(images)) return [];
@@ -109,6 +116,7 @@ const sanitizeImageList = (images) => {
       id: sanitizePlainText(img.id || `img-${Date.now()}`, 80),
       fileName: sanitizePlainText(img.fileName || 'image', 180),
       filePath: String(img.filePath).trim(),
+      publicId: sanitizePlainText(img.publicId || '', 240),
       fileType: sanitizePlainText(img.fileType || '', 80),
       fileSize: Number.isFinite(Number(img.fileSize)) ? Math.max(0, Number(img.fileSize)) : 0,
     }));
@@ -197,10 +205,51 @@ const sanitizeBlocks = (rawBlocks) => {
     });
 };
 
+const deriveLinkLabel = (rawUrl) => {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host.includes('youtube.com') || host === 'youtu.be') return 'YouTube Video';
+    if (host.includes('drive.google.com')) return 'Google Drive';
+    if (host.includes('docs.google.com')) return 'Google Docs';
+    return host || 'Study Link';
+  } catch {
+    return 'Study Link';
+  }
+};
+
+const sanitizeReferenceLinks = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (out.length >= 10) break;
+    const urlStr = typeof item === 'string' ? item.trim() : String(item?.url || '').trim();
+    if (!urlStr) continue;
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      continue;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    const cleanUrl = parsed.toString().slice(0, 2000);
+    if (seen.has(cleanUrl)) continue;
+    seen.add(cleanUrl);
+    const rawLabel = typeof item === 'object' ? sanitizePlainText(item?.label || '', 120) : '';
+    out.push({
+      label: rawLabel || deriveLinkLabel(cleanUrl),
+      url: cleanUrl,
+    });
+  }
+  return out;
+};
+
 module.exports = {
   sanitizeNoteHtml,
   sanitizePlainText,
   sanitizeImageList,
+  sanitizeReferenceLinks,
   sanitizeBlocks,
   SAFE_NOTE_FILE_PATH,
 };

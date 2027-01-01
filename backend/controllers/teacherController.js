@@ -336,11 +336,18 @@ const getMyProfile = async (req, res, next) => {
     }
 
     const timetableService = require('../services/timetableService');
+    const identityCardService = require('../services/identityCardService');
     const Class = require('../models/Class');
-    const [assignedClassesList, classTeacherDocs] = await Promise.all([
+    const [assignedClassesList, classTeacherDocs, activeCardResult] = await Promise.all([
       timetableService.getTeacherAssignedClasses(req.user._id),
       Class.find({ teacher: teacher._id }).select('_id name section').lean(),
+      identityCardService
+        .getActiveCardQr({ subjectType: 'teacher', subjectId: teacher._id })
+        .catch(() => ({ card: null, qrDataUrl: '' })),
     ]);
+
+    const activeCard = activeCardResult?.card || null;
+    const activeQrDataUrl = activeCardResult?.qrDataUrl || '';
 
     const ctSet = new Set(classTeacherDocs.map((c) => String(c._id)));
     const assignedClasses = (assignedClassesList || []).map((c) => ({
@@ -352,7 +359,9 @@ const getMyProfile = async (req, res, next) => {
 
     return successResponse(res, {
       id: teacher._id,
-      employeeId: teacher.employeeId || null,
+      employeeId: teacher.employeeId || activeCard?.cardNumber || null,
+      cardNumber: activeCard?.cardNumber || null,
+      bloodGroup: teacher.bloodGroup || null,
       firstName: teacher.firstName,
       lastName: teacher.lastName,
       fullName: `${teacher.firstName} ${teacher.lastName}`.trim(),
@@ -363,6 +372,16 @@ const getMyProfile = async (req, res, next) => {
       joiningDate: teacher.joiningDate || null,
       photo: teacher.photo || null,
       isActive: teacher.isActive,
+      idCard: activeCard
+        ? {
+            cardNumber: activeCard.cardNumber,
+            status: activeCard.status,
+            version: activeCard.version,
+            issuedAt: activeCard.issuedAt || null,
+            expiresAt: activeCard.expiresAt || null,
+            qrDataUrl: activeQrDataUrl,
+          }
+        : null,
       assignedClasses,
       classTeacherOf: classTeacherDocs.map((c) => ({
         id: c._id,

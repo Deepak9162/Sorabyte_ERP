@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useUrlTab } from "../../hooks/useUrlState";
 import {
   ArrowRight,
   BookMarked,
@@ -53,7 +55,18 @@ export default function AdminNotes() {
   );
 
   // View tab: "notes" (kiska kaisa notes) | "teachers" (kisne kitne notes banaya)
-  const [activeTab, setActiveTab] = useState("teachers");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useUrlTab("tab", "teachers", ["teachers", "notes"]);
+  const teacherFilter = searchParams.get("teacher") || "all";
+  const setTeacherFilter = useCallback(
+    (nextTeacher) => {
+      const next = new URLSearchParams(searchParams);
+      if (!nextTeacher || nextTeacher === "all") next.delete("teacher");
+      else next.set("teacher", nextTeacher);
+      setSearchParams(next, { replace: false });
+    },
+    [searchParams, setSearchParams]
+  );
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({
     session: "all",
@@ -76,7 +89,6 @@ export default function AdminNotes() {
 
   // Filters (All Notes)
   const [sessionFilter, setSessionFilter] = useState("all");
-  const [teacherFilter, setTeacherFilter] = useState("all");
   const [classFilter, setClassFilter] = useState("all");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -142,12 +154,15 @@ export default function AdminNotes() {
   }, [data.teacherStats, teacherSearch, teacherSort]);
 
   const handleViewTeacherNotes = (teacherId) => {
-    setTeacherFilter(teacherId);
     setClassFilter("all");
     setSubjectFilter("all");
     setStatusFilter("all");
     setSearchQuery("");
-    setActiveTab("notes");
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", "notes");
+    if (teacherId && teacherId !== "all") next.set("teacher", teacherId);
+    else next.delete("teacher");
+    setSearchParams(next, { replace: false });
   };
 
   const resetAllFilters = () => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useUrlTab } from "../../hooks/useUrlState";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -147,7 +148,7 @@ const StudentProfile = () => {
   const [marksheetModalExam, setMarksheetModalExam] = useState(null);
   const [downloadingExamId, setDownloadingExamId] = useState(null);
   const [activeQrUrl, setActiveQrUrl] = useState("");
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useUrlTab("tab", "overview", ["overview", "academic", "attendance", "documents", "fees"]);
   const [showAadhaar, setShowAadhaar] = useState(false);
   const [failedPhotoUrls, setFailedPhotoUrls] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);

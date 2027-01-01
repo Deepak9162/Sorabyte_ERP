@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useUrlTab } from '../../hooks/useUrlState';
 import {
   Calendar,
   CheckCircle2,
@@ -92,7 +93,7 @@ const ExamScheduleAdmitCard = () => {
   const { user } = useAuth();
   const { addToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('editor'); // editor | datesheet | admitcard
+  const [activeTab, setActiveTab] = useUrlTab('tab', 'editor', ['editor', 'datesheet', 'admitcard']); // editor | datesheet | admitcard
   const [options, setOptions] = useState(null);
   const [selectedSession, setSelectedSession] = useState('2026-2027');
   const [selectedExamType, setSelectedExamType] = useState('ANNUAL');

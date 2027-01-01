@@ -297,12 +297,13 @@ const AdminAttendance = () => {
   });
   const [loading, setLoading] = useState(false);
 
-  // Sync tab from URL query params (e.g. ?tab=leave-requests from notifications)
+  // Sync tab from URL query params (browser/mobile Back & Forward + notification deep links)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const tabParam = params.get("tab");
-    if (tabParam && tabParam !== activeTab) {
-      setActiveTab(tabParam);
+    const nextTab = tabParam || "mark-students";
+    if (nextTab !== activeTab && (tabParam || location.search === "")) {
+      setActiveTab(nextTab);
     }
   }, [location.search]);
 
@@ -859,7 +860,7 @@ const AdminAttendance = () => {
   // EXPORT CONSTANTS
   // ─────────────────────────────────────────────────────────
   const SCHOOL_NAME = "Sorabyte Public School";
-  const SCHOOL_ADDRESS = "Siwan, Bihar";
+  const SCHOOL_ADDRESS = "City, State";
   const SCHOOL_TAGLINE = "Nurturing Minds, Building Futures";
 
   const [exportLoading, setExportLoading] = useState(null); // 'pdf-student' | 'pdf-staff' | 'excel-student' | 'excel-staff'
@@ -1590,6 +1591,13 @@ const AdminAttendance = () => {
               <button
                 key={tab.id}
                 onClick={() => {
+                  const params = new URLSearchParams(location.search);
+                  if (tab.id === "mark-students") params.delete("tab");
+                  else params.set("tab", tab.id);
+                  const searchStr = params.toString();
+                  if (`${searchStr ? `?${searchStr}` : ""}` !== location.search) {
+                    navigate({ pathname: location.pathname, search: searchStr ? `?${searchStr}` : "" });
+                  }
                   setActiveTab(tab.id);
                   setSearchQuery("");
                   if (tab.id === "mark-students" || tab.id === "mark-staff") {

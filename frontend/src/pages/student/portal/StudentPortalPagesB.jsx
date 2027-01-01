@@ -1,19 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Download, FileText, Info, Printer } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ArrowRight, Download, ExternalLink, FileText, Info, Printer } from 'lucide-react';
 import api from '../../../services/api';
 import { sanitizeDisplayHtml } from '../../../components/notes/noteConstants';
 import { StudentIdCardCR80 } from '../../../components/id-cards/ApprovedIdCard';
 import { SpAvatar, SpEmptyState, SpExamReportCard, SpIcon } from './StudentPortalShared';
+import { StudentExamCardSkeleton } from './StudentPortalSkeleton';
 import { buildSubjectTone, formatClassLabel, formatShortDate } from './studentPortalUtils';
 
 /* Authenticated image loader for Student Portal published note images */
 const StudentNoteImage = ({ url, alt }) => {
+  const isRemoteHttps = /^https:\/\/res\.cloudinary\.com\//i.test(String(url || '').trim());
   const [blobUrl, setBlobUrl] = useState('');
 
   useEffect(() => {
     let active = true;
     let objectUrl = '';
-    if (!url) return undefined;
+    if (!url || isRemoteHttps) return undefined;
     const pathOnly = url.replace(/^\/api/, '');
     api
       .get(pathOnly, { responseType: 'blob' })
@@ -27,12 +30,21 @@ const StudentNoteImage = ({ url, alt }) => {
       active = false;
       if (objectUrl) window.URL.revokeObjectURL(objectUrl);
     };
-  }, [url]);
+  }, [url, isRemoteHttps]);
 
-  if (!blobUrl) return null;
+  const finalSrc = isRemoteHttps ? url : blobUrl;
+  if (!finalSrc) {
+    return (
+      <div
+        className="lfes-sp-skel"
+        style={{ width: '100%', height: '160px', borderRadius: '12px', marginTop: '8px' }}
+        aria-label="Loading note image"
+      />
+    );
+  }
   return (
     <img
-      src={blobUrl}
+      src={finalSrc}
       alt={alt || 'Note illustration'}
       style={{ maxWidth: '100%', borderRadius: '12px', border: '1px solid var(--sp-line)', marginTop: '8px' }}
     />
@@ -44,8 +56,17 @@ const StudentNoteImage = ({ url, alt }) => {
    3-level drill-down: 2x2 Subject Grid -> Chapter List -> Note Reader
    ────────────────────────────────────────────── */
 export const NotesPage = ({ subjects = [] }) => {
-  const [selectedSubjectId, setSelectedSubjectId] = useState(null);
-  const [selectedChapterId, setSelectedChapterId] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedSubjectId = searchParams.get('subject') || null;
+  const selectedChapterId = searchParams.get('chapter') || null;
+
+  const setNotesLocation = (subjectId = null, chapterId = null) => {
+    const next = { page: 'Notes' };
+    if (subjectId) next.subject = subjectId;
+    if (subjectId && chapterId) next.chapter = chapterId;
+    setSearchParams(next, { replace: false });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const activeSubject = useMemo(
     () => subjects.find((s) => s.id === selectedSubjectId) || null,
@@ -76,10 +97,7 @@ export const NotesPage = ({ subjects = [] }) => {
               key={sub.id}
               type="button"
               className="lfes-sp-notes-subject"
-              onClick={() => {
-                setSelectedSubjectId(sub.id);
-                setSelectedChapterId(null);
-              }}
+              onClick={() => setNotesLocation(sub.id, null)}
             >
               <div className={`lfes-sp-kpi-icon lfes-sp-tone-${buildSubjectTone(sub.name)}`}>
                 <SpIcon name="Notes" size={20} />
@@ -102,7 +120,7 @@ export const NotesPage = ({ subjects = [] }) => {
             <button
               type="button"
               className="lfes-sp-link-btn"
-              onClick={() => setSelectedSubjectId(null)}
+              onClick={() => setNotesLocation(null, null)}
             >
               Notes
             </button>
@@ -115,7 +133,7 @@ export const NotesPage = ({ subjects = [] }) => {
               key={ch.id}
               type="button"
               className="lfes-sp-notes-row"
-              onClick={() => setSelectedChapterId(ch.id)}
+              onClick={() => setNotesLocation(activeSubject.id, ch.id)}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                 <div className="lfes-sp-kpi-icon lfes-sp-tone-indigo" style={{ width: '38px', height: '38px' }}>
@@ -144,10 +162,7 @@ export const NotesPage = ({ subjects = [] }) => {
             <button
               type="button"
               className="lfes-sp-link-btn"
-              onClick={() => {
-                setSelectedSubjectId(null);
-                setSelectedChapterId(null);
-              }}
+              onClick={() => setNotesLocation(null, null)}
             >
               Notes
             </button>
@@ -155,7 +170,7 @@ export const NotesPage = ({ subjects = [] }) => {
             <button
               type="button"
               className="lfes-sp-link-btn"
-              onClick={() => setSelectedChapterId(null)}
+              onClick={() => setNotesLocation(activeSubject.id, null)}
             >
               {activeSubject.name}
             </button>
@@ -191,6 +206,22 @@ export const NotesPage = ({ subjects = [] }) => {
             <p style={{ margin: 0, color: 'var(--sp-ink-secondary)', fontSize: '13.5px' }}>
               {activeChapter.description}
             </p>
+          )}
+
+          {Array.isArray(activeChapter.referenceLinks) && activeChapter.referenceLinks.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {activeChapter.referenceLinks.map((lnk, idx) => (
+                <a
+                  key={`${lnk.url}-${idx}`}
+                  href={lnk.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lfes-sp-btn lfes-sp-btn-primary"
+                >
+                  <ExternalLink size={14} /> {lnk.label || 'Open Study Link'}
+                </a>
+              ))}
+            </div>
           )}
 
           {(activeChapter.blocks || []).length === 0 ? (
@@ -424,6 +455,10 @@ const ExamResultsSection = ({ mode, profile, publishedExams = [] }) => {
         </div>
       ) : (
         sessionExams.map((ex) => {
+          const isLoaded = Object.prototype.hasOwnProperty.call(reports, ex._id);
+          if (!isLoaded) {
+            return <StudentExamCardSkeleton key={ex._id} />;
+          }
           const rep = reports[ex._id];
           const rawMarks = rep?.subjectMarks || rep?.subjects || [];
           const rows = Array.isArray(rawMarks)

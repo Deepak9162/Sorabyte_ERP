@@ -180,21 +180,31 @@ const login = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
-    // Explicit logout revokes all tokens for this session server-side
-    await User.findByIdAndUpdate(req.user._id, {
+    // Single-device logout by default so other logged-in laptops/phones stay active.
+    // Pass { allDevices: true } to explicitly revoke ALL sessions across every device.
+    // (Password resets, disables, and role changes still increment tokenVersion everywhere.)
+    const logoutAll = req.body?.allDevices === true;
+    const update = {
       isOnline: false,
       lastSeen: new Date(),
-      $inc: { tokenVersion: 1 },
-    });
+    };
+    if (logoutAll) {
+      update.$inc = { tokenVersion: 1 };
+    }
+    await User.findByIdAndUpdate(req.user._id, update);
 
     logSecurityEvent({
-      event: 'LOGOUT',
+      event: logoutAll ? 'LOGOUT_ALL_DEVICES' : 'LOGOUT',
       outcome: 'SUCCESS',
       req,
       user: req.user,
     });
 
-    return successResponse(res, null, 'Logged out successfully');
+    return successResponse(
+      res,
+      null,
+      logoutAll ? 'Logged out from all devices successfully' : 'Logged out successfully'
+    );
   } catch (error) {
     next(error);
   }

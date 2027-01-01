@@ -121,6 +121,16 @@ const homeworkSchema = new mongoose.Schema(
       fileType: { type: String, trim: true },
       fileSize: { type: Number },
     },
+    referenceLinks: {
+      type: [
+        {
+          label: { type: String, trim: true, maxlength: 120, default: '' },
+          url: { type: String, required: true, trim: true, maxlength: 2000 },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
     homeworkType: {
       type: String,
       enum: {

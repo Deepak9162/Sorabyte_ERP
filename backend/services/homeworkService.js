@@ -14,6 +14,56 @@ const User = require('../models/User');
 const { getStartOfDay, getEndOfDay, formatDate } = require('../utils/dateUtils');
 const { createNotification, createBulkNotifications } = require('../utils/notificationHelper');
 
+const deriveLinkLabel = (rawUrl) => {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host.includes('youtube.com') || host === 'youtu.be') return 'YouTube Video';
+    if (host.includes('drive.google.com')) return 'Google Drive';
+    if (host.includes('docs.google.com')) return 'Google Docs';
+    return host || 'Reference Link';
+  } catch {
+    return 'Reference Link';
+  }
+};
+
+const sanitizeReferenceLinks = (raw) => {
+  if (raw === undefined || raw === null || raw === '') return [];
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (out.length >= 10) break;
+    const urlStr = typeof item === 'string' ? item.trim() : String(item?.url || '').trim();
+    if (!urlStr) continue;
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      continue;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    const cleanUrl = parsed.toString().slice(0, 2000);
+    if (seen.has(cleanUrl)) continue;
+    seen.add(cleanUrl);
+    const rawLabel = typeof item === 'object' ? String(item?.label || '').trim() : '';
+    out.push({
+      label: (rawLabel || deriveLinkLabel(cleanUrl)).slice(0, 120),
+      url: cleanUrl,
+    });
+  }
+  return out;
+};
+
 class HomeworkService {
   /**
    * Helper to normalize date to UTC start of day for clean queries
@@ -39,6 +89,7 @@ class HomeworkService {
     homeworkType = 'Home Assignment',
     priority = 'Normal',
     attachment = null,
+    referenceLinks = undefined,
     overwrite = false,
   }) {
     // 1. Verify Teacher profile
@@ -119,6 +170,9 @@ class HomeworkService {
       existing.homeworkType = homeworkType;
       existing.priority = priority;
       if (attachment) existing.attachment = attachment;
+      if (referenceLinks !== undefined) {
+        existing.referenceLinks = sanitizeReferenceLinks(referenceLinks);
+      }
       existing.status = 'Approved';
       existing.history.push(initialHistoryEntry);
 
@@ -141,6 +195,7 @@ class HomeworkService {
         homeworkType,
         priority,
         attachment: attachment || undefined,
+        referenceLinks: sanitizeReferenceLinks(referenceLinks),
         status: 'Approved',
         history: [initialHistoryEntry],
       });
@@ -176,6 +231,7 @@ class HomeworkService {
     homeworkType,
     priority,
     attachment = null,
+    referenceLinks = undefined,
   }) {
     const teacher = await Teacher.findOne({ user: userId });
     if (!teacher) {
@@ -203,6 +259,9 @@ class HomeworkService {
     if (homeworkType) homework.homeworkType = homeworkType;
     if (priority) homework.priority = priority;
     if (attachment) homework.attachment = attachment;
+    if (referenceLinks !== undefined) {
+      homework.referenceLinks = sanitizeReferenceLinks(referenceLinks);
+    }
 
     // Reset status back to Pending Incharge
     homework.status = 'Pending Incharge';

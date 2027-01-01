@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useUrlTab } from '../../hooks/useUrlState';
 import {
   Award,
   BookOpen,
@@ -35,7 +36,7 @@ const HalfYearlyResults = () => {
 
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
-  const [activeTab, setActiveTab] = useState('CLASS_MATRIX'); // 'CLASS_MATRIX' | 'INDIVIDUAL'
+  const [activeTab, setActiveTab] = useUrlTab('tab', 'CLASS_MATRIX', ['CLASS_MATRIX', 'INDIVIDUAL']); // 'CLASS_MATRIX' | 'INDIVIDUAL'
 
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -226,7 +227,7 @@ const HalfYearlyResults = () => {
         pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, finalHeight, undefined, 'FAST');
       }
 
-      const fileName = `Class_Half_Yearly_Marksheets_Sorabyte.pdf`;
+      const fileName = `Class_Half_Yearly_Marksheets_LFES.pdf`;
       pdf.save(fileName);
       addToast(`All ${studentsData.length} Class Marksheets PDF downloaded successfully!`, 'success');
     } catch (err) {

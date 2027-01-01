@@ -1728,3 +1728,60 @@ body.lfes-sp-active::-webkit-scrollbar,
     break-inside: avoid;
   }
 }
+
+/* ──────────────────────────────────────────────
+   Shimmer Skeleton Loaders (Light & Dark aware)
+   ────────────────────────────────────────────── */
+@keyframes lfes-sp-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.lfes-sp-skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lfes-sp-skel {
+  background: linear-gradient(
+    90deg,
+    var(--sp-bg-well) 25%,
+    rgba(148, 163, 184, 0.22) 50%,
+    var(--sp-bg-well) 75%
+  );
+  background-size: 200% 100%;
+  animation: lfes-sp-shimmer 1.35s ease-in-out infinite;
+}
+
+.lfes-sp-root[data-sp-theme="dark"] .lfes-sp-skel {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 25%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.05) 75%
+  );
+  background-size: 200% 100%;
+}
+
+.lfes-sp-skel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--sp-bg-card-elevated);
+  border: 1px solid var(--sp-line);
+}
+
+.lfes-sp-skel-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lfes-sp-skel {
+    animation: none;
+  }
+}

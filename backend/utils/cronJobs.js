@@ -3,6 +3,7 @@ const logger = require('./logger');
 const attendanceService = require('../services/attendanceService');
 const extendedAbsenceService = require('../services/extendedAbsenceService');
 const whatsappQueueService = require('../services/whatsappQueueService');
+const homeworkCleanupService = require('../services/homeworkCleanupService');
 
 const startCronJobs = () => {
   // Run every day at 12:00 PM (noon)
@@ -47,6 +48,29 @@ const startCronJobs = () => {
       logger.error('Error in cron job (Extended absence evaluation):', error);
     }
   });
+
+  // Run daily at 1:00 AM to auto-delete Homework older than 7 days (DB + attachment files)
+  cron.schedule('0 1 * * *', async () => {
+    try {
+      logger.info('Running cron job: Purging homework older than 7 days...');
+      const result = await homeworkCleanupService.purgeExpiredHomework();
+      logger.info(`Cron job finished: Purged ${result.deletedCount} expired homework record(s) and ${result.filesDeleted} attachment file(s).`);
+    } catch (error) {
+      logger.error('Error in cron job (Homework cleanup):', error);
+    }
+  });
+
+  // Run once shortly after server startup to keep DB clean even if server slept past 1:00 AM
+  setTimeout(async () => {
+    try {
+      const result = await homeworkCleanupService.purgeExpiredHomework();
+      if (result.deletedCount > 0) {
+        logger.info(`Startup homework cleanup: Purged ${result.deletedCount} expired record(s) and ${result.filesDeleted} attachment file(s).`);
+      }
+    } catch (error) {
+      logger.error('Error in startup homework cleanup:', error);
+    }
+  }, 10000);
 };
 
 module.exports = startCronJobs;

@@ -149,9 +149,11 @@ const IdmFilterPill = ({
   );
 };
 
+import { useUrlTab } from "../../hooks/useUrlState";
+
 export default function IdentityCardManagement() {
   const { addToast } = useToast();
-  const [tab, setTab] = useState("student");
+  const [tab, setTab] = useUrlTab("tab", "student", ["student", "teacher"]);
   const [classFilter, setClassFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");

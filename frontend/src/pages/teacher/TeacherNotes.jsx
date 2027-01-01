@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   FileClock,
   Info,
   Layers,
+  Link2,
   Lock,
   Plus,
   RotateCcw,
@@ -80,6 +82,8 @@ export default function TeacherNotes() {
   const [saveState, setSaveState] = useState("All changes saved");
   const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [noteLinkLabel, setNoteLinkLabel] = useState("");
+  const [noteLinkUrl, setNoteLinkUrl] = useState("");
   const [uploadingImageBlockId, setUploadingImageBlockId] = useState("");
 
   // Modals
@@ -285,6 +289,7 @@ export default function TeacherNotes() {
     try {
       const res = await api.put(`/notes/chapters/${activeChapter._id}`, {
         blocks: activeChapter.blocks,
+        referenceLinks: Array.isArray(activeChapter.referenceLinks) ? activeChapter.referenceLinks : [],
       });
       if (res.data?.success) {
         setActiveChapter(res.data.data);
@@ -925,8 +930,8 @@ export default function TeacherNotes() {
                           "Not Assigned"}
                       </span>
                       <span className="lfes-nt-readonly-tag">
-                        <Lock size={10} style={{ marginRight: 3, verticalAlign: "-1px" }} />
-                        Auto-assigned
+                        <Lock size={10} />
+                        <span>Auto-assigned</span>
                       </span>
                     </div>
                   )}
@@ -1111,6 +1116,145 @@ export default function TeacherNotes() {
                     }}
                   />
                 ))}
+              </div>
+
+              {/* Study Links Section (Google Drive, YouTube, Websites) */}
+              <div className="lfes-nt-links-card">
+                <div className="lfes-nt-links-head">
+                  <div className="lfes-nt-links-title">
+                    <Link2 size={16} />
+                    <span>Study Links</span>
+                  </div>
+                  <span className="lfes-nt-links-badge">Optional</span>
+                </div>
+                <p className="lfes-nt-links-hint">
+                  Attach Google Drive, YouTube, or any helpful study website.
+                </p>
+                <div className="lfes-nt-links-grid">
+                  <div className="lfes-nt-field">
+                    <label>Label</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Lecture Video"
+                      value={noteLinkLabel}
+                      onChange={(e) => setNoteLinkLabel(e.target.value)}
+                    />
+                  </div>
+                  <div className="lfes-nt-field">
+                    <label>URL</label>
+                    <input
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://drive.google.com/..."
+                      value={noteLinkUrl}
+                      onChange={(e) => setNoteLinkUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const raw = noteLinkUrl.trim();
+                          if (!raw) return;
+                          const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                          try {
+                            const parsed = new URL(normalized);
+                            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("bad");
+                            const clean = parsed.toString();
+                            const cur = Array.isArray(activeChapter.referenceLinks) ? activeChapter.referenceLinks : [];
+                            if (cur.length >= 10) {
+                              notify("Maximum 10 study links allowed.", "error");
+                              return;
+                            }
+                            const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+                            const autoLabel = host.includes("youtube.com") || host === "youtu.be"
+                              ? "YouTube Video"
+                              : host.includes("drive.google.com")
+                                ? "Google Drive"
+                                : host.includes("docs.google.com")
+                                  ? "Google Docs"
+                                  : host || "Study Link";
+                            setActiveChapter((p) => ({
+                              ...p,
+                              referenceLinks: [...cur, { label: noteLinkLabel.trim() || autoLabel, url: clean }],
+                            }));
+                            setNoteLinkLabel("");
+                            setNoteLinkUrl("");
+                            setEditorDirty(true);
+                            setSaveState("Unsaved changes");
+                          } catch {
+                            notify("Please enter a valid http/https URL.", "error");
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="lfes-nt-btn"
+                    style={{ height: 40, whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      const raw = noteLinkUrl.trim();
+                      if (!raw) return;
+                      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                      try {
+                        const parsed = new URL(normalized);
+                        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("bad");
+                        const clean = parsed.toString();
+                        const cur = Array.isArray(activeChapter.referenceLinks) ? activeChapter.referenceLinks : [];
+                        if (cur.length >= 10) {
+                          notify("Maximum 10 study links allowed.", "error");
+                          return;
+                        }
+                        const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+                        const autoLabel = host.includes("youtube.com") || host === "youtu.be"
+                          ? "YouTube Video"
+                          : host.includes("drive.google.com")
+                            ? "Google Drive"
+                            : host.includes("docs.google.com")
+                              ? "Google Docs"
+                              : host || "Study Link";
+                        setActiveChapter((p) => ({
+                          ...p,
+                          referenceLinks: [...cur, { label: noteLinkLabel.trim() || autoLabel, url: clean }],
+                        }));
+                        setNoteLinkLabel("");
+                        setNoteLinkUrl("");
+                        setEditorDirty(true);
+                        setSaveState("Unsaved changes");
+                      } catch {
+                        notify("Please enter a valid http/https URL.", "error");
+                      }
+                    }}
+                  >
+                    <Plus size={14} /> Add Link
+                  </button>
+                </div>
+
+                {Array.isArray(activeChapter.referenceLinks) && activeChapter.referenceLinks.length > 0 && (
+                  <div className="lfes-nt-links-list">
+                    {activeChapter.referenceLinks.map((lnk, idx) => (
+                      <span key={`${lnk.url}-${idx}`} className="lfes-nt-link-chip">
+                        <ExternalLink size={12} />
+                        <a href={lnk.url} target="_blank" rel="noopener noreferrer">
+                          {lnk.label || lnk.url}
+                        </a>
+                        <button
+                          type="button"
+                          className="lfes-nt-link-chip-rm"
+                          aria-label={`Remove ${lnk.label || "link"}`}
+                          onClick={() => {
+                            setActiveChapter((p) => ({
+                              ...p,
+                              referenceLinks: (p.referenceLinks || []).filter((_, i) => i !== idx),
+                            }));
+                            setEditorDirty(true);
+                            setSaveState("Unsaved changes");
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Add Content Block CTA */}

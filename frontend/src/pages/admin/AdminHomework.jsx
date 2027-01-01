@@ -43,12 +43,13 @@ import api from '../../services/api';
 import { cn } from '../../utils/cn';
 import { STALE_TIMES, queryKeys } from '../../lib/queryKeys';
 import { invalidateHomeworkQueries } from '../../lib/queryClient';
+import { useUrlTab } from '../../hooks/useUrlState';
 
 
 const AdminHomework = () => {
   const { addToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('submissions'); // 'submissions' | 'consolidated'
+  const [activeTab, setActiveTab] = useUrlTab('tab', 'submissions', ['submissions', 'consolidated']); // 'submissions' | 'consolidated'
 
   // Filter Chips state for Submissions
   const [activeFilter, setActiveFilter] = useState('today'); // 'today' | 'yesterday' | 'last7days' | 'all' | 'custom'

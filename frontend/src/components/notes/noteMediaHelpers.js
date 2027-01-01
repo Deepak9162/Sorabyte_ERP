@@ -25,6 +25,8 @@ export const fetchAuthNoteBlob = async (filePath, { download = false } = {}) => 
  * Converts a private note image to a base64 data URL (used by PDF print window).
  */
 export const fetchAuthNoteDataUrl = async (filePath) => {
+  const s = String(filePath || "").trim();
+  if (/^https:\/\/res\.cloudinary\.com\//i.test(s)) return s;
   const blob = await fetchAuthNoteBlob(filePath);
   return await new Promise((resolve, reject) => {
     const reader = new FileReader();
