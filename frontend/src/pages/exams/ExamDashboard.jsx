@@ -16,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
@@ -23,6 +24,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import TeacherExamHub from '../../components/teacher-portal/TeacherExamHub';
 import { STALE_TIMES, queryKeys } from '../../lib/queryKeys';
+import '../../components/ui/deepPillControls.css';
+
+const formatExamClassLabel = (cls) => {
+  if (!cls) return '-';
+  const name = String(cls.name || '').trim();
+  const sec = String(cls.section || 'A').trim();
+  if (!name) return '-';
+  if (new RegExp(`[-\\s]${sec}$`, 'i').test(name)) return name;
+  return `${name} (${sec})`;
+};
 
 const AdminExamDashboard = () => {
   const { user } = useAuth();
@@ -94,7 +105,7 @@ const AdminExamDashboard = () => {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => navigate('/academic/marks-entry')}
-            className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer"
           >
             <Edit3 className="w-4 h-4 shrink-0" />
             <span>Enter Marks</span>
@@ -214,27 +225,39 @@ const AdminExamDashboard = () => {
       ────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         {/* Search & Filter Bar */}
-        <div className="p-3.5 sm:p-4 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-          <div className="relative w-full sm:max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
+        <div className="p-3.5 sm:p-4 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="lfes-dp-search w-full sm:max-w-md">
+            <Search className="w-4 h-4 lfes-dp-search-ico" />
             <input
               type="text"
               placeholder="Search exam name or class..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-orange-500 transition-all"
+              className="lfes-dp-search-input"
+              aria-label="Search exam name or class"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="lfes-dp-search-clear"
+                aria-label="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 max-w-full shrink-0 scrollbar-none">
+          <div className="flex items-center gap-1 p-1 rounded-full lfes-dp-track overflow-x-auto max-w-full shrink-0 scrollbar-none">
             {['ALL', 'MONTHLY', 'HALF_YEARLY', 'ANNUAL'].map((type) => (
               <button
                 key={type}
+                type="button"
                 onClick={() => setSelectedTypeFilter(type)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   selectedTypeFilter === type
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {type === 'HALF_YEARLY' ? 'Half Yearly' : type === 'MONTHLY' ? 'Monthly' : type === 'ANNUAL' ? 'Annual' : 'All'}
@@ -264,7 +287,7 @@ const AdminExamDashboard = () => {
                     <div className="space-y-0.5">
                       <h3 className="text-xs font-black text-slate-900 leading-snug">{e.name}</h3>
                       <p className="text-[11px] font-bold text-slate-500">
-                        Class: {e.class ? `${e.class.name} (${e.class.section || 'A'})` : '-'} • {e.session}
+                        Class: {formatExamClassLabel(e.class)} • {e.session}
                       </p>
                     </div>
 
@@ -297,7 +320,7 @@ const AdminExamDashboard = () => {
                       Configured Subjects
                     </span>
                     <span className="font-black text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-                      {e.subjectsConfig ? e.subjectsConfig.length : 0} Subjects
+                      {(e.subjectsConfig ? e.subjectsConfig.length : 0)} {(e.subjectsConfig?.length || 0) === 1 ? 'Subject' : 'Subjects'}
                     </span>
                   </div>
 
@@ -375,11 +398,11 @@ const AdminExamDashboard = () => {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 font-bold text-slate-800 whitespace-nowrap">
-                        {e.class ? `${e.class.name} (${e.class.section || 'A'})` : '-'}
+                        {formatExamClassLabel(e.class)}
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-600 whitespace-nowrap">{e.session}</td>
                       <td className="py-3.5 px-4 text-center font-extrabold text-slate-700 whitespace-nowrap">
-                        {e.subjectsConfig ? e.subjectsConfig.length : 0} Subjects
+                        {(e.subjectsConfig ? e.subjectsConfig.length : 0)} {(e.subjectsConfig?.length || 0) === 1 ? 'Subject' : 'Subjects'}
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <span

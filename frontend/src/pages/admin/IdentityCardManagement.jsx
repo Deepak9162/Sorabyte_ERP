@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
+  Check,
+  ChevronDown,
   Download,
   History,
   IdCard,
@@ -73,6 +75,79 @@ function getInitials(name) {
       .toUpperCase() || "?"
   );
 }
+
+const IdmFilterPill = ({
+  prefix,
+  value,
+  options,
+  onChange,
+  isFiltered = false,
+  ariaLabel,
+}) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const activeOpt = options.find((opt) => opt.value === value) || options[0];
+
+  return (
+    <div className="lfes-idm-dd" ref={wrapRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`lfes-idm-dd-trigger ${open ? "is-open" : ""} ${isFiltered ? "is-filtered" : ""}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel || prefix}
+      >
+        <span className="lfes-idm-dd-prefix">{prefix}:</span>
+        <span className="lfes-idm-dd-val">{activeOpt?.label}</span>
+        <ChevronDown size={14} className="lfes-idm-dd-caret" />
+      </button>
+
+      {open && (
+        <div className="lfes-idm-dd-menu" role="listbox">
+          {options.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`lfes-idm-dd-opt ${selected ? "is-selected" : ""}`}
+              >
+                <span>{opt.label}</span>
+                {selected && <Check size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export default function IdentityCardManagement() {
   const { addToast } = useToast();
@@ -264,7 +339,7 @@ export default function IdentityCardManagement() {
         const q = search.trim().toLowerCase();
         const name = getDisplayName(s).toLowerCase();
         const adm = String(
-          s.admissionNumber || s.studentId || s.subject || "",
+          s.admissionNumber || s.studentId || s.employeeId || s.subject || "",
         ).toLowerCase();
         const serial = String(card?.cardNumber || "").toLowerCase();
         return name.includes(q) || adm.includes(q) || serial.includes(q);
@@ -619,7 +694,7 @@ export default function IdentityCardManagement() {
         id={nodeId}
         name={getDisplayName(subject)}
         designation={subject.subject || "FACULTY"}
-        employeeId={card?.cardNumber || subject.employeeId || subject.staffId || ""}
+        employeeId={subject.employeeId || card?.cardNumber || subject.staffId || ""}
         bloodGroup={subject.bloodGroup || ""}
         joiningDate={subject.joiningDate || subject.createdAt}
         contact={subject.phone || ""}
@@ -640,8 +715,17 @@ export default function IdentityCardManagement() {
 
   return (
     <div className="lfes-idm-page">
-      {/* Top Actions (duplicate heading removed) */}
-      <div className="lfes-idm-header" style={{ justifyContent: "flex-end" }}>
+      {/* Top Actions with subtle summary */}
+      <div className="lfes-idm-header">
+        <div className="lfes-idm-head-summary">
+          <p className="lfes-idm-head-sub">
+            Issue, preview, print and verify student &amp; staff identity cards
+          </p>
+          <span className="lfes-idm-count-chip">
+            {filteredSubjects.length} {tab === "student" ? "Students" : "Staff"}
+          </span>
+        </div>
+
         <div className="lfes-idm-head-actions">
           <button
             type="button"
@@ -696,7 +780,7 @@ export default function IdentityCardManagement() {
 
         <div className="lfes-idm-filters">
           <div className="lfes-idm-search-wrap">
-            <Search size={14} />
+            <Search size={15} className="lfes-idm-search-ico" />
             <input
               id="idcard-search"
               name="search"
@@ -707,40 +791,46 @@ export default function IdentityCardManagement() {
               placeholder="Search name, ID, serial..."
               className="lfes-idm-input"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="lfes-idm-search-clear"
+                aria-label="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
           {tab === "student" && (
-            <select
-              id="idcard-class-filter"
-              name="classFilter"
-              aria-label="Filter by class"
+            <IdmFilterPill
+              prefix="Class"
               value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="lfes-idm-select"
-            >
-              <option value="">All Classes</option>
-              {classOptions.map((cls) => (
-                <option key={cls} value={cls}>
-                  {cls}
-                </option>
-              ))}
-            </select>
+              isFiltered={Boolean(classFilter)}
+              ariaLabel="Filter by class"
+              onChange={setClassFilter}
+              options={[
+                { value: "", label: "All Classes" },
+                ...classOptions.map((cls) => ({ value: cls, label: cls })),
+              ]}
+            />
           )}
 
-          <select
-            id="idcard-status-filter"
-            name="statusFilter"
-            aria-label="Filter by card status"
+          <IdmFilterPill
+            prefix="Status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="lfes-idm-select"
-          >
-            <option value="">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="revoked">Revoked</option>
-            <option value="replaced">Replaced</option>
-            <option value="expired">Expired</option>
-          </select>
+            isFiltered={Boolean(statusFilter)}
+            ariaLabel="Filter by card status"
+            onChange={setStatusFilter}
+            options={[
+              { value: "", label: "All Statuses" },
+              { value: "active", label: "Active" },
+              { value: "revoked", label: "Revoked" },
+              { value: "replaced", label: "Replaced" },
+              { value: "expired", label: "Expired" },
+            ]}
+          />
         </div>
       </div>
 
@@ -822,7 +912,7 @@ export default function IdentityCardManagement() {
                     const meta =
                       tab === "student"
                         ? `${s.className || ""}${s.section ? ` - ${s.section}` : ""} · ${s.admissionNumber || s.studentId || "—"}`
-                        : s.subject || "—";
+                        : `${s.employeeId ? `${s.employeeId} · ` : ""}${s.subject || "—"}`;
 
                     return (
                       <tr

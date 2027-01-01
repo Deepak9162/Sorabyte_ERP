@@ -17,26 +17,29 @@ const {
   getMyProfile,
   updateMyPhoto,
 } = require('../controllers/teacherController');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, isAdmin } = require('../middleware/auth');
 const { handleTeacherPhotoMemoryUpload } = require('../config/teacherPhotoUpload');
 
+// All teacher endpoints require authentication
+router.use(protect);
+
 // Logged-in teacher's own read-only profile & photo upload (Cloudinary when configured, local fallback otherwise)
-router.get('/me', protect, authorize('teacher'), getMyProfile);
-router.post('/me/photo', protect, authorize('teacher'), handleTeacherPhotoMemoryUpload, updateMyPhoto);
+router.get('/me', authorize('teacher'), getMyProfile);
+router.post('/me/photo', authorize('teacher'), handleTeacherPhotoMemoryUpload, updateMyPhoto);
 
 // Dashboard stats for the current logged-in teacher
-router.get('/dashboard/stats', protect, getTeacherDashboardStats);
+router.get('/dashboard/stats', authorize('teacher', 'admin'), getTeacherDashboardStats);
 
 // Get the class(es) where the logged-in teacher is the Class Teacher
-router.get('/my-class', protect, authorize('teacher'), getMyClass);
+router.get('/my-class', authorize('teacher'), getMyClass);
 
-// GET    /api/teachers        → List all teachers (supports ?subject=&isActive=&page=&limit=)
-// POST   /api/teachers        → Create a new teacher
-router.route('/').get(getAllTeachers).post(createTeacher);
+// Admin-only teacher registry CRUD
+router.route('/').get(isAdmin, getAllTeachers).post(isAdmin, createTeacher);
 
-// GET    /api/teachers/:id    → Get one teacher
-// PUT    /api/teachers/:id    → Update a teacher
-// DELETE /api/teachers/:id    → Soft-delete a teacher
-router.route('/:id').get(getTeacherById).put(updateTeacher).delete(deleteTeacher);
+router
+  .route('/:id')
+  .get(isAdmin, getTeacherById)
+  .put(isAdmin, updateTeacher)
+  .delete(isAdmin, deleteTeacher);
 
 module.exports = router;

@@ -222,11 +222,13 @@ const TeacherManagement = () => {
       }
       if (!q) return true;
       const fullName = getTeacherFullName(t).toLowerCase();
+      const empId = String(t.employeeId || "").toLowerCase();
       const email = String(t.email || "").toLowerCase();
       const phone = String(t.phone || "").toLowerCase();
       const subject = String(t.subject || "").toLowerCase();
       return (
         fullName.includes(q) ||
+        empId.includes(q) ||
         email.includes(q) ||
         phone.includes(q) ||
         subject.includes(q)
@@ -600,6 +602,7 @@ const TeacherManagement = () => {
                                 {getTeacherFullName(t)}
                               </span>
                               <span className="sm-teacher-contact">
+                                {t.employeeId ? `${t.employeeId} · ` : ""}
                                 {t.email || "No email"}
                                 {t.phone ? ` · ${t.phone}` : ""}
                               </span>
@@ -683,6 +686,7 @@ const TeacherManagement = () => {
                         <div className="sm-teacher-meta">
                           <span className="sm-teacher-name">{getTeacherFullName(t)}</span>
                           <span className="sm-teacher-contact">
+                            {t.employeeId ? `${t.employeeId} · ` : ""}
                             {t.email || t.phone || "No contact info"}
                           </span>
                         </div>
@@ -827,6 +831,12 @@ const TeacherManagement = () => {
 
             <div className="am-drawer-body">
               <div className="sm-detail-grid">
+                <div className="sm-detail-box">
+                  <div className="sm-detail-label">Employee ID</div>
+                  <div className="sm-detail-val" style={{ fontFamily: "monospace", fontWeight: 700 }}>
+                    {profileTeacher.employeeId || "Not assigned"}
+                  </div>
+                </div>
                 <div className="sm-detail-box">
                   <div className="sm-detail-label">Account Status</div>
                   <div className="sm-detail-val">

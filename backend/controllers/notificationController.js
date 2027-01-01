@@ -6,8 +6,8 @@ const getActiveCutoff = () => new Date(Date.now() - TWENTY_FOUR_HOURS_MS);
 
 exports.getNotifications = async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     const skip = (page - 1) * limit;
     const cutoff = getActiveCutoff();
 

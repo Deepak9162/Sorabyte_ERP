@@ -49,11 +49,19 @@ class HomeworkService {
       throw error;
     }
 
-    // 2. Fetch Class & Subject details
+    // 2. Fetch Class & Subject details and verify teacher is assigned to this class
     const cls = await Class.findById(classId);
     if (!cls) {
       const error = new Error('Selected class not found');
       error.statusCode = 404;
+      throw error;
+    }
+
+    const { isTeacherAssignedToClass } = require('../middleware/authPolicy');
+    const allowedClass = await isTeacherAssignedToClass(userId, classId);
+    if (!allowedClass) {
+      const error = new Error('You are not authorized to assign homework to this class');
+      error.statusCode = 403;
       throw error;
     }
 
@@ -95,6 +103,15 @@ class HomeworkService {
     };
 
     if (existing && overwrite) {
+      // Prevent one teacher from overwriting another teacher's homework submission
+      const ownsByTeacher = existing.teacher && String(existing.teacher) === String(teacher._id);
+      const ownsByUser = existing.user && String(existing.user) === String(userId);
+      if (!ownsByTeacher && !ownsByUser) {
+        const error = new Error('You are not authorized to overwrite another teacher\'s homework');
+        error.statusCode = 403;
+        throw error;
+      }
+
       // Overwrite existing submission
       existing.title = title;
       existing.description = description;
@@ -206,9 +223,15 @@ class HomeworkService {
   }
 
   /**
-   * Delete homework record (Any logged in user can delete any homework)
+   * Delete homework record (Admin or owning Teacher ONLY)
    */
   async deleteTeacherHomework({ user, homeworkId }) {
+    if (!user) {
+      const error = new Error('Not authorized');
+      error.statusCode = 401;
+      throw error;
+    }
+
     const homework = await Homework.findById(homeworkId);
     if (!homework) {
       const error = new Error('Homework record not found');
@@ -216,13 +239,28 @@ class HomeworkService {
       throw error;
     }
 
-    // Clean up attachment file from disk if present
+    if (user.role !== 'admin') {
+      const teacher = await Teacher.findOne({ user: user._id }).select('_id').lean();
+      const ownsByTeacher =
+        teacher && homework.teacher && String(homework.teacher) === String(teacher._id);
+      const ownsByUser = homework.user && String(homework.user) === String(user._id);
+
+      if (!ownsByTeacher && !ownsByUser) {
+        const error = new Error('You are not authorized to delete another teacher\'s homework');
+        error.statusCode = 403;
+        throw error;
+      }
+    }
+
+    // Clean up attachment file safely inside uploads/homework only
     if (homework.attachment && homework.attachment.filePath) {
       const fs = require('fs');
       const path = require('path');
       try {
-        const fullPath = path.join(__dirname, '..', homework.attachment.filePath);
-        if (fs.existsSync(fullPath)) {
+        const homeworkRoot = path.resolve(__dirname, '../uploads/homework');
+        const safeName = path.basename(homework.attachment.filePath);
+        const fullPath = path.resolve(homeworkRoot, safeName);
+        if (fullPath.startsWith(homeworkRoot + path.sep) && fs.existsSync(fullPath)) {
           fs.unlinkSync(fullPath);
         }
       } catch (err) {
@@ -751,10 +789,7 @@ class HomeworkService {
       });
     }
 
-    let assignedClasses = Array.from(classMap.values());
-    if (assignedClasses.length === 0) {
-      assignedClasses = allClasses;
-    }
+    const assignedClasses = Array.from(classMap.values());
 
     // Build classSubjectMap: classId -> Array of Subjects assigned to this teacher / mapped to class
     const classSubjectMap = {};

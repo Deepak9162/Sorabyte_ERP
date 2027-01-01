@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BadgePercent, BarChart3, CalendarDays, CheckCircle2, Clock3, Download,
+  ArrowLeft, BadgePercent, BarChart3, CalendarDays, CheckCircle2, Clock3, Download,
   FileSpreadsheet, FileText, Filter, IndianRupee, Printer, RefreshCw,
-  Search, ShieldCheck, Users, Wallet, X, ChevronLeft, ChevronRight,
+  Search, ShieldCheck, Users, Wallet, X, ChevronDown, ChevronLeft, ChevronRight, Check,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import api from "../services/api";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
-import Button from "../components/ui/Button";
 import { useToast } from "../context/ToastContext";
 import { formatToINR } from "../utils/format";
+import "./feeReportsRegister.css";
 
 const MONTHS = [
   "April", "May", "June", "July", "August", "September",
@@ -21,7 +22,7 @@ const STATUS_OPTIONS = [
   { value: "PAID", label: "Paid only" },
   { value: "PARTIAL", label: "Partially paid" },
   { value: "DUE", label: "Unpaid / due" },
-  { value: "SETTLED_MAAFI", label: "Settled / Maafi" },
+  { value: "SETTLED_MAAFI", label: "Settled / Waived" },
 ];
 const money = (value) => formatToINR(Number(value) || 0);
 const academicYearNow = () => {
@@ -33,25 +34,22 @@ const dateLabel = (value) => value
   ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
   : "—";
 const statusLabel = (status) => ({
-  PAID: "PAID", PARTIAL: "PARTIAL", DUE: "DUE", UNPAID: "DUE",
-  EXEMPTED: "MAAFI / WAIVED", SETTLED_MAAFI: "SETTLED / MAAFI", UPCOMING: "UPCOMING",
+  PAID: "Paid", PARTIAL: "Partially Paid", DUE: "Unpaid", UNPAID: "Unpaid",
+  EXEMPTED: "Settled · Waived", SETTLED_MAAFI: "Settled · Waived", UPCOMING: "Upcoming", FREE: "Free",
 }[status] || status || "—");
-const statusClass = (status) => {
+const stateKey = (status) => {
   const key = String(status || "").toUpperCase();
-  if (key.includes("SETTLED")) return "bg-violet-50 text-violet-800 ring-violet-200";
-  if (key.includes("MAAFI") || key === "WAIVED") return "bg-violet-50 text-violet-700 ring-violet-200";
-  return ({
-    PAID: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-    PARTIAL: "bg-amber-50 text-amber-700 ring-amber-200",
-    DUE: "bg-rose-50 text-rose-700 ring-rose-200",
-    UNPAID: "bg-rose-50 text-rose-700 ring-rose-200",
-    EXEMPTED: "bg-violet-50 text-violet-700 ring-violet-200",
-    UPCOMING: "bg-sky-50 text-sky-700 ring-sky-200",
-  }[key] || "bg-slate-50 text-slate-600 ring-slate-200");
+  if (key === "FREE") return "FREE";
+  if (key === "PAID") return "PAID";
+  if (key === "PARTIAL") return "PARTIAL";
+  if (key === "DUE" || key === "UNPAID") return "UNPAID";
+  return "MAAFI";
 };
 
 const FeeReportsRegister = () => {
+  const navigate = useNavigate();
   const { addToast } = useToast();
+  const monthPickerRef = useRef(null);
   const [academicYear, setAcademicYear] = useState(academicYearNow);
   const [classId, setClassId] = useState("ALL");
   const [months, setMonths] = useState([]);
@@ -122,7 +120,7 @@ const FeeReportsRegister = () => {
   const schoolProfile = useMemo(
     () => ({
       schoolName: "Sorabyte Public School",
-      address: "Your School Campus, City, State",
+      address: "School Campus, City, State",
       website: "www.sorabyte.in",
       logo: "/schoollogo.png",
       ...(instituteProfileQuery.data || {}),
@@ -143,7 +141,19 @@ const FeeReportsRegister = () => {
     }
   }, [reportQuery.isError, reportQuery.data, reportQuery.error, addToast]);
 
+  useEffect(() => {
+    if (!monthPickerOpen) return undefined;
+    const onDocClick = (e) => {
+      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target)) {
+        setMonthPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [monthPickerOpen]);
+
   const generateReport = useCallback(async () => {
+    setMonthPickerOpen(false);
     const nextFilters = {
       academicYear,
       classId,
@@ -151,7 +161,7 @@ const FeeReportsRegister = () => {
       reportType: "class-month-detail",
       paymentStatus,
     };
-    setActiveTab("transactions");
+    setActiveTab("register");
     if (JSON.stringify(nextFilters) === JSON.stringify(appliedFilters)) {
       const result = await reportQuery.refetch();
       if (result.isError) {
@@ -181,61 +191,286 @@ const FeeReportsRegister = () => {
   }, [allStudents, search, studentProfile]);
 
   const selectedMonthNames = months.length ? months : MONTHS;
+  const isAllMonthsSelected = months.length === 0;
+  const transactionsByStudentId = useMemo(() => {
+    const map = new Map();
+    (reportData?.transactionsList || []).forEach((tx) => {
+      if (!(Number(tx.transactionAmount) > 0) || !tx.receiptNumber || tx.receiptNumber === "-") return;
+      const key = String(tx.studentObjId || "");
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(tx);
+    });
+    return map;
+  }, [reportData]);
+
   const registerRows = useMemo(() => filteredStudents.flatMap((student) => {
+    const sId = String(student.id);
     const customFees = Array.isArray(student.customFees) ? student.customFees : [];
-    const customTotal = customFees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
-    const customPaid = customFees.reduce((sum, fee) => sum + Number(fee.paidAmount || 0), 0);
     const settledByMaafi = ["SETTLED_MAAFI", "EXEMPTED"].includes(student.paymentStatus) && Number(student.waivedAmount || 0) > 0;
+    const studentTxs = transactionsByStudentId.get(sId) || [];
+
     const monthlyRows = (student.monthBreakdown || [])
       .filter((month) => selectedMonthNames.includes(month.month))
-      .map((month) => ({
-        student: student.fullName || "—",
-        father: student.fatherName || "—",
-        className: student.className || "—",
-        month: month.month,
-        tuition: Number(month.tuitionExpected ?? Math.max(0, Number(month.expected || 0) - Number(month.transportExpected || 0))),
-        transport: Number(month.transportExpected || 0),
-        customFees: "—",
-        totalFee: Number(month.expected || 0),
-        paymentDate: dateLabel(month.paidOn || student.lastPaymentDate),
-        received: Number(month.paid || 0),
-        dueAtPresent: settledByMaafi ? 0 : Number(month.due || 0),
-        duePaidLater: "—",
-        waiver: Number(month.discountAmount || 0) > 0 ? `${Number(student.discountPercentage || 0) > 0 ? "Admission discount" : "Fee maafi / ledger exemption"} ${money(month.discountAmount)}` : settledByMaafi ? "Approved / recorded fee maafi" : month.status === "EXEMPTED" ? "Exempted" : "—",
-        totalReceived: Number(month.paid || 0),
-        balance: settledByMaafi ? 0 : Number(month.due || 0),
-        status: settledByMaafi ? student.paymentStatus : month.status,
-      }));
-    const customDue = Math.max(0, customTotal - customPaid);
-    const customRows = customFees.length ? [{
-      student: student.fullName || "—",
-      father: student.fatherName || "—",
-      className: student.className || "—",
-      month: "Custom / Other",
-      tuition: 0,
-      transport: 0,
-      customFees: customFees.map((fee) => `${fee.name}: ${money(fee.amount)} (Paid ${money(fee.paidAmount)})`).join(" · "),
-      totalFee: customTotal,
-      paymentDate: "—",
-      received: customPaid,
-      dueAtPresent: settledByMaafi ? 0 : customDue,
-      duePaidLater: "—",
-      waiver: settledByMaafi ? "Approved / recorded fee maafi" : "—",
-      totalReceived: customPaid,
-      balance: settledByMaafi ? 0 : customDue,
-      status: settledByMaafi ? student.paymentStatus : customDue <= 0 ? "PAID" : customPaid > 0 ? "PARTIAL" : "UNPAID",
-    }] : [];
+      .map((month) => {
+        const hasPaid = Number(month.paid || 0) > 0;
+        const matchedMonthTx = hasPaid && !month.paidOn
+          ? studentTxs.find((tx) => {
+              const allocHit = Array.isArray(tx.allocations) && tx.allocations.some(
+                (a) => a.month === month.month && (Number(a.tuitionAmount || 0) + Number(a.transportAmount || 0)) > 0
+              );
+              if (allocHit) return true;
+              const feeMonths = Array.isArray(tx.feeMonths) && tx.feeMonths.length > 0
+                ? tx.feeMonths
+                : String(tx.month || "").split(",").map((m) => m.trim());
+              return feeMonths.includes(month.month);
+            })
+          : null;
+        const paidOnText = hasPaid
+          ? dateLabel(month.paidOn || matchedMonthTx?.paymentDate || student.lastPaymentDate)
+          : "—";
+        const waiverText = Number(month.discountAmount || 0) > 0
+          ? month.manualWaived
+            ? `${month.waiverReason || "Month fee waived"} (${money(month.discountAmount)})`
+            : `${Number(student.discountPercentage || 0) > 0 ? "Admission discount" : "Ledger exemption"} (${money(month.discountAmount)})`
+          : settledByMaafi
+            ? "Approved fee waiver"
+            : month.status === "EXEMPTED"
+              ? "Exempted"
+              : "—";
+
+        return {
+          studentKey: sId,
+          student: student.fullName || "—",
+          father: student.fatherName || "—",
+          className: student.className || "—",
+          month: month.month,
+          tuition: Number(month.tuitionExpected ?? Math.max(0, Number(month.expected || 0) - Number(month.transportExpected || 0))),
+          transport: Number(month.transportExpected || 0),
+          customFees: "—",
+          totalFee: Number(month.expected || 0),
+          paymentDate: paidOnText,
+          received: Number(month.paid || 0),
+          dueAtPresent: settledByMaafi ? 0 : Number(month.due || 0),
+          duePaidLater: "—",
+          waiver: waiverText,
+          totalReceived: Number(month.paid || 0),
+          balance: settledByMaafi ? 0 : Number(month.due || 0),
+          status: settledByMaafi ? student.paymentStatus : month.status,
+        };
+      });
+
+    // Map each custom fee strictly by its actual collection month (for paid slices)
+    // and creation month (for unpaid balance). Never duplicate across unrelated months.
+    const customRows = [];
+    customFees.forEach((fee) => {
+      const feeName = fee.name || "Custom Fee";
+      const totalAmount = Math.max(0, Number(fee.amount || 0));
+      const totalPaid = Math.max(0, Number(fee.paidAmount || 0));
+      const dueAmount = Math.max(0, Number(fee.dueAmount ?? (totalAmount - totalPaid)));
+      const payments = Array.isArray(fee.payments) ? fee.payments : [];
+      const createdMonth = fee.createdMonth || null;
+      const unmappedPaidRemainder = Math.max(0, Number(fee.unmappedPaidRemainder || 0));
+
+      // Group paid slices by actual collection month
+      const paidSlicesByMonth = new Map();
+      payments.forEach((p) => {
+        const colMonth = p.collectionMonth || null;
+        if (!colMonth) return;
+        const curr = paidSlicesByMonth.get(colMonth) || { paid: 0, latestDate: null };
+        curr.paid += Math.max(0, Number(p.amount || 0));
+        if (p.paymentDate && (!curr.latestDate || new Date(p.paymentDate) > new Date(curr.latestDate))) {
+          curr.latestDate = p.paymentDate;
+        }
+        paidSlicesByMonth.set(colMonth, curr);
+      });
+
+      let dueAttached = false;
+      paidSlicesByMonth.forEach((sliceInfo, colMonth) => {
+        if (!selectedMonthNames.includes(colMonth)) return;
+        const attachDue = dueAmount > 0 && createdMonth === colMonth;
+        if (attachDue) dueAttached = true;
+        const rowDue = attachDue ? dueAmount : 0;
+        const rowExpected = sliceInfo.paid + rowDue;
+        customRows.push({
+          studentKey: sId,
+          student: student.fullName || "—",
+          father: student.fatherName || "—",
+          className: student.className || "—",
+          month: `${colMonth} (Custom)`,
+          tuition: 0,
+          transport: 0,
+          customFees: `${feeName}: ${money(rowExpected)} (Paid ${money(sliceInfo.paid)})`,
+          totalFee: rowExpected,
+          paymentDate: sliceInfo.latestDate ? dateLabel(sliceInfo.latestDate) : "—",
+          received: sliceInfo.paid,
+          dueAtPresent: settledByMaafi ? 0 : rowDue,
+          duePaidLater: "—",
+          waiver: settledByMaafi ? "Approved fee waiver" : "—",
+          totalReceived: sliceInfo.paid,
+          balance: settledByMaafi ? 0 : rowDue,
+          status: settledByMaafi ? student.paymentStatus : rowDue <= 0 ? "PAID" : "PARTIAL",
+        });
+      });
+
+      // Any remaining unpaid custom fee balance belongs to its creation month (if known)
+      if (dueAmount > 0 && !dueAttached) {
+        if (createdMonth && selectedMonthNames.includes(createdMonth)) {
+          customRows.push({
+            studentKey: sId,
+            student: student.fullName || "—",
+            father: student.fatherName || "—",
+            className: student.className || "—",
+            month: `${createdMonth} (Custom)`,
+            tuition: 0,
+            transport: 0,
+            customFees: `${feeName}: ${money(dueAmount)} (Paid ${money(0)})`,
+            totalFee: dueAmount,
+            paymentDate: "—",
+            received: 0,
+            dueAtPresent: settledByMaafi ? 0 : dueAmount,
+            duePaidLater: "—",
+            waiver: settledByMaafi ? "Approved fee waiver" : "—",
+            totalReceived: 0,
+            balance: settledByMaafi ? 0 : dueAmount,
+            status: settledByMaafi ? student.paymentStatus : "UNPAID",
+          });
+        } else if (!createdMonth && isAllMonthsSelected) {
+          customRows.push({
+            studentKey: sId,
+            student: student.fullName || "—",
+            father: student.fatherName || "—",
+            className: student.className || "—",
+            month: "Custom / Unmapped",
+            tuition: 0,
+            transport: 0,
+            customFees: `${feeName}: ${money(dueAmount)} (Paid ${money(0)})`,
+            totalFee: dueAmount,
+            paymentDate: "—",
+            received: 0,
+            dueAtPresent: settledByMaafi ? 0 : dueAmount,
+            duePaidLater: "—",
+            waiver: settledByMaafi ? "Approved fee waiver" : "—",
+            totalReceived: 0,
+            balance: settledByMaafi ? 0 : dueAmount,
+            status: settledByMaafi ? student.paymentStatus : "UNPAID",
+          });
+        }
+      }
+
+      // Legacy custom fee payments without matched receipt date:
+      // never fabricate a month; show only in All Months view so session totals reconcile.
+      if (unmappedPaidRemainder > 0 && isAllMonthsSelected) {
+        customRows.push({
+          studentKey: sId,
+          student: student.fullName || "—",
+          father: student.fatherName || "—",
+          className: student.className || "—",
+          month: "Custom / Unmapped",
+          tuition: 0,
+          transport: 0,
+          customFees: `${feeName}: ${money(unmappedPaidRemainder)} (Paid ${money(unmappedPaidRemainder)})`,
+          totalFee: unmappedPaidRemainder,
+          paymentDate: "—",
+          received: unmappedPaidRemainder,
+          dueAtPresent: 0,
+          duePaidLater: "—",
+          waiver: settledByMaafi ? "Approved fee waiver" : "—",
+          totalReceived: unmappedPaidRemainder,
+          balance: 0,
+          status: settledByMaafi ? student.paymentStatus : "PAID",
+        });
+      }
+    });
+
     return [...monthlyRows, ...customRows];
-  }), [filteredStudents, selectedMonthNames, paymentStatus]);
+  }), [filteredStudents, selectedMonthNames, isAllMonthsSelected, transactionsByStudentId]);
 
   const transactions = useMemo(() => {
     const ids = new Set(filteredStudents.map((student) => String(student.id)));
-    return (reportData?.transactionsList || []).filter((tx) => {
-      if (!ids.has(String(tx.studentObjId))) return false;
-      if (!(Number(tx.transactionAmount) > 0) || !tx.receiptNumber || tx.receiptNumber === "-") return false;
-      if (!months.length) return true;
-      const txMonths = String(tx.month || "").split(",").map((item) => item.trim());
-      return txMonths.some((month) => months.includes(month));
+    const expanded = [];
+
+    (reportData?.transactionsList || []).forEach((tx) => {
+      if (!ids.has(String(tx.studentObjId))) return;
+      if (!(Number(tx.transactionAmount) > 0) || !tx.receiptNumber || tx.receiptNumber === "-") return;
+
+      const txCustomFees = Array.isArray(tx.customFees) ? tx.customFees : [];
+      const txAllocations = Array.isArray(tx.allocations) ? tx.allocations : [];
+      const colMonth = tx.collectionMonth || null;
+
+      // Case 1: Receipt has itemized allocations and/or custom fee line items.
+      // Emit each category separately so combined receipts never mix fee months and collection months.
+      if (txAllocations.length > 0 || txCustomFees.length > 0) {
+        if (txAllocations.length > 0) {
+          txAllocations.forEach((alloc) => {
+            const allocAmt = Math.max(0, Number(alloc.tuitionAmount || 0) + Number(alloc.transportAmount || 0));
+            if (allocAmt <= 0 || !alloc.month) return;
+            expanded.push({
+              ...tx,
+              id: `${tx.id}-reg-${alloc.month}`,
+              itemCategory: "REGULAR",
+              feeMonthKey: alloc.month,
+              month: alloc.month,
+              transactionAmount: allocAmt,
+            });
+          });
+        } else {
+          // Legacy combined receipt: customFees recorded, regular allocations not yet recorded.
+          const customTotal = txCustomFees.reduce((sum, cf) => sum + Math.max(0, Number(cf.amount || 0)), 0);
+          const regRemainder = Math.max(0, Number(tx.transactionAmount || 0) - customTotal);
+          const regMonths = (Array.isArray(tx.feeMonths) && tx.feeMonths.length > 0
+            ? tx.feeMonths
+            : String(tx.month || "").split(",").map((m) => m.trim())
+          ).filter((m) => m && m.toLowerCase() !== "custom fee");
+          if (regRemainder > 0) {
+            expanded.push({
+              ...tx,
+              id: `${tx.id}-reg-legacy`,
+              itemCategory: "REGULAR",
+              feeMonthKey: regMonths.join(", "),
+              month: regMonths.join(", ") || tx.month,
+              transactionAmount: regRemainder,
+              _matchMonths: regMonths,
+            });
+          }
+        }
+
+        txCustomFees.forEach((cf, idx) => {
+          const cfAmt = Math.max(0, Number(cf.amount || 0));
+          if (cfAmt <= 0) return;
+          expanded.push({
+            ...tx,
+            id: `${tx.id}-cf-${cf.customFeeId || idx}`,
+            itemCategory: "CUSTOM",
+            feeMonthKey: colMonth || "",
+            month: colMonth ? `${cf.name || "Custom Fee"} (Custom · ${colMonth})` : `${cf.name || "Custom Fee"} (Custom)`,
+            transactionAmount: cfAmt,
+          });
+        });
+        return;
+      }
+
+      // Case 2: Legacy receipt without item-level arrays — preserve as-is.
+      const legacyMonths = String(tx.month || "").split(",").map((m) => m.trim()).filter(Boolean);
+      const isCustomOnly = legacyMonths.length > 0 && legacyMonths.every((m) => m.toLowerCase() === "custom fee");
+      expanded.push({
+        ...tx,
+        itemCategory: isCustomOnly ? "CUSTOM" : "REGULAR",
+        feeMonthKey: isCustomOnly ? (colMonth || "") : tx.month,
+        month: isCustomOnly && colMonth ? `Custom Fee (${colMonth})` : tx.month,
+        _matchMonths: isCustomOnly ? (colMonth ? [colMonth] : []) : legacyMonths,
+      });
+    });
+
+    if (!months.length) return expanded;
+    return expanded.filter((item) => {
+      if (item.itemCategory === "CUSTOM") {
+        return Boolean(item.feeMonthKey) && months.includes(item.feeMonthKey);
+      }
+      const matchMonths = Array.isArray(item._matchMonths)
+        ? item._matchMonths
+        : [item.feeMonthKey].filter(Boolean);
+      return matchMonths.some((m) => months.includes(m));
     });
   }, [reportData, filteredStudents, months]);
 
@@ -243,7 +478,11 @@ const FeeReportsRegister = () => {
     if (!dueDay) return [];
     const rows = [];
     transactions.forEach((tx) => {
-      const txMonths = String(tx.month || "").split(",").map((item) => item.trim()).filter(Boolean);
+      // Custom fees are collected on-demand and never qualify as late regular monthly fees.
+      if (tx.itemCategory === "CUSTOM") return;
+      const txMonths = Array.isArray(tx._matchMonths)
+        ? tx._matchMonths
+        : String(tx.feeMonthKey || tx.month || "").split(",").map((item) => item.trim()).filter(Boolean);
       if (!tx.paymentDate) return;
       const startYear = Number(String(academicYear).split("-")[0]);
       const lateMonths = txMonths.filter((month) => {
@@ -264,20 +503,33 @@ const FeeReportsRegister = () => {
   }, [transactions, academicYear, dueDay]);
 
   const waivedRows = useMemo(() => {
-    const ledgerEntries = filteredStudents.flatMap((student) => {
-    const entries = (student.monthBreakdown || []).filter((month) =>
-      selectedMonthNames.includes(month.month) &&
-      Number(month.discountAmount || 0) > 0
-    ).map((month) => ({
-      student: student.fullName, className: student.className || "—",
-      month: month.month,
-      type: Number(student.discountPercentage) === 100 ? "100% admission fee waiver" : "Exempted / concession",
-      amount: Number(month.discountAmount || 0),
-      reason: Number(student.discountPercentage) === 100 ? "Admission-time fee discount" : "Ledger marked exempted",
-      recorded: "—",
-    }));
-    return entries;
-    });
+    const ledgerEntries = filteredStudents.flatMap((student) =>
+      (student.monthBreakdown || [])
+        .filter((month) => selectedMonthNames.includes(month.month) && Number(month.discountAmount || 0) > 0)
+        .map((month) => ({
+          student: student.fullName,
+          className: student.className || "—",
+          month: month.month,
+          type: month.manualWaived
+            ? "Admin monthly waiver"
+            : Number(student.discountPercentage) === 100
+              ? "100% admission fee waiver"
+              : Number(student.discountPercentage) > 0
+                ? `${Number(student.discountPercentage)}% admission discount`
+                : "Exempted / concession",
+          amount: Number(month.discountAmount || 0),
+          reason: month.manualWaived
+            ? month.waiverReason || "Admin fee waiver"
+            : Number(student.discountPercentage) > 0
+              ? "Admission-time fee discount"
+              : "Ledger marked exempted",
+          recorded: month.manualWaived && month.waivedAt
+            ? dateLabel(month.waivedAt)
+            : month.paidOn
+              ? dateLabel(month.paidOn)
+              : dateLabel(student.admissionDate),
+        }))
+    );
     const includedIds = new Set(filteredStudents.map((student) => String(student.id)));
     const fullWaivers = (reportData?.feeWaivers || [])
       .filter((waiver) => includedIds.has(String(waiver.studentId)))
@@ -294,28 +546,23 @@ const FeeReportsRegister = () => {
   }, [filteredStudents, selectedMonthNames, reportData]);
 
   const summary = useMemo(() => {
-    const studentIds = new Set(filteredStudents.map((student) => student.fullName));
-    const received = registerRows.reduce((sum, row) => sum + row.received, 0);
-    const due = registerRows.reduce((sum, row) => sum + row.balance, 0);
-    const waived = waivedRows.reduce((sum, row) => sum + row.amount, 0);
+    const studentIdSet = new Set(filteredStudents.map((student) => String(student.id)));
+    const received = registerRows.reduce((sum, row) => sum + Number(row.received || 0), 0);
+    const due = registerRows.reduce((sum, row) => sum + Number(row.balance || 0), 0);
+    const waived = waivedRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
     const expected = received + due + waived;
+
     const byStudent = new Map();
     registerRows.forEach((row) => {
-      const current = byStudent.get(row.student) || { paid: 0, due: 0 };
-      current.paid += row.received;
-      current.due += row.balance;
-      byStudent.set(row.student, current);
+      const key = row.studentKey;
+      const current = byStudent.get(key) || { paid: 0, due: 0 };
+      current.paid += Number(row.received || 0);
+      current.due += Number(row.balance || 0);
+      byStudent.set(key, current);
     });
-    filteredStudents.forEach((student) => {
-      const current = byStudent.get(student.fullName) || { paid: 0, due: 0 };
-      (student.customFees || []).forEach((fee) => {
-        current.paid += Number(fee.paidAmount || 0);
-        current.due += Math.max(0, Number(fee.amount || 0) - Number(fee.paidAmount || 0));
-      });
-      byStudent.set(student.fullName, current);
-    });
+
     return {
-      totalStudents: studentIds.size,
+      totalStudents: studentIdSet.size,
       paidStudents: [...byStudent.values()].filter((item) => item.paid > 0 && item.due <= 0).length,
       partiallyPaidStudents: [...byStudent.values()].filter((item) => item.paid > 0 && item.due > 0).length,
       dueStudents: [...byStudent.values()].filter((item) => item.paid <= 0 && item.due > 0).length,
@@ -324,7 +571,7 @@ const FeeReportsRegister = () => {
       totalDue: due,
       totalWaived: waived,
     };
-  }, [registerRows, waivedRows]);
+  }, [filteredStudents, registerRows, waivedRows]);
 
   const toggleMonth = (month) => setMonths((current) =>
     current.includes(month) ? current.filter((item) => item !== month) : [...MONTHS.filter((item) => current.includes(item) || item === month)]
@@ -387,145 +634,469 @@ const FeeReportsRegister = () => {
   const pageEnd = Math.min(pageStart + pageSize, activeRows.length);
   const visibleRows = activeRows.slice(pageStart, pageEnd);
 
+  const freeCount = useMemo(
+    () => filteredStudents.filter((s) => Number(s.discountPercentage) === 100).length,
+    [filteredStudents],
+  );
+  const activeStatusLabel =
+    STATUS_OPTIONS.find((item) => item.value === paymentStatus)?.label || "All statuses";
+  const activeProfileLabel =
+    studentProfile === "FREE" ? "100% fee waiver" : "All students";
+  const activeMonthLabel = months.length
+    ? months.length <= 3
+      ? months.join(", ")
+      : `${months.length} months`
+    : "All months";
+  const activeTabTitle =
+    tabs.find((item) => item.id === activeTab)?.label || "Report details";
+
   useEffect(() => { setCurrentPage(1); }, [activeTab, search, pageSize, reportData, months, classId, paymentStatus, studentProfile]);
 
   return (
-    <div className="pb-8">
-      <div className="space-y-5 fee-report-screen">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-1 flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.16em] text-orange-600">
-            <BarChart3 size={14} /> Finance · Reports & analytics
+    <div className="lfr-page">
+      <div className="lfr-stack fee-report-screen">
+        {/* 1. Report Hero Header Card */}
+        <header className="lfr-head">
+          <div className="lfr-head-copy">
+            <div className="lfr-eyebrow">School Finance</div>
+            <h1>
+              Fee reports <em>&amp; statements</em>
+            </h1>
+            <p className="lfr-head-sub">
+              Filter sessions, classes, months and payment statuses to review collections, dues and waivers.
+            </p>
           </div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">Fee reports & statements</h1>
-          <p className="mt-1 text-sm text-slate-500">Live fee register, payment receipts, outstanding balances and fee concessions.</p>
-        </div>
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <Button onClick={handlePrint} variant="secondary" className="!border-slate-200 !bg-white !text-slate-700">
-            <Printer size={15} className="mr-2" /> Print / Save PDF
-          </Button>
-          <Button onClick={handleExcelExport} className="!bg-orange-600 hover:!bg-orange-700">
-            <FileSpreadsheet size={15} className="mr-2" /> Download Excel
-          </Button>
-        </div>
-      </div>
-
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 print:hidden">
-        <div className="mb-4 flex items-center gap-2 text-sm font-extrabold text-slate-800">
-          <Filter size={16} className="text-orange-600" /> Report filters
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
-          <label className="text-xs font-bold text-slate-600">
-            Academic session
-            <select value={academicYear} onChange={(event) => setAcademicYear(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
-              {[academicYearNow(), ...Array.from({ length: 5 }, (_, index) => {
-                const start = Number(academicYearNow().split("-")[0]) - index - 1;
-                return `${start}-${start + 1}`;
-              })].filter((value, index, all) => all.indexOf(value) === index).map((year) => <option key={year} value={year}>{year.replace("-", "–")}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-slate-600">
-            Academic class
-            <select value={classId} onChange={(event) => setClassId(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
-              <option value="ALL">All classes</option>
-              {classes.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
-            </select>
-          </label>
-          <div className="relative text-xs font-bold text-slate-600">
-            Fee month
-            <button type="button" onClick={() => setMonthPickerOpen((open) => !open)} className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm font-semibold text-slate-800">
-              <span className="truncate">{months.length ? `${months.length} month(s) selected` : "All months"}</span>
-              <CalendarDays size={15} className="shrink-0 text-slate-400" />
+          <div className="lfr-head-right print:hidden">
+            <div className="lfr-ledger-art" aria-hidden="true">
+              <FileText size={22} />
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/fees")}
+              className="lfr-btn lfr-btn--back"
+            >
+              <ArrowLeft size={15} />
+              <span>Fee collection</span>
             </button>
-            {monthPickerOpen && <div className="absolute left-0 top-full z-30 mt-2 max-h-64 w-full min-w-[220px] overflow-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-              <button type="button" onClick={() => setMonths([])} className="mb-1 w-full rounded-lg px-2 py-2 text-left text-xs font-bold text-orange-700 hover:bg-orange-50">All months</button>
-              {MONTHS.map((month) => <label key={month} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                <input type="checkbox" checked={months.includes(month)} onChange={() => toggleMonth(month)} className="accent-orange-600" /> {month}
-              </label>)}
-            </div>}
           </div>
-          <label className="text-xs font-bold text-slate-600">
-            Payment status
-            <select value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
-              {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-slate-600">
-            Student profile
-            <select value={studentProfile} onChange={(event) => setStudentProfile(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
-              <option value="ALL">All students</option>
-              <option value="FREE">100% fee waiver students</option>
-            </select>
-          </label>
-          <div className="flex items-end">
-            <Button onClick={generateReport} disabled={loading} className="w-full !bg-orange-600 hover:!bg-orange-700">
-              {loading ? <RefreshCw size={15} className="mr-2 animate-spin" /> : <BarChart3 size={15} className="mr-2" />}
-              Generate report
-            </Button>
+        </header>
+
+        {/* 2. Report Filters Card (3-col Desktop Grid) */}
+        <section className="lfr-card lfr-filters-card print:hidden">
+          <div className="lfr-filters-head">
+            <h2 className="lfr-filters-title">
+              <Filter size={16} />
+              <span>Report filters</span>
+            </h2>
+            <span className="lfr-filters-hint">
+              Select parameters and generate updated statements
+            </span>
           </div>
-        </div>
-      </section>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs font-semibold text-slate-500">
-          {academicYear.replace("-", "–")} <span className="mx-1 text-slate-300">·</span> {activeClassName}
-          <span className="mx-1 text-slate-300">·</span> {months.length ? months.join(", ") : "All months"}
-          <span className="mx-1 text-slate-300">·</span> {STATUS_OPTIONS.find((item) => item.value === paymentStatus)?.label}
-        </div>
-        <div className="relative w-full sm:max-w-xs print:hidden">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search student, roll, ID, father..." className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
-          {search && <button type="button" onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={14} /></button>}
-        </div>
-      </div>
+          <div className="lfr-filters-grid">
+            <div className="lfr-field-wrap">
+              <span className="lfr-field-label">Academic session</span>
+              <ReportSelect
+                value={academicYear}
+                onChange={setAcademicYear}
+                ariaLabel="Academic session"
+                options={[
+                  academicYearNow(),
+                  ...Array.from({ length: 5 }, (_, index) => {
+                    const start = Number(academicYearNow().split("-")[0]) - index - 1;
+                    return `${start}-${start + 1}`;
+                  }),
+                ]
+                  .filter((value, index, all) => all.indexOf(value) === index)
+                  .map((year) => ({ value: year, label: year.replace("-", "–") }))}
+              />
+            </div>
 
-      {loading && !reportData ? <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm font-semibold text-slate-500">Loading live fee records…</div> : <>
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7">
-          <Metric title="Total students" value={summary.totalStudents} icon={Users} tone="slate" />
-          <Metric title="Paid students" value={summary.paidStudents} icon={CheckCircle2} tone="green" />
-          <Metric title="Partially paid" value={summary.partiallyPaidStudents} icon={Wallet} tone="amber" />
-          <Metric title="Due / pending" value={summary.dueStudents} icon={Clock3} tone="rose" />
-          <Metric title="Total expected" value={money(summary.totalExpected)} icon={FileText} tone="blue" />
-          <Metric title="Total due amount" value={money(summary.totalDue)} icon={IndianRupee} tone="rose" />
-          <Metric title="Total maafi" value={money(summary.totalWaived)} icon={BadgePercent} tone="violet" />
+            <div className="lfr-field-wrap">
+              <span className="lfr-field-label">Academic class</span>
+              <ReportSelect
+                value={classId}
+                onChange={setClassId}
+                ariaLabel="Academic class"
+                options={[
+                  { value: "ALL", label: "All classes" },
+                  ...classes.map((item) => ({ value: item._id, label: item.name })),
+                ]}
+              />
+            </div>
+
+            <div className="lfr-field-wrap" ref={monthPickerRef}>
+              <span className="lfr-field-label">Fee month</span>
+              <button
+                type="button"
+                aria-expanded={monthPickerOpen}
+                onClick={() => setMonthPickerOpen((open) => !open)}
+                className="lfr-field lfr-month-trigger"
+              >
+                <span className="truncate">
+                  {months.length ? `${months.length} month(s) selected` : "All months"}
+                </span>
+                <CalendarDays size={15} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+              </button>
+              {monthPickerOpen && (
+                <div className="lfr-month-popover" role="group" aria-label="Select fee months">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonths([]);
+                      setMonthPickerOpen(false);
+                    }}
+                    className={`lfr-month-pill lfr-month-pill--all ${months.length === 0 ? "is-selected" : ""}`}
+                  >
+                    All Months
+                  </button>
+                  {MONTHS.map((month) => (
+                    <button
+                      key={month}
+                      type="button"
+                      onClick={() => {
+                        toggleMonth(month);
+                        setMonthPickerOpen(false);
+                      }}
+                      className={`lfr-month-pill ${months.includes(month) ? "is-selected" : ""}`}
+                    >
+                      {month.slice(0, 3)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lfr-field-wrap">
+              <span className="lfr-field-label">Payment status</span>
+              <ReportSelect
+                value={paymentStatus}
+                onChange={setPaymentStatus}
+                ariaLabel="Payment status"
+                options={STATUS_OPTIONS}
+              />
+            </div>
+
+            <div className="lfr-field-wrap">
+              <span className="lfr-field-label">Student profile</span>
+              <ReportSelect
+                value={studentProfile}
+                onChange={setStudentProfile}
+                ariaLabel="Student profile"
+                options={[
+                  { value: "ALL", label: "All students" },
+                  { value: "FREE", label: "100% fee waiver students" },
+                ]}
+              />
+            </div>
+
+            <div className="lfr-field-wrap">
+              <span className="lfr-field-label" aria-hidden="true" style={{ visibility: "hidden" }}>
+                Action
+              </span>
+              <button
+                type="button"
+                onClick={generateReport}
+                disabled={loading}
+                className="lfr-btn lfr-btn--primary"
+                style={{ width: "100%" }}
+              >
+                {loading ? <RefreshCw size={15} className="animate-spin" /> : <BarChart3 size={15} />}
+                <span>Generate Report</span>
+              </button>
+            </div>
+          </div>
         </section>
 
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col gap-3 border-b border-slate-100 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Fee report details</h2>
-              <p className="mt-0.5 text-[11px] text-slate-500">Generated from Sorabyte ERP student records, fee ledgers and payment receipts.</p>
+        {/* 3. Summary KPI Cards (4 Count Cards + 3 Currency Cards = 12-Col Grid) */}
+        {loading && !reportData ? (
+          <div className="lfr-card lfr-empty">Loading live fee records…</div>
+        ) : (
+          <>
+            <section className="lfr-kpis" aria-label="Financial summary">
+              <Metric title="Total students" value={summary.totalStudents} icon={Users} tone="accent" />
+              <Metric title="Paid students" value={summary.paidStudents} icon={CheckCircle2} tone="green" />
+              <Metric title="Partially paid" value={summary.partiallyPaidStudents} icon={Wallet} tone="amber" />
+              <Metric title="Due / pending" value={summary.dueStudents} icon={Clock3} tone="red" />
+              <Metric title="Total expected" value={money(summary.totalExpected)} icon={FileText} tone="blue" isCurrency />
+              <Metric title="Total due amount" value={money(summary.totalDue)} icon={IndianRupee} tone="red" isCurrency />
+              <Metric title="Total waived" value={money(summary.totalWaived)} icon={BadgePercent} tone="purple" isCurrency />
+            </section>
+
+            {/* 4. Export Action Bar */}
+            <section className="lfr-card lfr-export print:hidden">
+              <div className="lfr-export-info">
+                <span className="lfr-export-ico" aria-hidden="true">
+                  <Download size={17} />
+                </span>
+                <div>
+                  <strong>Export report</strong>
+                  <span>Summary, register and transaction details</span>
+                </div>
+              </div>
+              <div className="lfr-export-actions">
+                <button type="button" onClick={handlePrint} className="lfr-btn lfr-btn--pdf">
+                  <Printer size={15} />
+                  <span>Print / Save PDF</span>
+                </button>
+                <button type="button" onClick={handleExcelExport} className="lfr-btn lfr-btn--excel">
+                  <FileSpreadsheet size={15} />
+                  <span>Download Excel</span>
+                </button>
+              </div>
+            </section>
+
+            {/* 5. Compact Grouped #filterCaption Bar + Quick Search */}
+            <div className="lfr-meta-row">
+              <div id="filterCaption" className="lfr-filter-caption">
+                <div className="lfr-fc-group">
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Session</span>
+                    <span className="lfr-fc-v">{academicYear.replace("-", "–")}</span>
+                  </span>
+                  <span className="lfr-fc-sep" aria-hidden="true" />
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Class</span>
+                    <span className="lfr-fc-v">{activeClassName}</span>
+                  </span>
+                </div>
+                <div className="lfr-fc-group">
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Month</span>
+                    <span className="lfr-fc-v">{activeMonthLabel}</span>
+                  </span>
+                </div>
+                <div className="lfr-fc-group lfr-fc-group--status">
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Status</span>
+                    <span className="lfr-fc-v">{activeStatusLabel}</span>
+                  </span>
+                  <span className="lfr-fc-sep" aria-hidden="true" />
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Profile</span>
+                    <span className="lfr-fc-v">{activeProfileLabel}</span>
+                  </span>
+                </div>
+                <div className="lfr-fc-group lfr-fc-group--count">
+                  <span className="lfr-fc-item">
+                    <span className="lfr-fc-k">Free</span>
+                    <span className="lfr-fc-v">{freeCount}</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="lfr-search-wrap print:hidden">
+                <Search size={14} />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search student, roll, ID, father..."
+                  className="lfr-search-input"
+                  aria-label="Search fee report records"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="lfr-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {tabs.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`rounded-lg px-3 py-2 text-[11px] font-extrabold transition ${activeTab === tab.id ? "bg-orange-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
-                {tab.label} <span className={activeTab === tab.id ? "ml-1 text-orange-100" : "ml-1 text-slate-400"}>({tab.count})</span>
-              </button>)}
+
+            {/* 6. Attached Report Category Tabs + Data Tables */}
+            <div className="lfr-tabs-shell">
+              <div className="lfr-tabs" role="tablist" aria-label="Fee report tables">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`lfr-tab ${activeTab === tab.id ? "is-active" : ""}`}
+                  >
+                    <span>{tab.label}</span>
+                    <span style={{ opacity: activeTab === tab.id ? 0.9 : 0.65 }}>({tab.count})</span>
+                  </button>
+                ))}
+              </div>
+
+              <section className="lfr-card lfr-table-card">
+                <div className="lfr-table-title-row">
+                  <h2>{activeTabTitle}</h2>
+                  <span>
+                    {activeRows.length} record{activeRows.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {activeTab === "transactions" && (
+                  <ReportTable
+                    headers={[
+                      { label: "S.No." },
+                      { label: "Student" },
+                      { label: "Student ID" },
+                      { label: "Class" },
+                      { label: "Fee month" },
+                      { label: "Payment date" },
+                      { label: "Amount paid", num: true, kind: "paid" },
+                      { label: "Mode" },
+                      { label: "Receipt no." },
+                    ]}
+                    rows={visibleRows.map((tx, index) => [
+                      pageStart + index + 1,
+                      tx.fullName,
+                      tx.studentId,
+                      tx.className,
+                      tx.month,
+                      dateLabel(tx.paymentDate),
+                      tx.transactionAmount,
+                      tx.paymentMode,
+                      tx.receiptNumber,
+                    ])}
+                    empty="No payment transactions match these filters."
+                  />
+                )}
+
+                {activeTab === "register" && (
+                  <ReportTable
+                    headers={[
+                      { label: "Student" },
+                      { label: "Father's name" },
+                      { label: "Class" },
+                      { label: "Fee month" },
+                      { label: "Tuition", num: true },
+                      { label: "Transport", num: true },
+                      { label: "Custom fees" },
+                      { label: "Total fee", num: true },
+                      { label: "Payment date" },
+                      { label: "Received", num: true, kind: "paid" },
+                      { label: "Due", num: true, kind: "due" },
+                      { label: "Waiver", kind: "maafi" },
+                      { label: "Balance now", num: true, kind: "due" },
+                      { label: "Status", kind: "status" },
+                    ]}
+                    rows={visibleRows.map((row) => [
+                      row.student,
+                      row.father,
+                      row.className,
+                      row.month,
+                      row.tuition,
+                      row.transport,
+                      row.customFees,
+                      row.totalFee,
+                      row.paymentDate,
+                      row.received,
+                      row.dueAtPresent,
+                      row.waiver,
+                      row.balance,
+                      row.status,
+                    ])}
+                    empty="No fee register rows match these filters."
+                  />
+                )}
+
+                {activeTab === "backdue" && (
+                  <ReportTable
+                    headers={[
+                      { label: "Student" },
+                      { label: "Class" },
+                      { label: "Original fee month" },
+                      { label: "Received on" },
+                      { label: "Received amount", num: true, kind: "paid" },
+                      { label: "Mode" },
+                      { label: "Receipt" },
+                    ]}
+                    rows={visibleRows.map((row) => [
+                      row.student,
+                      row.className,
+                      row.month,
+                      row.paidOn,
+                      row.amount,
+                      row.mode,
+                      row.receipt,
+                    ])}
+                    empty="No late / back-due receipts found for the selected filters."
+                  />
+                )}
+
+                {activeTab === "waived" && (
+                  <ReportTable
+                    headers={[
+                      { label: "Student" },
+                      { label: "Class" },
+                      { label: "Fee month" },
+                      { label: "Waiver type", kind: "waiverType" },
+                      { label: "Waived amount", num: true, kind: "maafi" },
+                      { label: "Reason / source" },
+                      { label: "Recorded" },
+                    ]}
+                    rows={visibleRows.map((row) => [
+                      row.student,
+                      row.className,
+                      row.month,
+                      row.type,
+                      row.amount,
+                      row.reason,
+                      row.recorded,
+                    ])}
+                    empty="No fee waiver or exempted ledger entries found."
+                  />
+                )}
+
+                <div className="lfr-pagination print:hidden">
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                    <span>
+                      {activeRows.length
+                        ? `Showing ${pageStart + 1}–${pageEnd} of ${activeRows.length} records`
+                        : "0 records"}
+                    </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <span>Rows per page</span>
+                      <ReportSelect
+                        value={pageSize}
+                        onChange={(val) => setPageSize(Number(val))}
+                        ariaLabel="Rows per page"
+                        compact
+                        direction="up"
+                        options={[25, 50, 100].map((size) => ({
+                          value: size,
+                          label: String(size),
+                        }))}
+                      />
+                    </div>
+                    <span>Generated {dateLabel(reportData?.metadata?.generatedAt || new Date())}</span>
+                  </div>
+
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                      disabled={safePage <= 1}
+                      className="lfr-page-btn"
+                    >
+                      <ChevronLeft size={14} /> Previous
+                    </button>
+                    <span style={{ fontWeight: 700, minWidth: 82, textAlign: "center", color: "var(--text-primary)" }}>
+                      Page {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                      disabled={safePage >= totalPages}
+                      className="lfr-page-btn"
+                    >
+                      Next <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </section>
             </div>
-          </div>
-          <div className="overflow-x-auto">
-            {activeTab === "transactions" && <ReportTable headers={["S.No.", "Student", "Student ID", "Class", "Fee month", "Payment date", "Amount paid", "Mode", "Receipt no."]} rows={visibleRows.map((tx, index) => [pageStart + index + 1, tx.fullName, tx.studentId, tx.className, tx.month, dateLabel(tx.paymentDate), money(tx.transactionAmount), tx.paymentMode, tx.receiptNumber])} empty="No payment transactions match these filters." />}
-            {activeTab === "register" && <ReportTable headers={["Student", "Father's name", "Class", "Fee month", "Tuition", "Transport", "Custom fees", "Total fee", "Payment date", "Received", "Due", "Waiver", "Balance now", "Status"]} rows={visibleRows.map((row) => [row.student, row.father, row.className, row.month, money(row.tuition), money(row.transport), row.customFees, money(row.totalFee), row.paymentDate, money(row.received), money(row.dueAtPresent), row.waiver, money(row.balance), statusLabel(row.status)])} statusColumn={13} empty="No fee register rows match these filters." />}
-            {activeTab === "backdue" && <ReportTable headers={["Student", "Class", "Original fee month", "Received on", "Received amount", "Mode", "Receipt"]} rows={visibleRows.map((row) => [row.student, row.className, row.month, row.paidOn, money(row.amount), row.mode, row.receipt])} empty="No late / back-due receipts found for the selected filters." />}
-            {activeTab === "waived" && <ReportTable headers={["Student", "Class", "Fee month", "Maafi type", "Waived amount", "Reason / source", "Recorded"]} rows={visibleRows.map((row) => [row.student, row.className, row.month, row.type, money(row.amount), row.reason, row.recorded])} empty="No fee waiver or exempted ledger entries found." />}
-          </div>
-          <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
-              <span>{activeRows.length ? `Showing ${pageStart + 1}–${pageEnd} of ${activeRows.length} records` : "0 records"}</span>
-              <label className="flex items-center gap-2">Rows per page
-                <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-orange-400">
-                  {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-                </select>
-              </label>
-              <span className="hidden sm:inline">Generated {dateLabel(reportData?.metadata?.generatedAt || new Date())}</span>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button type="button" onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} disabled={safePage <= 1} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={14} /> Previous</button>
-              <span className="min-w-[86px] text-center text-xs font-extrabold text-slate-700">Page {safePage} / {totalPages}</span>
-              <button type="button" onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} disabled={safePage >= totalPages} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Next <ChevronRight size={14} /></button>
-            </div>
-          </div>
-        </section>
-      </>}
+          </>
+        )}
       </div>
       <FeeReportPrintDocument school={schoolProfile} academicYear={academicYear} className={activeClassName} months={months.length ? months : MONTHS} generatedAt={reportData?.metadata?.generatedAt} summary={summary} activeTab={activeTab} transactions={transactions} registerRows={registerRows} backDueRows={backDueRows} waivedRows={waivedRows} />
       <style>{`@page { size: A4 landscape; margin: 12mm 10mm; } @media print { html, body, #root, #root > div { width: 100% !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; background: #fff !important; color: #000 !important; } #main-scroll-container, #main-scroll-container > div, .flex-1.flex.flex-col.min-w-0.overflow-hidden.relative { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; } body * { visibility: hidden !important; } .fee-report-print, .fee-report-print * { visibility: visible !important; } .fee-report-print { display: block !important; position: static !important; left: auto !important; top: auto !important; width: 100% !important; height: auto !important; overflow: visible !important; color: #000 !important; background: #fff !important; } .fee-print-section { display: block !important; height: auto !important; overflow: visible !important; break-inside: auto !important; page-break-inside: auto !important; } .fee-print-table { break-inside: auto !important; page-break-inside: auto !important; } .fee-print-table tbody { display: table-row-group !important; } .fee-report-screen, aside, header, nav, button, input, select { display: none !important; } .fee-print-section { break-before: page; page-break-before: always; } .fee-print-first-section { break-before: auto !important; page-break-before: auto !important; } .fee-print-table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 8px; } .fee-print-table thead { display: table-header-group; } .fee-print-table tr { break-inside: avoid; page-break-inside: avoid; } .fee-print-table th, .fee-print-table td { border: 1px solid #777; padding: 4px 5px; text-align: left; vertical-align: top; color: #000 !important; } .fee-print-table th { background: #eee !important; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .fee-print-muted { color: #333 !important; } .fee-print-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .fee-print-summary > div { border: 1px solid #777; padding: 7px; } .fee-print-no-break { break-inside: avoid; page-break-inside: avoid; } } @media screen { .fee-report-print { display: none; } }`}</style>
@@ -550,7 +1121,7 @@ const FeeReportPrintDocument = ({ school, academicYear, className, months, gener
       <img src={school.logo || '/schoollogo.png'} alt="School logo" className="h-16 w-16 object-contain" />
       <div className="min-w-0 flex-1 text-center">
         <h1 className="text-xl font-black uppercase tracking-wide text-black">{school.schoolName || 'Sorabyte Public School'}</h1>
-        <p className="mt-1 text-xs font-semibold text-black">{school.address || 'Your School Campus, City, State'}</p>
+        <p className="mt-1 text-xs font-semibold text-black">{school.address || 'School Campus, City, State'}</p>
         <p className="mt-1 text-[10px] text-black">{[school.phone && `Phone: ${school.phone}`, school.email && `Email: ${school.email}`, school.website].filter(Boolean).join('  |  ')}</p>
         <p className="mt-2 text-sm font-black uppercase tracking-widest text-black">Fee Reports & Financial Statement</p>
       </div>
@@ -579,14 +1150,14 @@ const FeeReportPrintDocument = ({ school, academicYear, className, months, gener
     </section>}
     {activeTab === "register" && <section className="fee-print-section fee-print-first-section mb-4">
       <h2 className="mb-2 border-b border-black pb-1 text-sm font-black uppercase">Student Fee Register ({registerRows.length})</h2>
-      {printTable(['S.No.', 'Student', 'Father Name', 'Class', 'Month', 'Tuition', 'Transport', 'Other Fees', 'Total Fee', 'Payment Date', 'Received', 'Balance', 'Waiver / Maafi', 'Status'], registerPrintRows, 'No student fee records found.')}
+      {printTable(['S.No.', 'Student', 'Father Name', 'Class', 'Month', 'Tuition', 'Transport', 'Other Fees', 'Total Fee', 'Payment Date', 'Received', 'Balance', 'Waiver', 'Status'], registerPrintRows, 'No student fee records found.')}
     </section>}
     {activeTab === "backdue" && <section className="fee-print-section fee-print-first-section mb-4">
       <h2 className="mb-2 border-b border-black pb-1 text-sm font-black uppercase">Back Due Collected ({backDueRows.length})</h2>
       {printTable(['S.No.', 'Student', 'Class', 'Original Fee Month', 'Received On', 'Amount', 'Mode', 'Receipt'], backDuePrintRows, 'No back-due collections found.')}
     </section>}
     {activeTab === "waived" && <section className="fee-print-section fee-print-first-section mb-4">
-      <h2 className="mb-2 border-b border-black pb-1 text-sm font-black uppercase">Fees Waived / Maafi ({waivedRows.length})</h2>
+      <h2 className="mb-2 border-b border-black pb-1 text-sm font-black uppercase">Fees Waived ({waivedRows.length})</h2>
       {printTable(['S.No.', 'Student', 'Class', 'Fee Month', 'Waiver Type', 'Waived Amount', 'Reason / Source', 'Recorded'], waivedPrintRows, 'No fee waivers found.')}
     </section>}
     <footer className="mt-8 flex justify-between gap-8 border-t border-black pt-3 text-[10px] text-black">
@@ -599,36 +1170,171 @@ const FeeReportPrintDocument = ({ school, academicYear, className, months, gener
 
 function ReceiptIcon(props) { return <FileText {...props} />; }
 
-const Metric = ({ title, value, icon: Icon, tone }) => {
-  const tones = {
-    slate: "bg-slate-50 text-slate-600",
-    green: "bg-emerald-50 text-emerald-700",
-    amber: "bg-amber-50 text-amber-700",
-    rose: "bg-rose-50 text-rose-700",
-    blue: "bg-sky-50 text-sky-700",
-    violet: "bg-violet-50 text-violet-700",
-  };
-  return <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-    <div className="flex items-center justify-between gap-2">
-      <span className="truncate text-[10px] font-extrabold uppercase tracking-wide text-slate-500">{title}</span>
-      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ${tones[tone]}`}><Icon size={16} /></span>
+const ReportSelect = ({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  compact = false,
+  direction = "down",
+}) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [open]);
+
+  const active = options.find((opt) => String(opt.value) === String(value)) || options[0];
+
+  return (
+    <div ref={rootRef} className={`lfr-select ${compact ? "lfr-select--compact" : ""}`}>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="lfr-select-trigger"
+      >
+        <span className="lfr-select-value">{active?.label ?? value}</span>
+        <ChevronDown size={compact ? 13 : 15} className="lfr-select-chevron" />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          className={`lfr-select-menu ${direction === "up" ? "lfr-select-menu--up" : ""}`}
+        >
+          {options.map((opt) => {
+            const selected = String(opt.value) === String(value);
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`lfr-select-option ${selected ? "is-selected" : ""}`}
+              >
+                <span className="lfr-select-value">{opt.label}</span>
+                {selected && <Check size={13} className="lfr-select-check" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
-    <div className="mt-2 break-words text-lg font-black tracking-tight text-slate-900 sm:text-xl">{value}</div>
-  </article>;
+  );
 };
 
-const ReportTable = ({ headers, rows, empty, statusColumn }) => {
-  if (!rows.length) return <div className="p-10 text-center text-sm font-semibold text-slate-400">{empty}</div>;
-  return <table className="min-w-[1050px] w-full border-collapse text-left text-[11px]">
-    <thead className="bg-slate-50 text-[9px] font-black uppercase tracking-wider text-slate-500">
-      <tr>{headers.map((header) => <th key={header} className="whitespace-nowrap border-b border-slate-200 px-3 py-3">{header}</th>)}</tr>
-    </thead>
-    <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex} className="transition hover:bg-orange-50/30">
-      {row.map((value, index) => <td key={index} className="max-w-[260px] border-b border-slate-100 px-3 py-3 align-top text-slate-600">
-        {statusColumn === index ? <span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black ring-1 ring-inset ${statusClass(String(value).toUpperCase() === "WAIVED" ? "EXEMPTED" : String(value).toUpperCase())}`}>{value}</span> : <span className={index === 0 ? "font-extrabold text-slate-800" : ""}>{value ?? "—"}</span>}
-      </td>)}
-    </tr>)}</tbody>
-  </table>;
+const Metric = ({ title, value, icon: Icon, tone, isCurrency = false }) => (
+  <article className={`lfr-kpi lfr-kpi--${tone}${isCurrency ? " lfr-kpi--currency" : ""}`}>
+    <span className="lfr-kpi-icon" aria-hidden="true">
+      <Icon size={20} />
+    </span>
+    <div className="lfr-kpi-copy">
+      <div className="lfr-kpi-label">{title}</div>
+      <div className="lfr-kpi-val" title={String(value)}>{value}</div>
+    </div>
+  </article>
+);
+
+const ReportTable = ({ headers, rows, empty }) => {
+  if (!rows.length) return <div className="lfr-empty">{empty}</div>;
+  return (
+    <div className="lfr-table-wrap">
+      <table className="lfr-table">
+        <thead>
+          <tr>
+            {headers.map((header) => (
+              <th key={header.label} className={header.num ? "num-head" : undefined}>
+                {header.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((value, index) => {
+                const col = headers[index] || {};
+                if (col.kind === "status") {
+                  return (
+                    <td key={index}>
+                      <span className="lfr-state" data-state={stateKey(value)}>
+                        {statusLabel(value)}
+                      </span>
+                    </td>
+                  );
+                }
+                if (col.kind === "waiverType") {
+                  return (
+                    <td key={index}>
+                      <span className="lfr-waiver-pill">{value || "—"}</span>
+                    </td>
+                  );
+                }
+                if (col.num) {
+                  const numVal = Number(value) || 0;
+                  const cls = [
+                    "num-cell",
+                    numVal <= 0
+                      ? "amt-zero"
+                      : col.kind === "paid"
+                        ? "amt-paid"
+                        : col.kind === "due"
+                          ? "amt-due"
+                          : col.kind === "maafi"
+                            ? "maafi-cell"
+                            : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  return (
+                    <td key={index} className={cls}>
+                      {col.label === "S.No." ? value : money(numVal)}
+                    </td>
+                  );
+                }
+                if (col.kind === "maafi") {
+                  const hasMaafi = value && value !== "—";
+                  return (
+                    <td key={index} className={hasMaafi ? "maafi-cell" : undefined}>
+                      {value ?? "—"}
+                    </td>
+                  );
+                }
+                return (
+                  <td key={index} className={index === 0 ? "is-primary" : undefined}>
+                    {value ?? "—"}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 };
 
 export default FeeReportsRegister;

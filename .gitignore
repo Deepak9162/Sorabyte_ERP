@@ -30,8 +30,12 @@ out/
 .expo/
 *.mobileprovision
 
-# Database/Uploads
+# Database/Uploads & sensitive local exports
 uploads/
+backend/uploads/
+backend/node_modules/
+backend/debug_output.json
+backend/*.xlsx
 *.sqlite
 
 # OS Generated Files
@@ -68,3 +72,4 @@ check_students_diag.js
 /Teacher_UI_For_Update/
 Fee_Collection_UI&Prompts
 
+ek-engineer-ki-kahani

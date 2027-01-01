@@ -12,14 +12,16 @@ import {
   UserCheck,
   ClipboardList,
   History,
-  Phone
+  Phone,
+  X
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "../utils/cn";
 import Skeleton, { TableSkeleton } from "../components/ui/Skeleton";
 import EmptyState from "../components/ui/EmptyState";
 import Button from "../components/ui/Button";
-import AppCombobox from "../components/ui/AppCombobox";
+import DeepPillSelect from "../components/ui/DeepPillSelect";
+import "../components/ui/deepPillControls.css";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { STALE_TIMES, queryKeys } from "../lib/queryKeys";
@@ -148,13 +150,13 @@ const ClassAttendanceReport = () => {
       {/* Top Tab Bar (duplicate heading removed) */}
       {user?.role === "admin" && (
         <div className="flex items-center justify-end">
-          <div className="flex bg-gray-100 p-0.5 rounded-xl border border-gray-200/50 shadow-inner w-fit select-none">
+          <div className="flex p-1 rounded-full lfes-dp-track w-fit select-none gap-1">
             <button
               onClick={() => setActiveTab("students")}
               className={cn(
-                "flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer",
+                "flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all cursor-pointer",
                 activeTab === "students"
-                  ? "bg-white text-indigo-650 shadow-sm"
+                  ? "bg-indigo-600 text-white shadow-sm"
                   : "text-gray-500 hover:text-gray-900"
               )}
             >
@@ -164,9 +166,9 @@ const ClassAttendanceReport = () => {
             <button
               onClick={() => setActiveTab("staff")}
               className={cn(
-                "flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer",
+                "flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all cursor-pointer",
                 activeTab === "staff"
-                  ? "bg-white text-indigo-650 shadow-sm"
+                  ? "bg-indigo-600 text-white shadow-sm"
                   : "text-gray-500 hover:text-gray-900"
               )}
             >
@@ -188,17 +190,17 @@ const ClassAttendanceReport = () => {
                 Select Class View
               </span>
             </div>
-            <AppCombobox
-              placeholder="Select Class"
-              searchPlaceholder="Search class..."
-              emptyText="No classes found"
+            <DeepPillSelect
+              prefix="Class"
               value={effectiveClassId}
+              align="right"
+              ariaLabel="Select class view"
+              className="w-full sm:w-auto sm:min-w-[200px]"
               onChange={(val) => handleClassChange({ target: { value: val } })}
               options={classes.map((c) => ({
                 value: c._id,
-                label: `Class ${c.name}`,
+                label: String(c.name || "").replace(/^class\s+/i, "").trim(),
               }))}
-              containerClassName="w-full sm:w-64"
             />
           </div>
           {/* Summary Cards */}
@@ -275,18 +277,26 @@ const ClassAttendanceReport = () => {
               <h3 className="text-xs font-black text-zinc-750 uppercase tracking-wider">
                 Student Performance Matrix
               </h3>
-              <div className="relative group max-w-xs w-full">
-                <Search
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  size={14}
-                />
+              <div className="lfes-dp-search max-w-xs w-full">
+                <Search className="lfes-dp-search-ico" size={15} />
                 <input
                   type="text"
                   placeholder="Search student or roll no..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-1.5 bg-zinc-50/50 border border-zinc-200 hover:border-zinc-250 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:ring-2 focus:ring-indigo-50"
+                  className="lfes-dp-search-input"
+                  aria-label="Search student or roll number"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -474,18 +484,26 @@ const ClassAttendanceReport = () => {
               <h3 className="text-xs font-black text-zinc-750 uppercase tracking-wider">
                 Faculty Performance Matrix
               </h3>
-              <div className="relative group max-w-xs w-full">
-                <Search
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  size={14}
-                />
+              <div className="lfes-dp-search max-w-xs w-full">
+                <Search className="lfes-dp-search-ico" size={15} />
                 <input
                   type="text"
                   placeholder="Search faculty or subject..."
                   value={staffSearchQuery}
                   onChange={(e) => setStaffSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-1.5 bg-zinc-50/50 border border-zinc-200 hover:border-zinc-250 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:ring-2 focus:ring-indigo-50"
+                  className="lfes-dp-search-input"
+                  aria-label="Search faculty or subject"
                 />
+                {staffSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setStaffSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 

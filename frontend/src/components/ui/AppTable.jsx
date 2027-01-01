@@ -35,6 +35,7 @@ export const AppTable = ({
   pagination, // { currentPage, totalPages, totalItems, pageSize, onPageChange, onPageSizeChange }
   emptyTitle = "No records found",
   emptyDescription = "There are no entries available to display.",
+  renderMobileCard, // Optional (row, idx) => ReactNode for zero-scroll mobile card view
   className,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -152,136 +153,169 @@ export const AppTable = ({
 
       {/* Main Table Container */}
       <div className="w-full overflow-hidden bg-white border border-gray-200/90 rounded-2xl shadow-2xs">
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left border-collapse text-xs sm:text-sm">
-            {/* Sticky Table Header */}
-            <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200/90 text-gray-700 font-extrabold uppercase tracking-wider text-[11px] select-none sticky top-0 z-10 backdrop-blur-xs">
-                {selectable && (
-                  <th className="p-3.5 w-10 text-center">
-                    <AppCheckbox
-                      checked={isAllSelected}
-                      indeterminate={isSomeSelected}
-                      onChange={toggleSelectAll}
-                    />
-                  </th>
-                )}
-
-                {columns.map((col) => {
-                  const isSorted = sortColumn === col.key;
-                  return (
-                    <th
-                      key={col.key}
-                      style={{ width: col.width }}
-                      onClick={() => col.sortable && handleSort(col.key)}
-                      className={cn(
-                        "p-3.5 whitespace-nowrap font-extrabold text-gray-700",
-                        col.sortable && "cursor-pointer hover:bg-gray-100/60 transition-colors",
-                        col.align === "right" && "text-right",
-                        col.align === "center" && "text-center"
-                      )}
-                    >
+        {!loading && sortedData.length === 0 ? (
+          <div className="p-5 sm:p-8 text-center">
+            <AppEmptyState title={emptyTitle} description={emptyDescription} />
+          </div>
+        ) : (
+          <>
+            {renderMobileCard && (
+              <div className="sm:hidden p-2.5 space-y-2.5">
+                {loading
+                  ? Array.from({ length: 4 }).map((_, idx) => (
                       <div
-                        className={cn(
-                          "inline-flex items-center gap-1.5",
-                          col.align === "right" && "justify-end w-full",
-                          col.align === "center" && "justify-center w-full"
-                        )}
+                        key={`skel-mob-${idx}`}
+                        className="p-3 rounded-xl border border-gray-200/80 space-y-2"
                       >
-                        <span>{col.header}</span>
-                        {col.sortable && (
-                          <span className="text-gray-400">
-                            {isSorted ? (
-                              sortDirection === "asc" ? (
-                                <ChevronUp size={14} className="text-indigo-600" />
-                              ) : (
-                                <ChevronDown size={14} className="text-indigo-600" />
-                              )
-                            ) : (
-                              <ChevronsUpDown size={14} className="opacity-40" />
-                            )}
-                          </span>
-                        )}
+                        <AppSkeleton className="h-4 w-2/3 rounded-md" />
+                        <AppSkeleton className="h-3.5 w-1/2 rounded-md" />
                       </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-
-            {/* Table Body */}
-            <tbody className="divide-y divide-gray-100">
-              {loading ? (
-                Array.from({ length: 5 }).map((_, rIdx) => (
-                  <tr key={`skel-row-${rIdx}`}>
-                    {selectable && (
-                      <td className="p-3.5 text-center">
-                        <AppSkeleton className="h-4 w-4 rounded-md mx-auto" />
-                      </td>
-                    )}
-                    {columns.map((col, cIdx) => (
-                      <td key={`skel-cell-${cIdx}`} className="p-3.5">
-                        <AppSkeleton className="h-5 rounded-lg w-3/4" />
-                      </td>
-                    ))}
-                  </tr>
-                ))
-              ) : sortedData.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={columns.length + (selectable ? 1 : 0)}
-                    className="p-8 text-center"
-                  >
-                    <AppEmptyState title={emptyTitle} description={emptyDescription} />
-                  </td>
-                </tr>
-              ) : (
-                sortedData.map((row, rIdx) => {
-                  const key = row[rowKey] ?? rIdx;
-                  const isSelected = selectedRows.includes(key);
-
-                  return (
-                    <tr
-                      key={key}
-                      onClick={() => onRowClick?.(row)}
-                      className={cn(
-                        "transition-all duration-150 group",
-                        onRowClick && "cursor-pointer hover:bg-indigo-50/40",
-                        !onRowClick && "hover:bg-gray-50/60",
-                        isSelected && "bg-indigo-50/60 font-semibold"
-                      )}
-                    >
-                      {selectable && (
-                        <td
-                          className="p-3.5 text-center"
-                          onClick={(e) => toggleSelectRow(e, key)}
+                    ))
+                  : sortedData.map((row, rIdx) => {
+                      const key = row[rowKey] ?? rIdx;
+                      return (
+                        <div
+                          key={key}
+                          onClick={() => onRowClick?.(row)}
+                          className={cn(
+                            "rounded-xl border border-gray-200/80 p-3 transition-colors",
+                            onRowClick && "cursor-pointer active:scale-[0.99]"
+                          )}
+                          style={{
+                            backgroundColor: "var(--lfes-bg-surface, var(--bg-surface, #f8fafc))",
+                            borderColor: "var(--lfes-border-subtle, var(--border-subtle, #e2e8f0))",
+                          }}
                         >
-                          <AppCheckbox checked={isSelected} readOnly />
-                        </td>
-                      )}
+                          {renderMobileCard(row, rIdx)}
+                        </div>
+                      );
+                    })}
+              </div>
+            )}
 
-                      {columns.map((col) => {
-                        const cellValue = row[col.key];
-                        return (
-                          <td
-                            key={col.key}
+            <div className={cn("overflow-x-auto custom-scrollbar", renderMobileCard && "hidden sm:block")}>
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                {/* Sticky Table Header */}
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-200/90 text-gray-700 font-extrabold uppercase tracking-wider text-[11px] select-none sticky top-0 z-10 backdrop-blur-xs">
+                    {selectable && (
+                      <th className="p-3.5 w-10 text-center">
+                        <AppCheckbox
+                          checked={isAllSelected}
+                          indeterminate={isSomeSelected}
+                          onChange={toggleSelectAll}
+                        />
+                      </th>
+                    )}
+
+                    {columns.map((col) => {
+                      const isSorted = sortColumn === col.key;
+                      return (
+                        <th
+                          key={col.key}
+                          style={{ width: col.width }}
+                          onClick={() => col.sortable && handleSort(col.key)}
+                          className={cn(
+                            "p-3.5 whitespace-nowrap font-extrabold text-gray-700",
+                            col.sortable && "cursor-pointer hover:bg-gray-100/60 transition-colors",
+                            col.align === "right" && "text-right",
+                            col.align === "center" && "text-center"
+                          )}
+                        >
+                          <div
                             className={cn(
-                              "p-3.5 font-medium text-gray-800",
-                              col.align === "right" && "text-right",
-                              col.align === "center" && "text-center"
+                              "inline-flex items-center gap-1.5",
+                              col.align === "right" && "justify-end w-full",
+                              col.align === "center" && "justify-center w-full"
                             )}
                           >
-                            {col.render ? col.render(cellValue, row, rIdx) : cellValue ?? "-"}
+                            <span>{col.header}</span>
+                            {col.sortable && (
+                              <span className="text-gray-400">
+                                {isSorted ? (
+                                  sortDirection === "asc" ? (
+                                    <ChevronUp size={14} className="text-indigo-600" />
+                                  ) : (
+                                    <ChevronDown size={14} className="text-indigo-600" />
+                                  )
+                                ) : (
+                                  <ChevronsUpDown size={14} className="opacity-40" />
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+
+                {/* Table Body */}
+                <tbody className="divide-y divide-gray-100">
+                  {loading ? (
+                    Array.from({ length: 5 }).map((_, rIdx) => (
+                      <tr key={`skel-row-${rIdx}`}>
+                        {selectable && (
+                          <td className="p-3.5 text-center">
+                            <AppSkeleton className="h-4 w-4 rounded-md mx-auto" />
                           </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        )}
+                        {columns.map((col, cIdx) => (
+                          <td key={`skel-cell-${cIdx}`} className="p-3.5">
+                            <AppSkeleton className="h-5 rounded-lg w-3/4" />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  ) : (
+                    sortedData.map((row, rIdx) => {
+                      const key = row[rowKey] ?? rIdx;
+                      const isSelected = selectedRows.includes(key);
+
+                      return (
+                        <tr
+                          key={key}
+                          onClick={() => onRowClick?.(row)}
+                          className={cn(
+                            "transition-all duration-150 group",
+                            onRowClick && "cursor-pointer hover:bg-indigo-50/40",
+                            !onRowClick && "hover:bg-gray-50/60",
+                            isSelected && "bg-indigo-50/60 font-semibold"
+                          )}
+                        >
+                          {selectable && (
+                            <td
+                              className="p-3.5 text-center"
+                              onClick={(e) => toggleSelectRow(e, key)}
+                            >
+                              <AppCheckbox checked={isSelected} readOnly />
+                            </td>
+                          )}
+
+                          {columns.map((col) => {
+                            const cellValue = row[col.key];
+                            return (
+                              <td
+                                key={col.key}
+                                className={cn(
+                                  "p-3.5 font-medium text-gray-800",
+                                  col.align === "right" && "text-right",
+                                  col.align === "center" && "text-center"
+                                )}
+                              >
+                                {col.render ? col.render(cellValue, row, rIdx) : cellValue ?? "-"}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Pagination Footer */}

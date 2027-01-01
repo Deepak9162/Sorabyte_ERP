@@ -16,6 +16,8 @@ import {
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 
 const MarksCorrectionConsole = () => {
   const { user } = useAuth();
@@ -149,51 +151,55 @@ const MarksCorrectionConsole = () => {
           <span className="text-xs font-black uppercase text-slate-800 tracking-wider">Filter Requests</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Academic Session</label>
-            <select
+            <DeepPillSelect
               value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {(options?.sessions || ['2026-2027', '2025-2026']).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSession}
+              ariaLabel="Academic Session"
+              className="w-full"
+              options={(options?.sessions || ['2026-2027', '2025-2026']).map((s) => ({ value: s, label: s }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Class</label>
-            <select
+            <DeepPillSelect
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="">All Classes</option>
-              {(options?.classes || []).map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} ({c.section})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedClassId}
+              isFiltered={Boolean(selectedClassId)}
+              ariaLabel="Class"
+              className="w-full"
+              options={[
+                { value: '', label: 'All Classes' },
+                ...(options?.classes || []).map((c) => ({
+                  value: c._id,
+                  label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                    ? `${c.name} (${c.section})`
+                    : c.name,
+                })),
+              ]}
+            />
           </div>
 
-          <div className="col-span-2 sm:col-span-1">
+          <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Request Status</label>
-            <select
+            <DeepPillSelect
               value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="PENDING">Pending Approval</option>
-              <option value="COMPLETED">Approved &amp; Completed</option>
-              <option value="REJECTED">Rejected</option>
-              <option value="CANCELLED">Cancelled</option>
-              <option value="ALL">All Statuses</option>
-            </select>
+              onChange={setSelectedStatus}
+              isFiltered={selectedStatus !== 'ALL'}
+              align="right"
+              ariaLabel="Request Status"
+              className="w-full"
+              options={[
+                { value: 'PENDING', label: 'Pending Approval' },
+                { value: 'COMPLETED', label: 'Approved & Completed' },
+                { value: 'REJECTED', label: 'Rejected' },
+                { value: 'CANCELLED', label: 'Cancelled' },
+                { value: 'ALL', label: 'All Statuses' },
+              ]}
+            />
           </div>
         </div>
       </div>

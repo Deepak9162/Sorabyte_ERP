@@ -1,8 +1,28 @@
+const path = require('path');
+const fs = require('fs');
 const uploadConfig = require('../config/multerConfig');
+const { validateDiskFile } = require('../utils/fileMagicBytes');
 const {
   uploadFileToCloudinaryIfReady,
   uploadDataUrlToCloudinaryIfReady,
 } = require('./upload');
+
+const PRIVATE_DOC_DIR = path.resolve(__dirname, '../uploads/private');
+
+const moveToPrivateStorage = async (file) => {
+  if (!fs.existsSync(PRIVATE_DOC_DIR)) {
+    fs.mkdirSync(PRIVATE_DOC_DIR, { recursive: true });
+  }
+  const safeName = path.basename(file.filename);
+  const destPath = path.join(PRIVATE_DOC_DIR, safeName);
+  try {
+    await fs.promises.rename(file.path, destPath);
+  } catch {
+    await fs.promises.copyFile(file.path, destPath);
+    await fs.promises.unlink(file.path).catch(() => {});
+  }
+  return `/api/files/private/${safeName}`;
+};
 
 const admissionUpload = (req, res, next) => {
   const uploadFields = uploadConfig.fields([
@@ -49,6 +69,20 @@ const admissionUpload = (req, res, next) => {
       }
     });
 
+    // Validate magic bytes for every uploaded file before moving or uploading
+    if (req.files) {
+      const allFiles = Object.values(req.files).flat();
+      for (const f of allFiles) {
+        const check = await validateDiskFile(f);
+        if (!check.valid) {
+          for (const cleanupFile of allFiles) {
+            fs.unlink(cleanupFile.path, () => {});
+          }
+          return res.status(400).json({ success: false, message: check.reason });
+        }
+      }
+    }
+
     // Populate file paths — upload images to Cloudinary (lbs-school/students) when configured
     if (req.files) {
       if (req.files.studentPhoto) {
@@ -70,19 +104,19 @@ const admissionUpload = (req, res, next) => {
         );
       }
       if (req.files.birthCertificate) {
-        req.body.documents.birthCertificate = `/uploads/students/${req.files.birthCertificate[0].filename}`;
+        req.body.documents.birthCertificate = await moveToPrivateStorage(req.files.birthCertificate[0]);
       }
       if (req.files.transferCertificate) {
-        req.body.documents.transferCertificate = `/uploads/students/${req.files.transferCertificate[0].filename}`;
+        req.body.documents.transferCertificate = await moveToPrivateStorage(req.files.transferCertificate[0]);
       }
       if (req.files.previousMarksheet) {
-        req.body.documents.previousMarksheet = `/uploads/students/${req.files.previousMarksheet[0].filename}`;
+        req.body.documents.previousMarksheet = await moveToPrivateStorage(req.files.previousMarksheet[0]);
       }
       if (req.files.aadharCard) {
-        req.body.documents.aadharCard = `/uploads/students/${req.files.aadharCard[0].filename}`;
+        req.body.documents.aadharCard = await moveToPrivateStorage(req.files.aadharCard[0]);
       }
       if (req.files.otherDocuments) {
-        req.body.documents.otherDocuments = `/uploads/students/${req.files.otherDocuments[0].filename}`;
+        req.body.documents.otherDocuments = await moveToPrivateStorage(req.files.otherDocuments[0]);
       }
     }
 

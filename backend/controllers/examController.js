@@ -6,7 +6,7 @@
  */
 
 const examService = require('../services/examService');
-const { successResponse } = require('../utils/apiResponse');
+const { successResponse, errorResponse } = require('../utils/apiResponse');
 
 exports.getMarksEntryOptions = async (req, res, next) => {
   try {
@@ -44,6 +44,22 @@ exports.createMonthlyExam = async (req, res, next) => {
 
 exports.getAllExams = async (req, res, next) => {
   try {
+    if (req.user && req.user.role === 'teacher') {
+      const { getTeacherScope } = require('../middleware/authPolicy');
+      const scope = await getTeacherScope(req.user._id);
+      const requestedClassId = req.query.classId || req.query.class;
+      if (requestedClassId && !scope.assignedClassIdSet.has(String(requestedClassId))) {
+        return errorResponse(res, 'You are not authorized to view exams for this class', 403);
+      }
+      const exams = await examService.getAllExams(req.query);
+      const scoped = Array.isArray(exams)
+        ? exams.filter((ex) => {
+            const cId = ex && ex.class ? (ex.class._id || ex.class) : null;
+            return cId && scope.assignedClassIdSet.has(String(cId));
+          })
+        : exams;
+      return successResponse(res, scoped, 'Exams retrieved successfully');
+    }
     const exams = await examService.getAllExams(req.query);
     return successResponse(res, exams, 'Exams retrieved successfully');
   } catch (error) {
@@ -204,7 +220,7 @@ exports.generateDateSheetPdf = async (req, res, next) => {
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="Sorabyte_${scheduleData.name}_DateSheet.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="LFES_${scheduleData.name}_DateSheet.pdf"`);
 
     await admitCardPdfCompiler.compileDateSheetPdf(scheduleData, res);
   } catch (error) {
@@ -219,7 +235,7 @@ exports.generateBulkAdmitCardsPdf = async (req, res, next) => {
     const admitCardPdfCompiler = require('../utils/admitCardPdfCompiler');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Sorabyte_AdmitCards.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="LFES_AdmitCards.pdf"`);
 
     await admitCardPdfCompiler.compileBulkAdmitCardsPdf(
       { examId: id, classId, section, studentId },

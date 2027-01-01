@@ -78,7 +78,7 @@ const getOrCreateClass = async (className, section) => {
       teacher = await Teacher.create({
         firstName: "Primary Class",
         lastName: "Teacher",
-        email: `teacher-${className.replace(/\s+/g, '-').toLowerCase()}@sorabyte.in`,
+        email: `teacher-${className.replace(/\s+/g, '-').toLowerCase()}@lfes.com`,
         phone: "9876543210",
         gender: "Other",
         qualification: "B.Ed",
@@ -248,6 +248,40 @@ const enrollStudent = async (request, reviewerId) => {
   return { createdStudent, rollNumber, admissionNumber };
 };
 
+const ALLOWED_ADMISSION_SECTIONS = [
+  'studentInfo',
+  'parentInfo',
+  'address',
+  'emergencyContact',
+  'medicalInfo',
+  'transport',
+  'hostel',
+  'documents',
+  'additionalNotes',
+];
+
+const ALLOWED_ADMISSION_TOP_FIELDS = [
+  'academicSession',
+  'admissionDate',
+  'discountPercentage',
+];
+
+const pickAllowedAdmissionPayload = (body = {}, isAdminUser = false) => {
+  const picked = {};
+  for (const field of ALLOWED_ADMISSION_SECTIONS) {
+    if (body[field] && typeof body[field] === 'object') {
+      picked[field] = body[field];
+    }
+  }
+  for (const field of ALLOWED_ADMISSION_TOP_FIELDS) {
+    if (field === 'discountPercentage' && !isAdminUser) continue;
+    if (body[field] !== undefined) {
+      picked[field] = body[field];
+    }
+  }
+  return picked;
+};
+
 exports.createRequest = async (req, res, next) => {
   try {
     const teacher = await Teacher.findOne({ user: req.user._id });
@@ -255,21 +289,25 @@ exports.createRequest = async (req, res, next) => {
       return errorResponse(res, 'Teacher profile not found for this account', 404);
     }
 
+    const isAdminUser = req.user.role === 'admin';
+    const requestedStatus = req.body.status === 'Submitted' ? 'Submitted' : 'Draft';
+    const safePayload = pickAllowedAdmissionPayload(req.body, isAdminUser);
+
     const requestData = {
-      ...req.body,
+      ...safePayload,
       teacher: teacher ? teacher._id : null,
-      status: req.body.status || 'Draft',
+      status: requestedStatus,
       createdBy: req.user._id,
       timeline: [{
         action: 'Created',
         performedBy: req.user._id,
         performedByName: req.user.name,
-        notes: req.body.status === 'Submitted' ? 'Submitted directly' : 'Created draft'
+        notes: requestedStatus === 'Submitted' ? 'Submitted directly' : 'Created draft'
       }],
       activityLogs: [{
         action: 'Created',
         performedBy: req.user._id,
-        details: `Admission request created as ${req.body.status || 'Draft'}`
+        details: `Admission request created as ${requestedStatus}`
       }]
     };
 
@@ -318,13 +356,24 @@ exports.updateRequest = async (req, res, next) => {
     }
 
     const prevStatus = request.status;
-    const newStatus = req.body.status || request.status;
+    const isAdminUser = req.user.role === 'admin';
+    // Prevent teachers from setting Approved/Rejected/Under Review via update endpoint
+    const requestedStatus = req.body.status;
+    const newStatus =
+      requestedStatus && ['Draft', 'Submitted'].includes(requestedStatus)
+        ? requestedStatus
+        : request.status;
 
-    Object.keys(req.body).forEach(key => {
-      if (key === 'studentInfo' || key === 'parentInfo' || key === 'address' || key === 'emergencyContact' || key === 'medicalInfo' || key === 'transport' || key === 'hostel' || key === 'documents' || key === 'additionalNotes') {
-        request[key] = { ...request[key], ...req.body[key] };
-      } else if (!['timeline', 'activityLogs', 'teacher', 'createdBy', 'submittedBy', 'submittedAt', 'approvedBy', 'rejectedBy', 'updatedBy'].includes(key)) {
-        request[key] = req.body[key];
+    const safePayload = pickAllowedAdmissionPayload(req.body, isAdminUser);
+    Object.keys(safePayload).forEach(key => {
+      if (ALLOWED_ADMISSION_SECTIONS.includes(key)) {
+        const existingSection =
+          request[key] && typeof request[key].toObject === 'function'
+            ? request[key].toObject()
+            : (request[key] || {});
+        request[key] = { ...existingSection, ...safePayload[key] };
+      } else {
+        request[key] = safePayload[key];
       }
     });
 
@@ -380,8 +429,8 @@ exports.updateRequest = async (req, res, next) => {
 exports.getRequests = async (req, res, next) => {
   try {
     const { status, admissionClass, search, sort, page = 1, limit = 20 } = req.query;
-    const pageNum = parseInt(page, 10);
-    const limitNum = parseInt(limit, 10);
+    const pageNum = Math.max(parseInt(page, 10) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
     const skip = (pageNum - 1) * limitNum;
 
     const filter = {};
@@ -396,11 +445,12 @@ exports.getRequests = async (req, res, next) => {
     if (admissionClass) {
       filter['studentInfo.admissionClass'] = admissionClass;
     }
-    if (search) {
+    if (search && typeof search === 'string') {
+      const safeSearch = search.trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { 'studentInfo.fullName': { $regex: search, $options: 'i' } },
-        { 'parentInfo.fatherName': { $regex: search, $options: 'i' } },
-        { 'parentInfo.phone': { $regex: search, $options: 'i' } }
+        { 'studentInfo.fullName': { $regex: safeSearch, $options: 'i' } },
+        { 'parentInfo.fatherName': { $regex: safeSearch, $options: 'i' } },
+        { 'parentInfo.phone': { $regex: safeSearch, $options: 'i' } }
       ];
     }
 
@@ -763,19 +813,22 @@ exports.directAdmission = async (req, res, next) => {
 
     await request.save();
 
-    // Structured audit log
-    console.log(JSON.stringify({
-      event: 'DirectAdmissionCreated',
-      createdBy: req.user.name,
-      createdById: req.user._id,
-      studentId: createdStudent.studentId,
-      admissionNumber,
-      className: createdStudent.className,
-      section: createdStudent.section,
-      session: createdStudent.session,
-      admissionDate: createdStudent.admissionDate,
-      timestamp: new Date().toISOString()
-    }));
+    // Structured security audit log
+    const { logSecurityEvent } = require('../utils/securityAudit');
+    logSecurityEvent({
+      event: 'DIRECT_ADMISSION_CREATED',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'Student',
+      resourceId: createdStudent.studentId,
+      details: {
+        admissionNumber,
+        className: createdStudent.className,
+        section: createdStudent.section,
+        session: createdStudent.session,
+      },
+    });
 
     return successResponse(res, { request, student: createdStudent }, 'Student direct admission completed successfully', 201);
   } catch (error) {

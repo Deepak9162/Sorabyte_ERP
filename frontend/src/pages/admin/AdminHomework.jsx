@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
-import Select from '../../components/ui/Select';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 import DatePicker from '../../components/ui/DatePicker';
 import ConfirmModal from '../../components/ui/ConfirmModal';
 import ConsolidatedHomeworkCard from '../../components/homework/ConsolidatedHomeworkCard';
@@ -313,13 +314,13 @@ const AdminHomework = () => {
 
       {/* Rounded Segmented Control Tabs */}
       <div className="pt-1 pb-1">
-        <div className="bg-slate-200/70 p-1 rounded-2xl flex items-center justify-between max-w-md mx-auto sm:mx-0 shadow-inner">
+        <div className="p-1 rounded-full lfes-dp-track flex items-center justify-between max-w-md mx-auto sm:mx-0 gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('submissions')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 ${
+            className={`flex-1 py-2 px-3 rounded-full text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'submissions'
-                ? 'bg-orange-600 text-white shadow-xs'
+                ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -329,7 +330,7 @@ const AdminHomework = () => {
                 className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                   activeTab === 'submissions'
                     ? 'bg-white/25 text-white'
-                    : 'bg-orange-100 text-orange-700'
+                    : 'bg-indigo-100 text-indigo-700'
                 }`}
               >
                 {stats.pendingAdmin}
@@ -340,9 +341,9 @@ const AdminHomework = () => {
           <button
             type="button"
             onClick={() => setActiveTab('consolidated')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 ${
+            className={`flex-1 py-2 px-3 rounded-full text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'consolidated'
-                ? 'bg-orange-600 text-white shadow-xs'
+                ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -367,35 +368,44 @@ const AdminHomework = () => {
             activeFilterCount={activeFilterCount}
           />
 
-          {/* Desktop Fallback Filters (Hidden on Mobile) */}
+          {/* Desktop Filters (Deep Inset Pill Dropdowns) */}
           <div className="hidden md:grid bg-white rounded-[20px] p-4 border border-slate-200/90 shadow-2xs md:grid-cols-4 gap-3">
-            <Select
-              placeholder="All Classes"
+            <DeepPillSelect
+              prefix="Class"
+              value={filterClass}
+              isFiltered={Boolean(filterClass)}
+              ariaLabel="Filter by class"
+              className="w-full"
+              onChange={(val) => setFilterClass(val)}
               options={[
                 { value: '', label: 'All Classes' },
                 ...classes.map((c) => ({
                   value: c._id,
-                  label: c.name,
+                  label: String(c.name || '').replace(/^class\s+/i, '').trim(),
                 })),
               ]}
-              value={filterClass}
-              onChange={(val) => setFilterClass(val)}
-              size="sm"
             />
 
-            <Select
-              placeholder="All Subjects"
+            <DeepPillSelect
+              prefix="Subject"
+              value={filterSubject}
+              isFiltered={Boolean(filterSubject)}
+              ariaLabel="Filter by subject"
+              className="w-full"
+              onChange={(val) => setFilterSubject(val)}
               options={[
                 { value: '', label: 'All Subjects' },
                 ...subjects.map((s) => ({ value: s._id, label: s.name })),
               ]}
-              value={filterSubject}
-              onChange={(val) => setFilterSubject(val)}
-              size="sm"
             />
 
-            <Select
-              placeholder="All Teachers"
+            <DeepPillSelect
+              prefix="Teacher"
+              value={filterTeacher}
+              isFiltered={Boolean(filterTeacher)}
+              ariaLabel="Filter by teacher"
+              className="w-full"
+              onChange={(val) => setFilterTeacher(val)}
               options={[
                 { value: '', label: 'All Teachers' },
                 ...teachers.map((t) => ({
@@ -403,13 +413,16 @@ const AdminHomework = () => {
                   label: `${t.firstName} ${t.lastName}`,
                 })),
               ]}
-              value={filterTeacher}
-              onChange={(val) => setFilterTeacher(val)}
-              size="sm"
             />
 
-            <Select
-              placeholder="All Statuses"
+            <DeepPillSelect
+              prefix="Status"
+              value={filterStatus}
+              isFiltered={Boolean(filterStatus)}
+              align="right"
+              ariaLabel="Filter by status"
+              className="w-full"
+              onChange={(val) => setFilterStatus(val)}
               options={[
                 { value: '', label: 'All Statuses' },
                 { value: 'Approved', label: 'Approved' },
@@ -417,9 +430,6 @@ const AdminHomework = () => {
                 { value: 'Pending Incharge', label: 'Pending Incharge' },
                 { value: 'Rejected', label: 'Rejected' },
               ]}
-              value={filterStatus}
-              onChange={(val) => setFilterStatus(val)}
-              size="sm"
             />
           </div>
 
@@ -476,20 +486,24 @@ const AdminHomework = () => {
           {/* Class & Date Filter Bar */}
           <div className="bg-white rounded-[20px] p-4 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <div className="w-full sm:w-48">
-                <Select
-                  label="Select Class"
+              <div className="w-full sm:w-56">
+                <span className="block text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1 ml-1">
+                  Select Class
+                </span>
+                <DeepPillSelect
+                  prefix="Class"
+                  value={consClassId}
+                  ariaLabel="Select class"
+                  className="w-full"
                   options={classes.map((c) => ({
                     value: c._id,
-                    label: c.name,
+                    label: String(c.name || '').replace(/^class\s+/i, '').trim(),
                   }))}
-                  value={consClassId}
                   onChange={(val) => {
                     setConsClassId(val);
                     const selected = classes.find((c) => c._id === val);
                     if (selected) setConsSection(selected.section || '');
                   }}
-                  size="sm"
                 />
               </div>
 

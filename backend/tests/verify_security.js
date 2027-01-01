@@ -44,11 +44,17 @@ const verifySecurity = async () => {
 
         // 3. Verify Error Handler refinement (Invalid CastError)
         console.log('\n[3] Testing Refined Error Handler (Invalid ObjectId)...');
-        // Login first to bypass 'protect' middleware
+        // Login first using env-provided test credentials (never hardcode passwords)
+        const testEmail = process.env.TEST_ADMIN_EMAIL || '';
+        const testPassword = process.env.TEST_ADMIN_PASSWORD || '';
+        if (!testEmail || !testPassword) {
+            console.log('ℹ️  Set TEST_ADMIN_EMAIL and TEST_ADMIN_PASSWORD to run authenticated endpoint check.');
+            return;
+        }
         const loginRes = await fetch(`${BASE_URL}/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: 'admin@lbs.com', password: 'password123' })
+            body: JSON.stringify({ email: testEmail, password: testPassword })
         });
         const loginData = await loginRes.json();
         const token = loginData.data?.token;

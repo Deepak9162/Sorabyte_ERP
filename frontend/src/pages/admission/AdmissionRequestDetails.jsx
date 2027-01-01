@@ -11,19 +11,20 @@ import {
   Users,
   MapPin,
   AlertCircle,
-  Truck,
-  Home,
   FileText,
-  FileSpreadsheet,
   Printer,
-  Calendar,
   Phone,
   Send,
   Eye,
+  Download,
   GraduationCap,
+  CalendarClock,
+  ClipboardList,
+  CheckCircle2,
+  XCircle,
+  FileUp,
 } from "lucide-react";
-import Button from "../../components/ui/Button";
-import Skeleton, { CardSkeleton } from "../../components/ui/Skeleton";
+import { CardSkeleton } from "../../components/ui/Skeleton";
 import ConfirmModal from "../../components/ui/ConfirmModal";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
@@ -34,6 +35,7 @@ import {
 } from "../../lib/queryClient";
 import { cn } from "../../utils/cn";
 import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
+import "./admissionRequestDetails.css";
 
 const AdmissionRequestDetails = () => {
   const { id } = useParams();
@@ -52,8 +54,81 @@ const AdmissionRequestDetails = () => {
   const [commentText, setCommentText] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
 
-  // Document preview modal
+  // Authenticated private document preview state: { url, isPdf, fileName, pathStr }
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [docLoadingPath, setDocLoadingPath] = useState("");
+
+  const resolveAuthorizedDocApiPath = (pathStr = "") => {
+    const raw = String(pathStr || "").trim();
+    if (!raw) return "";
+    if (raw.startsWith("/api/files/")) return raw.replace(/^\/api/, "");
+    if (raw.startsWith("/uploads/students/")) {
+      const fileName = raw.split("/").pop();
+      return `/files/students/${encodeURIComponent(fileName)}`;
+    }
+    if (raw.startsWith("/uploads/private/")) {
+      const fileName = raw.split("/").pop();
+      return `/files/private/${encodeURIComponent(fileName)}`;
+    }
+    return raw;
+  };
+
+  const closePreviewDoc = () => {
+    if (previewDoc?.url && previewDoc.url.startsWith("blob:")) {
+      URL.revokeObjectURL(previewDoc.url);
+    }
+    setPreviewDoc(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewDoc?.url && previewDoc.url.startsWith("blob:")) {
+        URL.revokeObjectURL(previewDoc.url);
+      }
+    };
+  }, [previewDoc]);
+
+  const handleOpenDoc = async (pathStr, fileName, mode = "preview") => {
+    const isRemote = /^https?:\/\//i.test(String(pathStr || ""));
+    const isPdf = String(fileName || pathStr || "").toLowerCase().endsWith(".pdf");
+
+    if (isRemote) {
+      if (mode === "download") {
+        window.open(pathStr, "_blank", "noopener,noreferrer");
+      } else {
+        setPreviewDoc({ url: pathStr, isPdf, fileName, pathStr });
+      }
+      return;
+    }
+
+    const apiPath = resolveAuthorizedDocApiPath(pathStr);
+    setDocLoadingPath(pathStr);
+    try {
+      const res = await api.get(apiPath, { responseType: "blob" });
+      const blob = res.data;
+      const mimeType = isPdf ? "application/pdf" : blob.type || "application/octet-stream";
+      const objectUrl = URL.createObjectURL(new Blob([blob], { type: mimeType }));
+
+      if (mode === "download") {
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = fileName || "document";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      } else {
+        if (previewDoc?.url && previewDoc.url.startsWith("blob:")) {
+          URL.revokeObjectURL(previewDoc.url);
+        }
+        setPreviewDoc({ url: objectUrl, isPdf, fileName, pathStr });
+      }
+    } catch {
+      addToast("Unable to access document. Please verify your permissions.", "error");
+    } finally {
+      setDocLoadingPath("");
+    }
+  };
 
   // Derive API host for building absolute media URLs
   const apiHost = api.defaults.baseURL
@@ -495,618 +570,633 @@ const AdmissionRequestDetails = () => {
     }
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusClass = (status) => {
     switch (status) {
       case "Draft":
-        return "bg-gray-100 text-gray-700 border-gray-200";
+        return "ard-status-badge--draft";
       case "Submitted":
-        return "bg-blue-50 text-blue-700 border-blue-150";
+        return "ard-status-badge--submitted";
       case "Under Review":
-        return "bg-amber-50 text-amber-700 border-amber-150";
+        return "ard-status-badge--review";
       case "Approved":
-        return "bg-emerald-50 text-emerald-700 border-emerald-150";
+        return "ard-status-badge--approved";
       case "Rejected":
-        return "bg-rose-50 text-rose-700 border-rose-150";
+        return "ard-status-badge--rejected";
       default:
-        return "bg-gray-100 text-gray-700";
+        return "ard-status-badge--draft";
     }
+  };
+
+  const getTimelineMeta = (action = "") => {
+    const a = String(action).toLowerCase();
+    if (a.includes("approv")) return { mod: "ard-tl-dot--approved", Icon: CheckCircle2 };
+    if (a.includes("reject")) return { mod: "ard-tl-dot--rejected", Icon: XCircle };
+    if (a.includes("review") || a.includes("pending")) return { mod: "ard-tl-dot--pending", Icon: Clock };
+    return { mod: "", Icon: CalendarClock };
+  };
+
+  const formatRemarkMatch = (regex, fallback) => {
+    const match = request?.additionalNotes?.remarks?.match(regex);
+    return match ? match[1] : fallback;
   };
 
   if (loading || !request) {
     return <CardSkeleton />;
   }
 
+  const timelineList = Array.isArray(request.timeline) ? request.timeline : [];
+  const workflowEvents = timelineList.filter((t) => t.action !== "CommentAdded");
+  const commentEvents = timelineList.filter((t) => t.action === "CommentAdded");
+  const documentEntries = Object.entries(request.documents || {}).filter(([, val]) => Boolean(val));
+
+  const academicSession = formatRemarkMatch(/Academic Session:\s*([^\s|]+)/, "N/A");
+  const admissionDate = formatRemarkMatch(/Admission Date:\s*([^\s|]+)/, formatDateString(request.createdAt) || "N/A");
+  const feeDiscount = (() => {
+    const match = request?.additionalNotes?.remarks?.match(/Discount:\s*(\d+)%/);
+    return match ? `${match[1]}%` : "0%";
+  })();
+  const formattedDob = request.studentInfo?.dob
+    ? new Date(request.studentInfo.dob).toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      })
+    : "Not Provided";
 
   return (
-    <div className="space-y-8 print:p-0 print:space-y-4">
-      {/* Header section (Non-printable actions) */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 sm:p-8 rounded-[2rem] border border-gray-200 shadow-sm print:hidden">
-        <div className="flex flex-col gap-1">
+    <div className="ard-page print:p-0">
+      {/* 1. Application Header (Full Width) */}
+      <header className="ard-header print:hidden">
+        <div className="ard-header-left">
           <button
+            type="button"
             onClick={() => navigate("/admissions/requests")}
-            className="text-xs font-black text-gray-400 hover:text-gray-600 flex items-center gap-1.5 uppercase tracking-widest transition-colors mb-2"
+            className="ard-back-btn"
           >
-            <ArrowLeft size={16} /> Back to Registry
+            <ArrowLeft size={14} /> Back to Registry
           </button>
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
-              Application Dossier
-            </h2>
-            <span
-              className={cn(
-                "px-3 py-1 rounded-full text-xs font-black tracking-wide border",
-                getStatusBadge(request.status),
-              )}
-            >
+
+          <div className="ard-title-row">
+            <h2 className="ard-title">Application Dossier</h2>
+            <span className={cn("ard-status-badge", getStatusClass(request.status))}>
               {request.status}
             </span>
           </div>
-          <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest mt-1">
-            Application ID: {request._id}
+
+          <p className="ard-app-id">
+            Application ID: <span>{request._id}</span>
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 w-full md:w-auto">
-          <Button
-            variant="secondary"
+        <div className="ard-header-actions">
+          <button
+            type="button"
             onClick={handlePrint}
-            className="rounded-xl px-4 py-2.5 flex items-center justify-center gap-1.5 border border-gray-200 text-xs uppercase font-black tracking-widest"
+            className="ard-btn ard-btn--secondary ard-btn--print"
           >
-            <Printer size={16} /> Print Application
-          </Button>
+            <Printer size={15} />
+            <span>Print Application</span>
+          </button>
 
-          {/* Admin Review Actions */}
           {user.role === "admin" && request.status !== "Approved" && (
             <>
               {request.status !== "Under Review" && (
-                <Button
-                  variant="secondary"
+                <button
+                  type="button"
                   onClick={() =>
                     handleReviewAction(
                       "Under Review",
                       "Administrator started reviewing",
                     )
                   }
-                  className="rounded-xl px-4 py-2.5 text-xs uppercase font-black tracking-widest border border-amber-200 hover:bg-amber-50 text-amber-700"
+                  className="ard-btn ard-btn--amber"
                 >
                   Mark Under Review
-                </Button>
+                </button>
               )}
-              <Button
+              <button
+                type="button"
                 onClick={() => setIsApproveOpen(true)}
-                className="rounded-xl px-4 py-2.5 text-xs uppercase font-black tracking-widest bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1"
+                className="ard-btn ard-btn--approve"
               >
-                <Check size={16} /> Approve
-              </Button>
-              <Button
+                <Check size={15} />
+                <span>Approve</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsRejectOpen(true)}
-                className="rounded-xl px-4 py-2.5 text-xs uppercase font-black tracking-widest bg-rose-600 hover:bg-rose-700 flex items-center gap-1"
+                className="ard-btn ard-btn--reject"
               >
-                <X size={16} /> Reject
-              </Button>
+                <X size={15} />
+                <span>Reject</span>
+              </button>
             </>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Printable Sheet Wrapper */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left 2 Columns: Application Data */}
-        <div className="lg:col-span-2 space-y-8 print:w-full">
-          {/* Section 1: Student Details */}
-          <div className="bg-white p-6 sm:p-10 rounded-[2.5rem] border border-gray-200 shadow-sm space-y-6 relative overflow-hidden">
-            {/* Stamp decoration */}
-            <div className="absolute right-6 top-6 w-24 h-24 border-4 border-dashed border-indigo-100 rounded-full flex items-center justify-center -rotate-12 select-none pointer-events-none">
-              <span className="text-[10px] font-black text-indigo-200 uppercase tracking-widest">
-                Sorabyte ERP
+      {/* 2. Balanced Overview Row: Student Dossier | Metadata | Workflow Timeline */}
+      <div className="ard-overview-grid">
+        {/* Student Dossier */}
+        <section className="ard-card ard-card--student">
+          <div className="ard-card-head">
+            <h3 className="ard-card-title">
+              <span className="ard-card-title-icon">
+                <User size={16} />
+              </span>
+              <span>1. Student Dossier</span>
+            </h3>
+            <span className="ard-card-count">
+              Class {request.studentInfo?.admissionClass || "N/A"} - {request.studentInfo?.section || "N/A"}
+            </span>
+          </div>
+
+          <div className="ard-identity">
+            <div className="ard-photo-frame">
+              {request.studentInfo?.studentPhoto ? (
+                <img
+                  src={`${apiHost}${request.studentInfo.studentPhoto}`}
+                  alt={request.studentInfo?.fullName || "Student Photo"}
+                />
+              ) : (
+                <User size={34} strokeWidth={1.6} />
+              )}
+            </div>
+
+            <div className="ard-identity-info">
+              <h4 className="ard-student-name">
+                {request.studentInfo?.fullName || "Not Provided"}
+              </h4>
+
+              <div className="ard-identity-grid">
+                <div className="ard-field">
+                  <span className="ard-field-label">Gender</span>
+                  <p className="ard-field-value">{request.studentInfo?.gender || "N/A"}</p>
+                </div>
+                <div className="ard-field">
+                  <span className="ard-field-label">Date of Birth</span>
+                  <p className="ard-field-value">{formattedDob}</p>
+                </div>
+                <div className="ard-field">
+                  <span className="ard-field-label">Admission Target</span>
+                  <p className="ard-field-value ard-field-value--accent">
+                    Class {request.studentInfo?.admissionClass || "N/A"} - {request.studentInfo?.section || "N/A"}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="ard-field-grid">
+            <div className="ard-field">
+              <span className="ard-field-label">Blood Group</span>
+              <p className={cn("ard-field-value", !request.studentInfo?.bloodGroup && "ard-field-value--muted")}>
+                {request.studentInfo?.bloodGroup || "Not Provided"}
+              </p>
+            </div>
+            <div className="ard-field">
+              <span className="ard-field-label">Category / Caste</span>
+              <p className="ard-field-value">
+                {request.studentInfo?.category || "Not Provided"}
+              </p>
+            </div>
+            <div className="ard-field">
+              <span className="ard-field-label">Personal Phone</span>
+              <p className={cn("ard-field-value", !request.parentInfo?.phone && "ard-field-value--muted")}>
+                {request.parentInfo?.phone || "Not Provided"}
+              </p>
+            </div>
+            <div className="ard-field">
+              <span className="ard-field-label">Personal Email</span>
+              <p className={cn("ard-field-value", !request.parentInfo?.email && "ard-field-value--muted")}>
+                {request.parentInfo?.email || "Not Provided"}
+              </p>
+            </div>
+            <div className="ard-field">
+              <span className="ard-field-label">Aadhaar Card Number</span>
+              <p className={cn("ard-field-value", !request.studentInfo?.aadhar && "ard-field-value--muted")}>
+                {request.studentInfo?.aadhar || "Not Provided"}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Application Metadata */}
+        <aside className="ard-card print:hidden">
+          <div className="ard-card-head">
+            <h3 className="ard-card-title">
+              <span className="ard-card-title-icon">
+                <ClipboardList size={16} />
+              </span>
+              <span>Application Metadata</span>
+            </h3>
+          </div>
+
+          <div className="ard-meta-list">
+            <div className="ard-meta-row">
+              <span className="ard-meta-k">Created By</span>
+              <span className="ard-meta-v">{request.createdBy?.name || "System"}</span>
+            </div>
+            <div className="ard-meta-row">
+              <span className="ard-meta-k">Role</span>
+              <span className="ard-meta-v capitalize">{request.createdBy?.role || "N/A"}</span>
+            </div>
+            {request.submittedAt && (
+              <>
+                <div className="ard-meta-row">
+                  <span className="ard-meta-k">Submitted By</span>
+                  <span className="ard-meta-v">
+                    {request.submittedBy?.name || request.createdBy?.name || "System"}
+                  </span>
+                </div>
+                <div className="ard-meta-row">
+                  <span className="ard-meta-k">Submitter Role</span>
+                  <span className="ard-meta-v capitalize">
+                    {request.submittedBy?.role || request.createdBy?.role || "User"}
+                  </span>
+                </div>
+              </>
+            )}
+            <div className="ard-meta-row">
+              <span className="ard-meta-k">Created Date</span>
+              <span className="ard-meta-v">
+                {new Date(request.createdAt).toLocaleDateString("en-IN", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
               </span>
             </div>
-
-            <h3 className="text-base font-black text-gray-900 border-b border-gray-100 pb-3 flex items-center gap-2">
-              <User size={18} className="text-indigo-600" />
-              1. Student Dossier
-            </h3>
-
-            <div className="flex flex-col sm:flex-row gap-8 items-start">
-              {/* Photo Preview */}
-              <div className="w-32 h-32 bg-gray-50 border border-gray-200 rounded-2xl overflow-hidden flex items-center justify-center flex-shrink-0">
-                {request.studentInfo?.studentPhoto ? (
-                  <img
-                    src={`${apiHost}${request.studentInfo.studentPhoto}`}
-                    alt="Student Photo"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="text-gray-300 w-16 h-16" />
-                )}
-              </div>
-
-              {/* Basic Fields */}
-              <div className="grid grid-cols-2 gap-x-6 gap-y-4 flex-1">
-                <div>
-                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                    Full Name
-                  </span>
-                  <p className="text-sm font-black text-gray-900">
-                    {request.studentInfo?.fullName}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                    Gender
-                  </span>
-                  <p className="text-sm font-bold text-gray-700">
-                    {request.studentInfo?.gender}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                    Date of Birth
-                  </span>
-                  <p className="text-sm font-semibold text-gray-700">
-                    {request.studentInfo?.dob
-                      ? new Date(request.studentInfo.dob).toLocaleDateString(
-                          [],
-                          { month: "long", day: "numeric", year: "numeric" },
-                        )
-                      : "N/A"}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                    Admission Target
-                  </span>
-                  <p className="text-sm font-black text-indigo-600">
-                    Class {request.studentInfo?.admissionClass} -{" "}
-                    {request.studentInfo?.section}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-4 border-t border-gray-50">
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Blood Group
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {request.studentInfo?.bloodGroup || "Unknown"}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Category / Cast
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {request.studentInfo?.category || "General"}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Personal Email
-                </span>
-                <p className="text-xs font-semibold text-gray-700 truncate">
-                  {request.parentInfo?.email || "N/A"}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Personal Phone
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {request.parentInfo?.phone || "N/A"}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 pt-4 border-t border-gray-50">
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Aadhaar Card Number
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {request.studentInfo?.aadhar || "Not Provided"}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Parent details & Address */}
-          <div className="bg-white p-6 sm:p-10 rounded-[2.5rem] border border-gray-200 shadow-sm space-y-6">
-            <h3 className="text-base font-black text-gray-900 border-b border-gray-100 pb-3 flex items-center gap-2">
-              <Users size={18} className="text-indigo-600" />
-              2. Parent & Residential Address Dossier
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Father's Name
-                </span>
-                <p className="text-sm font-black text-gray-900">
-                  {request.parentInfo?.fatherName}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Mother's Name
-                </span>
-                <p className="text-sm font-black text-gray-900">
-                  {request.parentInfo?.motherName}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Emergency Contact Phone
-                </span>
-                <p className="text-sm font-black text-rose-600">
-                  {request.emergencyContact?.phone}
-                </p>
-              </div>
-            </div>
-
-            <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest pt-4 border-t border-gray-50 flex items-center gap-1.5">
-              <MapPin size={14} className="text-indigo-600" /> Address Details
-            </h4>
-            <div className="grid grid-cols-1 gap-6">
-              <div className="p-4 bg-gray-55/35 border border-gray-150 rounded-2xl">
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Residential Address
-                </span>
-                <p className="text-xs font-semibold text-gray-700 mt-1 leading-relaxed">
-                  {request.address?.currentAddress || "Not Provided"}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: Academic Alignment & Facilities */}
-          <div className="bg-white p-6 sm:p-10 rounded-[2.5rem] border border-gray-200 shadow-sm space-y-6">
-            <h3 className="text-base font-black text-gray-900 border-b border-gray-100 pb-3 flex items-center gap-2">
-              <GraduationCap size={18} className="text-indigo-600" />
-              3. Academic, Hostel & Logistics Dossier
-            </h3>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Academic Session
-                </span>
-                <p className="text-sm font-black text-gray-900">
-                  {(() => {
-                    const match = request.additionalNotes?.remarks?.match(
-                      /Academic Session:\s*([^\s|]+)/,
-                    );
-                    return match ? match[1] : "2026-2027";
-                  })()}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Transport Mode
-                </span>
-                <p className="text-sm font-semibold text-gray-700">
-                  {request.transport?.busRequired ? "School Bus" : "Private"}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Hostel Accommodations
-                </span>
-                <p className="text-sm font-semibold text-gray-700">
-                  {request.hostel?.hostelRequired ? "Required" : "Not Required"}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Previous School Details
-                </span>
-                <p className="text-sm font-semibold text-gray-700">
-                  {request.studentInfo?.previousSchool || "None"}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-4 border-t border-gray-50">
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Admission Date
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {(() => {
-                    const match = request.additionalNotes?.remarks?.match(
-                      /Admission Date:\s*([^\s|]+)/,
-                    );
-                    return match
-                      ? match[1]
-                      : formatDateString(request.createdAt);
-                  })()}
-                </p>
-              </div>
-              <div>
-                <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                  Fee Discount
-                </span>
-                <p className="text-xs font-semibold text-gray-700">
-                  {(() => {
-                    const match =
-                      request.additionalNotes?.remarks?.match(
-                        /Discount:\s*(\d+)%/,
-                      );
-                    return match ? `${match[1]}%` : "0%";
-                  })()}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 5: Document Uploads & Previews */}
-          <div className="bg-white p-6 sm:p-10 rounded-[2.5rem] border border-gray-200 shadow-sm space-y-6 print:hidden">
-            <h3 className="text-base font-black text-gray-900 border-b border-gray-100 pb-3">
-              4. Uploaded Documentation
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {Object.keys(request.documents || {}).map((key) => {
-                const pathStr = request.documents[key];
-                if (!pathStr) return null;
-                const fileName = pathStr.split("/").pop();
-                return (
-                  <div
-                    key={key}
-                    className="p-4 bg-gray-50 border border-gray-100 rounded-2xl flex items-center justify-between gap-4"
-                  >
-                    <div className="truncate">
-                      <p className="text-[10px] font-black text-indigo-600 uppercase tracking-wide">
-                        {key.replace(/([A-Z])/g, " $1")}
-                      </p>
-                      <p
-                        className="text-xs text-gray-600 font-semibold truncate mt-0.5"
-                        title={fileName}
-                      >
-                        {fileName}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setPreviewDoc(`${apiHost}${pathStr}`)}
-                      className="bg-white hover:bg-indigo-50 border border-gray-150 hover:border-indigo-100 p-2.5 rounded-xl text-gray-400 hover:text-indigo-600 transition-all flex-shrink-0"
-                      title="Preview Document"
-                    >
-                      <Eye size={16} />
-                    </button>
-                  </div>
-                );
-              })}
-              {Object.values(request.documents || {}).filter(Boolean).length ===
-                0 && (
-                <p className="text-xs font-semibold text-gray-400 col-span-2 py-4">
-                  No documents were uploaded with this request.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Section 6: In-App Comments (Discussion Board) */}
-          <div className="bg-white p-6 sm:p-10 rounded-[2.5rem] border border-gray-200 shadow-sm space-y-6 print:hidden">
-            <h3 className="text-base font-black text-gray-900 border-b border-gray-100 pb-3 flex items-center gap-2">
-              <MessageSquare size={18} className="text-indigo-600" />
-              5. Discussion & Review Comments
-            </h3>
-
-            {/* Previous Comments list */}
-            <div className="space-y-4 max-h-80 overflow-y-auto custom-scrollbar pr-2">
-              {request.timeline
-                .filter((t) => t.action === "CommentAdded")
-                .map((t, idx) => (
-                  <div
-                    key={idx}
-                    className="p-4 rounded-3xl border border-gray-100 space-y-1 relative bg-gray-55/20"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-gray-900">
-                        {t.performedByName}
-                      </span>
-                      <span className="text-[9px] text-gray-400 font-bold">
-                        {new Date(t.timestamp).toLocaleDateString()}{" "}
-                        {new Date(t.timestamp).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-600 font-semibold leading-relaxed">
-                      {t.notes}
-                    </p>
-                  </div>
-                ))}
-              {request.timeline.filter((t) => t.action === "CommentAdded")
-                .length === 0 && (
-                <p className="text-xs font-bold text-gray-400 py-6 text-center">
-                  No comments posted yet. Start the discussion below.
-                </p>
-              )}
-            </div>
-
-            {/* Add Comment form */}
-            <form onSubmit={handleAddComment} className="flex gap-4">
-              <input
-                type="text"
-                placeholder="Type internal comment or request information..."
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                className="flex-1 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-2xl px-4 py-3 outline-none focus:bg-white focus:border-indigo-600 transition-all font-semibold"
-              />
-              <Button
-                type="submit"
-                disabled={submittingComment || !commentText.trim()}
-                className="rounded-2xl px-4 py-3 shadow-md shadow-indigo-100 flex items-center gap-1.5 shrink-0"
-              >
-                <Send size={16} /> Send
-              </Button>
-            </form>
-          </div>
-        </div>
-
-        {/* Right 1 Column: Summary, timeline, notes */}
-        <div className="space-y-8 print:hidden">
-          {/* Details Sidebar card */}
-          <div className="bg-white p-6 sm:p-8 rounded-[2rem] border border-gray-200 shadow-sm space-y-4">
-            <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">
-              Metadata
-            </h4>
-            <div className="space-y-3 font-semibold text-xs text-gray-600">
-              <div className="flex justify-between">
-                <span>Created By:</span>
-                <span className="font-bold text-gray-900">
-                  {request.createdBy?.name || "System"}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>Role:</span>
-                <span className="font-bold text-gray-900 capitalize">
-                  {request.createdBy?.role}
-                </span>
-              </div>
-              {request.submittedAt && (
-                <>
-                  <div className="flex justify-between">
-                    <span>Submitted By:</span>
-                    <span className="font-bold text-gray-900">
-                      {request.submittedBy?.name || request.createdBy?.name || "System"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Submitter Role:</span>
-                    <span className="font-bold text-gray-900 capitalize">
-                      {request.submittedBy?.role || request.createdBy?.role || "User"}
-                    </span>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-between">
-                <span>Created Date:</span>
-                <span className="font-bold text-gray-900">
-                  {new Date(request.createdAt).toLocaleDateString([], {
+            {request.submittedAt && (
+              <div className="ard-meta-row">
+                <span className="ard-meta-k">Submitted At</span>
+                <span className="ard-meta-v">
+                  {new Date(request.submittedAt).toLocaleDateString("en-IN", {
                     month: "short",
                     day: "numeric",
                     year: "numeric",
                   })}
                 </span>
               </div>
-              {request.submittedAt && (
-                <div className="flex justify-between">
-                  <span>Submitted At:</span>
-                  <span className="font-bold text-gray-900">
-                    {new Date(request.submittedAt).toLocaleDateString([], {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                </div>
-              )}
-              {request.status === "Approved" && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Approved By:</span>
-                  <span className="font-black">
-                    {request.approvedBy?.name || "Admin"}
-                  </span>
-                </div>
-              )}
-              {request.status === "Rejected" && (
-                <div className="flex justify-between text-rose-700">
-                  <span>Rejected By:</span>
-                  <span className="font-black">
-                    {request.rejectedBy?.name || "Admin"}
-                  </span>
-                </div>
-              )}
-            </div>
-            {request.reviewNotes && (
-              <div className="p-4 bg-amber-50/50 border border-amber-100 rounded-2xl mt-4">
-                <span className="text-[9px] font-black text-amber-800 uppercase tracking-widest flex items-center gap-1">
-                  <AlertCircle size={10} /> Admin Remarks
-                </span>
-                <p className="text-xs text-amber-900 font-semibold mt-1 leading-relaxed">
-                  {request.reviewNotes}
-                </p>
+            )}
+            {request.status === "Approved" && (
+              <div className="ard-meta-row ard-meta-row--approved">
+                <span className="ard-meta-k">Approved By</span>
+                <span className="ard-meta-v">{request.approvedBy?.name || "Admin"}</span>
+              </div>
+            )}
+            {request.status === "Rejected" && (
+              <div className="ard-meta-row ard-meta-row--rejected">
+                <span className="ard-meta-k">Rejected By</span>
+                <span className="ard-meta-v">{request.rejectedBy?.name || "Admin"}</span>
               </div>
             )}
           </div>
 
-          {/* Timeline / Audit Logs */}
-          <div className="bg-white p-6 sm:p-8 rounded-[2rem] border border-gray-200 shadow-sm space-y-6">
-            <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">
-              Workflow Timeline
-            </h4>
+          {request.reviewNotes && (
+            <div className="ard-remarks-box">
+              <span className="ard-remarks-label">
+                <AlertCircle size={12} /> Admin Remarks
+              </span>
+              <p className="ard-remarks-text">{request.reviewNotes}</p>
+            </div>
+          )}
+        </aside>
 
-            <div className="relative border-l border-gray-150 pl-5 space-y-6">
-              {request.timeline
-                .filter((t) => t.action !== "CommentAdded")
-                .map((t, idx) => (
-                  <div key={idx} className="relative">
-                    {/* Circle icon */}
-                    <span className="absolute -left-[27px] top-0.5 bg-white border-2 border-indigo-600 rounded-full w-3.5 h-3.5 flex items-center justify-center" />
-                    <div>
-                      <h5 className="text-xs font-black text-gray-900 uppercase tracking-wide">
-                        {t.action}
-                      </h5>
-                      <p className="text-[10px] text-gray-400 font-bold mt-0.5">
-                        {t.performedByName}
-                      </p>
-                      <p className="text-[10px] text-gray-500 font-semibold mt-1 leading-relaxed">
-                        {t.notes}
-                      </p>
-                      <span className="text-[9px] text-gray-400 mt-1 block">
-                        {new Date(t.timestamp).toLocaleDateString([], {
+        {/* Workflow Timeline */}
+        <aside className="ard-card print:hidden">
+          <div className="ard-card-head">
+            <h3 className="ard-card-title">
+              <span className="ard-card-title-icon">
+                <Clock size={16} />
+              </span>
+              <span>Workflow Timeline</span>
+            </h3>
+            <span className="ard-card-count">{workflowEvents.length}</span>
+          </div>
+
+          {workflowEvents.length === 0 ? (
+            <div className="ard-empty-inline">
+              <Clock size={15} />
+              <span>No workflow events recorded yet.</span>
+            </div>
+          ) : (
+            <div className="ard-timeline">
+              {workflowEvents.map((t, idx) => {
+                const { mod, Icon } = getTimelineMeta(t.action);
+                return (
+                  <div key={idx} className="ard-tl-item">
+                    <span className={cn("ard-tl-dot", mod)}>
+                      <Icon size={11} strokeWidth={2.4} />
+                    </span>
+                    <h5 className="ard-tl-title">{t.action}</h5>
+                    {t.performedByName && (
+                      <p className="ard-tl-actor">{t.performedByName}</p>
+                    )}
+                    {t.notes && <p className="ard-tl-note">{t.notes}</p>}
+                    {t.timestamp && (
+                      <span className="ard-tl-time">
+                        <Clock size={10} />
+                        {new Date(t.timestamp).toLocaleDateString("en-IN", {
                           month: "short",
                           day: "numeric",
+                          year: "numeric",
                         })}{" "}
                         at{" "}
-                        {new Date(t.timestamp).toLocaleTimeString([], {
+                        {new Date(t.timestamp).toLocaleTimeString("en-IN", {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
                       </span>
-                    </div>
+                    )}
                   </div>
-                ))}
+                );
+              })}
             </div>
+          )}
+        </aside>
+      </div>
+
+      {/* 3. Parent & Residential Address Dossier (Full Width) */}
+      <section className="ard-card">
+        <div className="ard-card-head">
+          <h3 className="ard-card-title">
+            <span className="ard-card-title-icon">
+              <Users size={16} />
+            </span>
+            <span>2. Parent &amp; Residential Address Dossier</span>
+          </h3>
+        </div>
+
+        <div className="ard-field-grid ard-field-grid--3">
+          <div className="ard-field">
+            <span className="ard-field-label">Father&apos;s Name</span>
+            <p className="ard-field-value ard-field-value--strong">
+              {request.parentInfo?.fatherName || "Not Provided"}
+            </p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Mother&apos;s Name</span>
+            <p className="ard-field-value ard-field-value--strong">
+              {request.parentInfo?.motherName || "Not Provided"}
+            </p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Emergency Contact Phone</span>
+            {request.emergencyContact?.phone ? (
+              <p className="ard-field-value--emergency">
+                <Phone size={13} />
+                {request.emergencyContact.phone}
+              </p>
+            ) : (
+              <p className="ard-field-value ard-field-value--muted">Not Provided</p>
+            )}
           </div>
         </div>
-      </div>
+
+        <div className="ard-address-box">
+          <MapPin size={16} className="ard-address-icon" />
+          <div className="min-w-0 flex-1">
+            <span className="ard-field-label">Residential Address</span>
+            <p className="ard-address-text">
+              {request.address?.currentAddress || "Not Provided"}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Academic, Hostel & Logistics Dossier (Full Width) */}
+      <section className="ard-card">
+        <div className="ard-card-head">
+          <h3 className="ard-card-title">
+            <span className="ard-card-title-icon">
+              <GraduationCap size={16} />
+            </span>
+            <span>3. Academic, Hostel &amp; Logistics Dossier</span>
+          </h3>
+        </div>
+
+        <div className="ard-field-grid ard-field-grid--3">
+          <div className="ard-field">
+            <span className="ard-field-label">Academic Session</span>
+            <p className="ard-field-value ard-field-value--strong">{academicSession}</p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Transport Mode</span>
+            <p className="ard-field-value">
+              {request.transport?.busRequired ? "School Bus" : "Private"}
+            </p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Hostel Accommodation</span>
+            <p className="ard-field-value">
+              {request.hostel?.hostelRequired ? "Required" : "Not Required"}
+            </p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Previous School Details</span>
+            <p className={cn("ard-field-value", !request.studentInfo?.previousSchool && "ard-field-value--muted")}>
+              {request.studentInfo?.previousSchool || "Not Provided"}
+            </p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Admission Date</span>
+            <p className="ard-field-value">{admissionDate}</p>
+          </div>
+          <div className="ard-field">
+            <span className="ard-field-label">Fee Discount</span>
+            <p className="ard-field-value ard-field-value--accent">{feeDiscount}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Uploaded Documentation (Full Width) */}
+      <section className="ard-card print:hidden">
+        <div className="ard-card-head">
+          <h3 className="ard-card-title">
+            <span className="ard-card-title-icon">
+              <FileUp size={16} />
+            </span>
+            <span>4. Uploaded Documentation</span>
+          </h3>
+          <span className="ard-card-count">{documentEntries.length}</span>
+        </div>
+
+        {documentEntries.length === 0 ? (
+          <div className="ard-empty-inline">
+            <FileText size={16} />
+            <span>No documents were uploaded with this request.</span>
+          </div>
+        ) : (
+          <div className="ard-docs-grid">
+            {documentEntries.map(([key, pathStr]) => {
+              const fileName = String(pathStr).split("/").pop() || key;
+              const ext = fileName.includes(".") ? fileName.split(".").pop().toUpperCase() : "FILE";
+              const isLoadingDoc = docLoadingPath === pathStr;
+              return (
+                <div key={key} className="ard-doc-item">
+                  <div className="ard-doc-left">
+                    <span className="ard-doc-ico">
+                      <FileText size={18} />
+                    </span>
+                    <div className="ard-doc-info">
+                      <p className="ard-doc-type">
+                        {key.replace(/([A-Z])/g, " $1").trim()}
+                      </p>
+                      <p className="ard-doc-meta" title={fileName}>
+                        {ext} · {fileName}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="ard-doc-actions">
+                    <button
+                      type="button"
+                      disabled={isLoadingDoc}
+                      onClick={() => handleOpenDoc(pathStr, fileName, "preview")}
+                      className="ard-icon-btn"
+                      title="Preview Document"
+                      aria-label="Preview Document"
+                    >
+                      <Eye size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLoadingDoc}
+                      onClick={() => handleOpenDoc(pathStr, fileName, "download")}
+                      className="ard-icon-btn"
+                      title="Download Document"
+                      aria-label="Download Document"
+                    >
+                      <Download size={15} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 6. Discussion & Review Comments (Full Width) */}
+      <section className="ard-card print:hidden">
+        <div className="ard-card-head">
+          <h3 className="ard-card-title">
+            <span className="ard-card-title-icon">
+              <MessageSquare size={16} />
+            </span>
+            <span>5. Discussion &amp; Review Comments</span>
+          </h3>
+          <span className="ard-card-count">{commentEvents.length}</span>
+        </div>
+
+        {commentEvents.length === 0 ? (
+          <div className="ard-empty-inline">
+            <MessageSquare size={15} />
+            <span>No comments posted yet. Start the discussion below.</span>
+          </div>
+        ) : (
+          <div className="ard-comments-list custom-scrollbar">
+            {commentEvents.map((t, idx) => (
+              <div key={idx} className="ard-comment-item">
+                <div className="ard-comment-head">
+                  <span className="ard-comment-author">
+                    {t.performedByName || "User"}
+                    {t.performedByRole && (
+                      <span className="ard-comment-role">{t.performedByRole}</span>
+                    )}
+                  </span>
+                  {t.timestamp && (
+                    <span className="ard-comment-time">
+                      {new Date(t.timestamp).toLocaleDateString("en-IN", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}{" "}
+                      ·{" "}
+                      {new Date(t.timestamp).toLocaleTimeString("en-IN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  )}
+                </div>
+                <p className="ard-comment-body">{t.notes}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form onSubmit={handleAddComment} className="ard-comment-form">
+          <input
+            type="text"
+            placeholder="Type internal comment or request information..."
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            className="ard-comment-input"
+          />
+          <button
+            type="submit"
+            disabled={submittingComment || !commentText.trim()}
+            className="ard-btn ard-btn--primary"
+          >
+            <Send size={15} />
+            <span>{submittingComment ? "Sending..." : "Send"}</span>
+          </button>
+        </form>
+      </section>
 
       {/* Document Preview Modal */}
       {previewDoc && (
-        <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-[99] flex items-center justify-center p-4">
-          <div className="bg-white rounded-[2rem] w-full max-w-4xl h-[85vh] flex flex-col shadow-2xl overflow-hidden border border-gray-100 animate-in zoom-in-95 duration-200">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="text-sm font-black text-gray-900 flex items-center gap-1.5">
-                <FileText size={18} className="text-indigo-600" /> Document
-                Preview
+        <div
+          className="ard-modal-backdrop"
+          onClick={closePreviewDoc}
+        >
+          <div
+            className="ard-preview-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Document Preview"
+          >
+            <div className="ard-modal-head">
+              <h3 className="ard-modal-title">
+                <FileText size={17} style={{ color: "var(--accent-indigo)" }} />
+                Document Preview
               </h3>
-              <button
-                onClick={() => setPreviewDoc(null)}
-                className="p-2 hover:bg-gray-50 text-gray-400 hover:text-gray-700 rounded-xl transition-all"
-              >
-                <X size={20} />
-              </button>
+              <div className="ard-doc-actions">
+                <button
+                  type="button"
+                  onClick={() => handleOpenDoc(previewDoc.pathStr, previewDoc.fileName, "download")}
+                  className="ard-icon-btn"
+                  title="Download Document"
+                  aria-label="Download Document"
+                >
+                  <Download size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={closePreviewDoc}
+                  className="ard-icon-btn"
+                  aria-label="Close Preview"
+                >
+                  <X size={17} />
+                </button>
+              </div>
             </div>
-            <div className="flex-1 bg-gray-50 p-4 overflow-hidden">
-              {previewDoc.toLowerCase().endsWith(".pdf") ? (
+            <div className="ard-preview-body">
+              {previewDoc.isPdf ? (
                 <iframe
-                  src={previewDoc}
+                  src={previewDoc.url}
                   title="Document Preview"
-                  className="w-full h-full rounded-2xl border border-gray-200"
+                  className="w-full h-full rounded-xl"
+                  style={{ border: "1px solid var(--border-subtle)" }}
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center overflow-auto">
-                  <img
-                    src={previewDoc}
-                    alt="Document Preview"
-                    className="max-w-full max-h-full rounded-xl object-contain shadow"
-                  />
-                </div>
+                <img
+                  src={previewDoc.url}
+                  alt="Document Preview"
+                  className="max-w-full max-h-full rounded-xl object-contain"
+                />
               )}
             </div>
           </div>
@@ -1132,38 +1222,46 @@ const AdmissionRequestDetails = () => {
 
       {/* Reject Modal */}
       {isRejectOpen && (
-        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
-          <div className="bg-white p-8 rounded-[2.5rem] w-full max-w-md shadow-2xl border border-gray-100 animate-in zoom-in-95 duration-200 space-y-6">
+        <div
+          className="ard-modal-backdrop"
+          onClick={() => setIsRejectOpen(false)}
+        >
+          <div
+            className="ard-reject-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reject Admission Request"
+          >
             <div>
-              <h3 className="text-lg font-black text-gray-900">
+              <h3 className="ard-title" style={{ fontSize: "17px" }}>
                 Reject Admission Request
               </h3>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mt-1">
+              <p className="ard-field-label" style={{ marginTop: "4px" }}>
                 Specify rejection reason below
               </p>
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-gray-700 ml-1">
-                Rejection Reason *
-              </label>
+            <div className="ard-field" style={{ gap: "6px" }}>
+              <label className="ard-field-label">Rejection Reason *</label>
               <textarea
                 placeholder="Specify reason (e.g. Invalid documents, missing details...)"
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                className="w-full bg-white border border-gray-200 text-gray-900 text-sm rounded-2xl p-3 outline-none focus:border-indigo-600 h-24 font-semibold"
+                className="ard-reject-textarea"
               />
             </div>
 
-            <div className="flex gap-3 justify-end">
-              <Button
-                variant="secondary"
+            <div className="flex gap-2.5 justify-end flex-wrap">
+              <button
+                type="button"
                 onClick={() => setIsRejectOpen(false)}
-                className="rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest border border-gray-205"
+                className="ard-btn ard-btn--secondary"
               >
                 Cancel
-              </Button>
-              <Button
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   if (!rejectReason.trim()) {
                     addToast("Please provide a rejection reason", "error");
@@ -1172,10 +1270,10 @@ const AdmissionRequestDetails = () => {
                   setIsRejectOpen(false);
                   handleReviewAction("Rejected", rejectReason);
                 }}
-                className="rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest bg-rose-600 hover:bg-rose-700"
+                className="ard-btn ard-btn--reject"
               >
                 Reject Request
-              </Button>
+              </button>
             </div>
           </div>
         </div>

@@ -5,7 +5,16 @@
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
+
+const credentialResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many password reset requests. Please try again later.' },
+});
 const { 
   createClass,
   updateClass,
@@ -25,6 +34,10 @@ const {
   getAttendanceAnalytics
 } = require('../controllers/adminController');
 const { protect, authorize, isAdmin } = require('../middleware/auth');
+const {
+  requireClassReadAccess,
+  requireStudentReadAccess,
+} = require('../middleware/authPolicy');
 
 // Apply protection to all routes
 router.use(protect);
@@ -50,17 +63,17 @@ router.delete('/classes/:id', adminOnly, deleteClass);
 router.get('/classes/:classId/students', sharedAccess, getStudentsByClass);
 router.get('/classes/:id/summary', adminOnly, getClassSummary);
 
-// Resource creation routes
+// Resource creation routes (Admin only — teachers must use admission requests workflow)
 router.post('/teachers', adminOnly, createTeacher);
-router.post('/students', sharedAccess, createStudent); // Allow teachers to enroll students
+router.post('/students', adminOnly, createStudent);
 
 // Staff credentials management (Admin only)
 router.get('/staff-credentials', adminOnly, getStaffCredentials);
-router.post('/staff-credentials/reset-password', adminOnly, resetStaffPassword);
+router.post('/staff-credentials/reset-password', adminOnly, credentialResetLimiter, resetStaffPassword);
 
-// Analytics routes
-router.get('/attendance/class/:classId', getClassAttendanceReport);
-router.get('/attendance/student/:studentId', getStudentAttendanceReport);
-router.get('/attendance/analysis/student/:studentId', getStudentAttendanceAnalysis);
+// Analytics routes (Admin or assigned Class/Subject Teacher only)
+router.get('/attendance/class/:classId', requireClassReadAccess('classId', 'params'), getClassAttendanceReport);
+router.get('/attendance/student/:studentId', requireStudentReadAccess('studentId'), getStudentAttendanceReport);
+router.get('/attendance/analysis/student/:studentId', requireStudentReadAccess('studentId'), getStudentAttendanceAnalysis);
 
 module.exports = router;

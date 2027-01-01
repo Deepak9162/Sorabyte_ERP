@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   Plus,
   Search,
   Eye,
-  Filter,
-  Calendar,
   Clock,
   CheckCircle2,
   XCircle,
@@ -16,9 +14,11 @@ import {
   Send,
   FileText,
   UserCheck,
+  ChevronDown,
+  Check,
+  X,
 } from "lucide-react";
-import Button from "../../components/ui/Button";
-import Skeleton, { TableSkeleton } from "../../components/ui/Skeleton";
+import { TableSkeleton } from "../../components/ui/Skeleton";
 import EmptyState from "../../components/ui/EmptyState";
 import ConfirmModal from "../../components/ui/ConfirmModal";
 import { useToast } from "../../context/ToastContext";
@@ -28,6 +28,101 @@ import api from "../../services/api";
 import TeacherAdmissionPortal from "../../components/teacher-portal/TeacherAdmissionPortal";
 import { STALE_TIMES, queryKeys } from "../../lib/queryKeys";
 import { invalidateAdmissionQueries } from "../../lib/queryClient";
+import "./admissionRequestList.css";
+
+const formatClassLabel = (admissionClass = "", section = "") => {
+  const raw = String(admissionClass || "").trim();
+  if (!raw) return { primary: "—", section: "", showSection: false };
+  const cleaned = raw.replace(/^class\s+/i, "").trim();
+  const formatted = `Class ${cleaned}`;
+  const sec = String(section || "").trim();
+  const alreadyHasSection =
+    !sec ||
+    new RegExp(`[-\\s]${sec}$`, "i").test(cleaned) ||
+    cleaned.toUpperCase() === sec.toUpperCase();
+  return {
+    primary: formatted,
+    section: sec,
+    showSection: !alreadyHasSection,
+  };
+};
+
+const FilterPillDropdown = ({
+  prefix,
+  value,
+  options,
+  onChange,
+  isFiltered = false,
+  ariaLabel,
+}) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const activeOpt = options.find((opt) => opt.value === value) || options[0];
+
+  return (
+    <div className="arl-dd-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={cn(
+          "arl-dd-trigger",
+          open && "is-open",
+          isFiltered && "is-filtered",
+        )}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel || prefix}
+      >
+        <span className="arl-dd-prefix">{prefix}:</span>
+        <span className="arl-dd-val">{activeOpt?.label}</span>
+        <ChevronDown size={14} className="arl-dd-caret" />
+      </button>
+
+      {open && (
+        <div className="arl-dd-menu custom-scrollbar" role="listbox">
+          {options.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={cn("arl-dd-opt", selected && "is-selected")}
+              >
+                <span>{opt.label}</span>
+                {selected && <Check size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const AdmissionRequestList = () => {
   const { user } = useAuth();
@@ -48,7 +143,6 @@ const AdmissionRequestList = () => {
   // Pagination
   const [page, setPage] = useState(1);
 
-  // Available classes for filters (static list matching school levels)
   const classesList = [
     "Nursery",
     "LKG",
@@ -67,7 +161,6 @@ const AdmissionRequestList = () => {
     "12th",
   ];
 
-  // ── TanStack Query: Cached admission requests & summary stats ──
   const listParams = useMemo(
     () => ({
       page,
@@ -174,6 +267,16 @@ const AdmissionRequestList = () => {
     addToast,
   ]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (appliedSearch !== search) {
+        setPage(1);
+        setAppliedSearch(search);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, appliedSearch]);
+
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
@@ -182,6 +285,21 @@ const AdmissionRequestList = () => {
     } else {
       setAppliedSearch(search);
     }
+  };
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    statusFilter !== "all" ||
+    classFilter !== "all" ||
+    sortBy !== "latest";
+
+  const handleClearFilters = () => {
+    setSearch("");
+    setAppliedSearch("");
+    setStatusFilter("all");
+    setClassFilter("all");
+    setSortBy("latest");
+    setPage(1);
   };
 
   const handleDeleteClick = (req) => {
@@ -237,57 +355,86 @@ const AdmissionRequestList = () => {
   };
 
   const handleDuplicate = (req) => {
-    // Navigate to create new request but passing state to duplicate
     navigate("/admissions/requests/new", { state: { duplicateData: req } });
   };
 
-  const getStatusBadgeClass = (status) => {
+  const getStatusClass = (status) => {
     switch (status) {
       case "Draft":
-        return "bg-gray-100 text-gray-700 border-gray-200";
+        return "arl-status-badge--draft";
       case "Submitted":
-        return "bg-blue-50 text-blue-700 border-blue-100";
+        return "arl-status-badge--submitted";
       case "Under Review":
-        return "bg-amber-50 text-amber-700 border-amber-100";
+        return "arl-status-badge--review";
       case "Approved":
-        return "bg-emerald-50 text-emerald-700 border-emerald-100";
+        return "arl-status-badge--approved";
       case "Rejected":
-        return "bg-rose-50 text-rose-700 border-rose-100";
+        return "arl-status-badge--rejected";
       case "Cancelled":
-        return "bg-purple-50 text-purple-700 border-purple-100";
+        return "arl-status-badge--cancelled";
       default:
-        return "bg-gray-100 text-gray-700 border-gray-200";
+        return "arl-status-badge--draft";
     }
   };
 
   const getStatusIcon = (status) => {
     switch (status) {
       case "Draft":
-        return <FileText size={12} className="inline mr-1" />;
+        return <FileText size={12} />;
       case "Submitted":
-        return <Clock size={12} className="inline mr-1" />;
+        return <Clock size={12} />;
       case "Under Review":
-        return <AlertCircle size={12} className="inline mr-1 animate-pulse" />;
+        return <AlertCircle size={12} />;
       case "Approved":
-        return <CheckCircle2 size={12} className="inline mr-1" />;
+        return <CheckCircle2 size={12} />;
       case "Rejected":
-        return <XCircle size={12} className="inline mr-1" />;
+        return <XCircle size={12} />;
       default:
         return null;
     }
   };
 
+  const statusOptions = [
+    { value: "all", label: "All Statuses" },
+    { value: "Draft", label: "Draft" },
+    { value: "Submitted", label: "Submitted" },
+    { value: "Under Review", label: "Under Review" },
+    { value: "Approved", label: "Approved" },
+    { value: "Rejected", label: "Rejected" },
+  ];
+
+  const classOptions = [
+    { value: "all", label: "All Classes" },
+    ...classesList.map((c) => ({ value: c, label: c })),
+  ];
+
+  const sortOptions = [
+    { value: "latest", label: "Newest" },
+    { value: "oldest", label: "Oldest" },
+    { value: "alphabetical", label: "A–Z" },
+    { value: "status", label: "By Status" },
+  ];
+
   return (
-    <div className="space-y-4 pb-20">
-      {/* Top Action Bar (duplicate heading removed) */}
-      <div className="flex items-center justify-end gap-3">
+    <div className="arl-page">
+      {/* Compact Top Summary & Primary Action */}
+      <div className="arl-head">
+        <div className="arl-head-summary">
+          <p className="arl-head-title">
+            Review, approve and track student admission applications
+          </p>
+          <span className="arl-count-chip">
+            {totalCount} {totalCount === 1 ? "Application" : "Applications"}
+          </span>
+        </div>
+
         {user.role === "teacher" && (
           <button
             type="button"
             onClick={() => navigate("/admissions/requests/new")}
-            className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+            className="arl-new-btn"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
+            <Plus size={16} strokeWidth={2.5} />
             <span>New Request</span>
           </button>
         )}
@@ -295,482 +442,514 @@ const AdmissionRequestList = () => {
           <button
             type="button"
             onClick={() => navigate("/admissions/requests/direct")}
-            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+            className="arl-new-btn"
           >
-            <Plus className="w-4 h-4 stroke-[3]" />
+            <Plus size={16} strokeWidth={2.5} />
             <span>New Admission</span>
           </button>
         )}
       </div>
 
-      {/* Compact Admin Stat Cards */}
+      {/* 4 Interactive Admin Stat Cards */}
       {user.role === "admin" && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+        <div className="arl-stats-grid">
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) =>
+                prev === "Submitted" ? "all" : "Submitted",
+              );
+              setPage(1);
+            }}
+            className={cn(
+              "arl-stat-card arl-tone-blue",
+              statusFilter === "Submitted" && "is-active",
+            )}
+          >
             <div>
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Pending</span>
-              <span className="text-lg font-black text-blue-600 leading-tight">{stats.pending}</span>
+              <span className="arl-stat-label">Pending</span>
+              <span className="arl-stat-value">{stats.pending}</span>
             </div>
-            <div className="p-2 bg-blue-50 text-blue-500 rounded-xl shrink-0">
-              <Clock size={16} />
+            <div className="arl-stat-icon">
+              <Clock size={18} />
             </div>
-          </div>
-          <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) =>
+                prev === "Under Review" ? "all" : "Under Review",
+              );
+              setPage(1);
+            }}
+            className={cn(
+              "arl-stat-card arl-tone-amber",
+              statusFilter === "Under Review" && "is-active",
+            )}
+          >
             <div>
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Under Review</span>
-              <span className="text-lg font-black text-amber-600 leading-tight">{stats.underReview}</span>
+              <span className="arl-stat-label">Under Review</span>
+              <span className="arl-stat-value">{stats.underReview}</span>
             </div>
-            <div className="p-2 bg-amber-50 text-amber-500 rounded-xl shrink-0">
-              <AlertCircle size={16} />
+            <div className="arl-stat-icon">
+              <AlertCircle size={18} />
             </div>
-          </div>
-          <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) =>
+                prev === "Approved" ? "all" : "Approved",
+              );
+              setPage(1);
+            }}
+            className={cn(
+              "arl-stat-card arl-tone-green",
+              statusFilter === "Approved" && "is-active",
+            )}
+          >
             <div>
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Approved</span>
-              <span className="text-lg font-black text-emerald-600 leading-tight">{stats.approved}</span>
+              <span className="arl-stat-label">Approved</span>
+              <span className="arl-stat-value">{stats.approved}</span>
             </div>
-            <div className="p-2 bg-emerald-50 text-emerald-500 rounded-xl shrink-0">
-              <CheckCircle2 size={16} />
+            <div className="arl-stat-icon">
+              <CheckCircle2 size={18} />
             </div>
-          </div>
-          <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) =>
+                prev === "Rejected" ? "all" : "Rejected",
+              );
+              setPage(1);
+            }}
+            className={cn(
+              "arl-stat-card arl-tone-red",
+              statusFilter === "Rejected" && "is-active",
+            )}
+          >
             <div>
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Rejected</span>
-              <span className="text-lg font-black text-rose-600 leading-tight">{stats.rejected}</span>
+              <span className="arl-stat-label">Rejected</span>
+              <span className="arl-stat-value">{stats.rejected}</span>
             </div>
-            <div className="p-2 bg-rose-50 text-rose-500 rounded-xl shrink-0">
-              <XCircle size={16} />
+            <div className="arl-stat-icon">
+              <XCircle size={18} />
             </div>
-          </div>
+          </button>
         </div>
       )}
 
-      {/* Lightweight Search & Filter Bar */}
-      <div className="space-y-2.5">
-        <form onSubmit={handleSearchSubmit} className="flex gap-2">
-          <div className="relative flex-1">
+      {/* Main Directory Card with Deep Neumorphic Search & Filter Bar */}
+      <div className="arl-directory-card">
+        <div className="arl-toolbar">
+          <form onSubmit={handleSearchSubmit} className="arl-search-form">
+            <Search size={16} className="arl-search-icon" />
             <input
               type="text"
-              placeholder="Search student, father, phone..."
+              placeholder="Search student, father name, phone..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-white border border-slate-200/90 text-slate-900 text-xs sm:text-sm rounded-xl pl-9 pr-8 py-2 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 font-medium shadow-2xs transition-all h-10"
-            />
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              size={15}
+              className="arl-search-input"
+              aria-label="Search admission requests"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch("");
+                  setAppliedSearch("");
                   setPage(1);
                 }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                className="arl-search-clear"
+                aria-label="Clear search"
               >
-                <XCircle size={14} />
+                <X size={14} />
+              </button>
+            )}
+          </form>
+
+          <div className="arl-filters-row">
+            <FilterPillDropdown
+              prefix="Status"
+              value={statusFilter}
+              options={statusOptions}
+              isFiltered={statusFilter !== "all"}
+              ariaLabel="Filter by status"
+              onChange={(val) => {
+                setStatusFilter(val);
+                setPage(1);
+              }}
+            />
+
+            <FilterPillDropdown
+              prefix="Class"
+              value={classFilter}
+              options={classOptions}
+              isFiltered={classFilter !== "all"}
+              ariaLabel="Filter by class"
+              onChange={(val) => {
+                setClassFilter(val);
+                setPage(1);
+              }}
+            />
+
+            <FilterPillDropdown
+              prefix="Sort"
+              value={sortBy}
+              options={sortOptions}
+              isFiltered={sortBy !== "latest"}
+              ariaLabel="Sort admission requests"
+              onChange={(val) => setSortBy(val)}
+            />
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="arl-clear-btn"
+              >
+                Clear
               </button>
             )}
           </div>
-          <button
-            type="submit"
-            className="px-4 h-10 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer hover:bg-slate-800 shrink-0 active:scale-95"
-          >
-            <span>Search</span>
-          </button>
-        </form>
-
-        {/* Scrollable Filter Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar select-none">
-          {/* Status Select Chip */}
-          <div className="relative shrink-0">
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className={cn(
-                "text-xs font-extrabold rounded-xl px-3 py-2 border appearance-none outline-none cursor-pointer shadow-2xs pr-7 transition-all min-h-[36px]",
-                statusFilter !== "all"
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
-              )}
-            >
-              <option value="all" className="bg-white text-slate-800">Status: All</option>
-              <option value="Draft" className="bg-white text-slate-800">Draft</option>
-              <option value="Submitted" className="bg-white text-slate-800">Submitted</option>
-              <option value="Under Review" className="bg-white text-slate-800">Under Review</option>
-              <option value="Approved" className="bg-white text-slate-800">Approved</option>
-              <option value="Rejected" className="bg-white text-slate-800">Rejected</option>
-            </select>
-            <Filter className={cn("w-3 h-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none", statusFilter !== "all" ? "text-white" : "text-slate-400")} />
-          </div>
-
-          {/* Class Filter Chip */}
-          <div className="relative shrink-0">
-            <select
-              value={classFilter}
-              onChange={(e) => {
-                setClassFilter(e.target.value);
-                setPage(1);
-              }}
-              className={cn(
-                "text-xs font-extrabold rounded-xl px-3 py-2 border appearance-none outline-none cursor-pointer shadow-2xs pr-7 transition-all min-h-[36px]",
-                classFilter !== "all"
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
-              )}
-            >
-              <option value="all" className="bg-white text-slate-800">Class: All</option>
-              {classesList.map((c) => (
-                <option key={c} value={c} className="bg-white text-slate-800">
-                  {c}
-                </option>
-              ))}
-            </select>
-            <Filter className={cn("w-3 h-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none", classFilter !== "all" ? "text-white" : "text-slate-400")} />
-          </div>
-
-          {/* Sort Chip */}
-          <div className="relative shrink-0">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-white text-slate-700 border border-slate-200 hover:border-indigo-300 text-xs font-extrabold rounded-xl px-3 py-2 appearance-none outline-none cursor-pointer shadow-2xs pr-7 transition-all min-h-[36px]"
-            >
-              <option value="latest" className="bg-white text-slate-800">Newest</option>
-              <option value="oldest" className="bg-white text-slate-800">Oldest</option>
-              <option value="alphabetical" className="bg-white text-slate-800">A-Z</option>
-              <option value="status" className="bg-white text-slate-800">By Status</option>
-            </select>
-            <Filter className="w-3 h-3 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
         </div>
-      </div>
 
-      {/* Grid / List Results */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         {loading ? (
-          <TableSkeleton rows={5} cols={6} />
+          <TableSkeleton rows={5} cols={user.role === "admin" ? 7 : 6} />
         ) : requests.length === 0 ? (
-          <EmptyState
-            title="No admission requests found"
-            description="Adjust your search query or create a new request form if you are a teacher."
-          />
+          <div style={{ padding: "28px 16px" }}>
+            <EmptyState
+              title="No admission requests found"
+              description="Try adjusting your search or filter selections, or create a new admission."
+            />
+          </div>
         ) : (
           <>
-            {/* Desktop View */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            {/* Desktop Table */}
+            <div className="arl-table-wrap">
+              <table className="arl-table">
                 <thead>
-                  <tr className="border-b border-gray-150 bg-gray-50/30">
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                      Student Details
-                    </th>
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                      Class Info
-                    </th>
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                      Parent/Phone
-                    </th>
-                    {user.role === "admin" && (
-                      <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                        Submitted By
-                      </th>
-                    )}
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                      Date
-                    </th>
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-wider text-right">
-                      Actions
-                    </th>
+                  <tr>
+                    <th>Student Details</th>
+                    <th>Class Info</th>
+                    <th>Parent / Phone</th>
+                    {user.role === "admin" && <th>Submitted By</th>}
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th className="is-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {requests.map((req) => (
-                    <tr
-                      key={req._id}
-                      className="hover:bg-gray-50/50 transition-colors"
-                    >
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center justify-center font-black text-indigo-700 uppercase">
-                            {req.studentInfo.fullName.charAt(0)}
+                <tbody>
+                  {requests.map((req) => {
+                    const cls = formatClassLabel(
+                      req.studentInfo?.admissionClass,
+                      req.studentInfo?.section,
+                    );
+                    return (
+                      <tr
+                        key={req._id}
+                        onClick={() =>
+                          navigate(`/admissions/requests/details/${req._id}`)
+                        }
+                      >
+                        <td>
+                          <div className="arl-student-cell">
+                            <div className="arl-avatar">
+                              {req.studentInfo?.fullName?.charAt(0) || "?"}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="arl-primary-text">
+                                {req.studentInfo?.fullName || "—"}
+                              </p>
+                              <p className="arl-secondary-text arl-secondary-text--upper">
+                                {req.studentInfo?.gender || "—"}
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-sm font-black text-gray-900">
-                              {req.studentInfo.fullName}
+                        </td>
+                        <td>
+                          <p className="arl-primary-text">{cls.primary}</p>
+                          {cls.showSection && (
+                            <p className="arl-secondary-text">
+                              Section {cls.section}
                             </p>
-                            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">
-                              {req.studentInfo.gender}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <p className="text-sm font-bold text-gray-700">
-                          Class {req.studentInfo.admissionClass}
-                        </p>
-                        {req.studentInfo.section && (
-                          <p className="text-[10px] text-gray-400 font-bold mt-0.5">
-                            Section: {req.studentInfo.section}
+                          )}
+                        </td>
+                        <td>
+                          <p className="arl-primary-text">
+                            {req.parentInfo?.fatherName || "—"}
                           </p>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <p className="text-sm font-semibold text-gray-700">
-                          {req.parentInfo.fatherName}
-                        </p>
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          {req.parentInfo.phone}
-                        </p>
-                      </td>
-                      {user.role === "admin" && (
-                        <td className="px-6 py-4">
-                          <p className="text-sm font-semibold text-gray-700">
-                            {req.submittedBy?.name || req.createdBy?.name || "System"}
-                          </p>
-                          <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">
-                            {req.submittedBy?.role || req.createdBy?.role || "User"}
+                          <p className="arl-secondary-text">
+                            {req.parentInfo?.phone || "—"}
                           </p>
                         </td>
-                      )}
-                      <td className="px-6 py-4 text-xs font-medium text-gray-500">
-                        {new Date(req.createdAt).toLocaleDateString([], {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span
-                          className={cn(
-                            "inline-flex items-center px-3 py-1 rounded-full text-xs font-black tracking-wide border",
-                            getStatusBadgeClass(req.status),
-                          )}
-                        >
-                          {getStatusIcon(req.status)}
-                          {req.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end items-center gap-2">
-                          {/* Always show View Details */}
-                          <button
-                            onClick={() =>
-                              navigate(
-                                `/admissions/requests/details/${req._id}`,
-                              )
-                            }
-                            className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all"
-                            title="View Details"
+                        {user.role === "admin" && (
+                          <td>
+                            <p className="arl-primary-text">
+                              {req.submittedBy?.name ||
+                                req.createdBy?.name ||
+                                "System"}
+                            </p>
+                            <p className="arl-secondary-text arl-secondary-text--upper">
+                              {req.submittedBy?.role ||
+                                req.createdBy?.role ||
+                                "User"}
+                            </p>
+                          </td>
+                        )}
+                        <td>
+                          <span className="arl-date-text">
+                            {new Date(req.createdAt).toLocaleDateString(
+                              "en-IN",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              },
+                            )}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={cn(
+                              "arl-status-badge",
+                              getStatusClass(req.status),
+                            )}
                           >
-                            <Eye size={18} />
-                          </button>
+                            {getStatusIcon(req.status)}
+                            <span>{req.status}</span>
+                          </span>
+                        </td>
+                        <td
+                          className="is-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="arl-actions">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(
+                                  `/admissions/requests/details/${req._id}`,
+                                )
+                              }
+                              className="arl-act-btn"
+                              title="View Details"
+                              aria-label="View Details"
+                            >
+                              <Eye size={16} />
+                            </button>
 
-                          {/* Teacher actions for draft */}
-                          {user.role === "teacher" &&
-                            req.status === "Draft" && (
-                              <>
-                                <button
-                                  onClick={() => handleSubmitClick(req)}
-                                  className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
-                                  title="Submit Request"
-                                >
-                                  <Send size={18} />
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    navigate(
-                                      `/admissions/requests/edit/${req._id}`,
-                                    )
-                                  }
-                                  className="p-2 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-all"
-                                  title="Edit Request"
-                                >
-                                  <Edit2 size={18} />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteClick(req)}
-                                  className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
-                                  title="Delete Draft"
-                                >
-                                  <Trash2 size={18} />
-                                </button>
-                              </>
-                            )}
+                            {user.role === "teacher" &&
+                              req.status === "Draft" && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSubmitClick(req)}
+                                    className="arl-act-btn"
+                                    title="Submit Request"
+                                    aria-label="Submit Request"
+                                  >
+                                    <Send size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate(
+                                        `/admissions/requests/edit/${req._id}`,
+                                      )
+                                    }
+                                    className="arl-act-btn arl-act-btn--warn"
+                                    title="Edit Request"
+                                    aria-label="Edit Request"
+                                  >
+                                    <Edit2 size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteClick(req)}
+                                    className="arl-act-btn arl-act-btn--danger"
+                                    title="Delete Draft"
+                                    aria-label="Delete Draft"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </>
+                              )}
 
-                          {/* Teacher action duplicate on rejected */}
-                          {user.role === "teacher" &&
-                            req.status === "Rejected" && (
-                              <button
-                                onClick={() => handleDuplicate(req)}
-                                className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all"
-                                title="Duplicate & Re-apply"
-                              >
-                                <UserCheck size={18} />
-                              </button>
-                            )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {user.role === "teacher" &&
+                              req.status === "Rejected" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicate(req)}
+                                  className="arl-act-btn arl-act-btn--success"
+                                  title="Duplicate & Re-apply"
+                                  aria-label="Duplicate & Re-apply"
+                                >
+                                  <UserCheck size={15} />
+                                </button>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            {/* Mobile View */}
-            <div className="md:hidden divide-y divide-gray-150">
-              {requests.map((req) => (
-                <div key={req._id} className="p-4 space-y-3 bg-white">
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-indigo-50 border border-indigo-100 rounded-lg flex items-center justify-center font-black text-indigo-700 uppercase text-xs">
-                        {req.studentInfo.fullName.charAt(0)}
+            {/* Mobile Cards */}
+            <div className="arl-mobile-list">
+              {requests.map((req) => {
+                const cls = formatClassLabel(
+                  req.studentInfo?.admissionClass,
+                  req.studentInfo?.section,
+                );
+                return (
+                  <div key={req._id} className="arl-mobile-card">
+                    <div className="arl-mobile-top">
+                      <div className="arl-student-cell">
+                        <div className="arl-avatar">
+                          {req.studentInfo?.fullName?.charAt(0) || "?"}
+                        </div>
+                        <div className="min-w-0">
+                          <p
+                            className="arl-primary-text"
+                            style={{ whiteSpace: "normal" }}
+                          >
+                            {req.studentInfo?.fullName || "—"}
+                          </p>
+                          <p className="arl-secondary-text">
+                            {cls.primary}
+                            {cls.showSection ? ` - ${cls.section}` : ""} •{" "}
+                            {req.studentInfo?.gender || "—"}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <h5 className="font-black text-gray-900 text-sm">
-                          {req.studentInfo.fullName}
-                        </h5>
-                        <p className="text-[10px] text-gray-450 font-bold uppercase tracking-wider mt-0.5">
-                          Class {req.studentInfo.admissionClass} •{" "}
-                          {req.studentInfo.gender}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black tracking-wide border uppercase",
-                        getStatusBadgeClass(req.status),
-                      )}
-                    >
-                      {getStatusIcon(req.status)}
-                      {req.status}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs border-t border-gray-50 pt-2 text-gray-600">
-                    <div>
-                      <span className="text-[9px] text-gray-400 uppercase font-bold block">
-                        Parent
-                      </span>
-                      <span className="font-bold text-gray-800">
-                        {req.parentInfo.fatherName}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-gray-400 uppercase font-bold block">
-                        Phone
-                      </span>
-                      <span className="font-bold text-gray-800">
-                        {req.parentInfo.phone}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-gray-400 uppercase font-bold block">
-                        Applied Date
-                      </span>
-                      <span className="font-bold text-gray-800">
-                        {new Date(req.createdAt).toLocaleDateString([], {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </span>
-                    </div>
-                    {user.role === "admin" && (
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-bold block">
-                          Submitted By
-                        </span>
-                        <span className="font-bold text-gray-800 truncate block">
-                          {req.submittedBy?.name || req.createdBy?.name || "System"}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex justify-end gap-1.5 pt-2 border-t border-gray-50">
-                    <button
-                      onClick={() =>
-                        navigate(`/admissions/requests/details/${req._id}`)
-                      }
-                      className="h-9 px-3 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-750 rounded-lg flex items-center gap-1.5 font-bold transition-all cursor-pointer border border-indigo-100/50"
-                    >
-                      <Eye size={14} />
-                      View
-                    </button>
-                    {user.role === "teacher" && req.status === "Draft" && (
-                      <>
-                        <button
-                          onClick={() => handleSubmitClick(req)}
-                          className="h-9 px-3 text-xs bg-blue-50 hover:bg-blue-100 text-blue-750 rounded-lg flex items-center gap-1.5 font-bold transition-all cursor-pointer border border-blue-100/50"
-                        >
-                          <Send size={14} />
-                          Submit
-                        </button>
-                        <button
-                          onClick={() =>
-                            navigate(`/admissions/requests/edit/${req._id}`)
-                          }
-                          className="h-9 px-3 text-xs bg-amber-50 hover:bg-amber-100 text-amber-750 rounded-lg flex items-center gap-1.5 font-bold transition-all cursor-pointer border border-amber-100/50"
-                        >
-                          <Edit2 size={14} />
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => handleDeleteClick(req)}
-                          className="h-9 w-9 text-xs bg-rose-50 hover:bg-rose-100 text-rose-750 rounded-lg flex items-center justify-center font-bold transition-all cursor-pointer border border-rose-100/50"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </>
-                    )}
-                    {user.role === "teacher" && req.status === "Rejected" && (
-                      <button
-                        onClick={() => handleDuplicate(req)}
-                        className="h-9 px-3 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-755 rounded-lg flex items-center gap-1.5 font-bold transition-all cursor-pointer border border-emerald-100/50"
+                      <span
+                        className={cn(
+                          "arl-status-badge",
+                          getStatusClass(req.status),
+                        )}
                       >
-                        <UserCheck size={14} />
-                        Re-apply
+                        {getStatusIcon(req.status)}
+                        <span>{req.status}</span>
+                      </span>
+                    </div>
+
+                    <div className="arl-mobile-meta">
+                      <div className="arl-meta-cell">
+                        <span>Parent</span>
+                        <strong>{req.parentInfo?.fatherName || "—"}</strong>
+                      </div>
+                      <div className="arl-meta-cell">
+                        <span>Phone</span>
+                        <strong>{req.parentInfo?.phone || "—"}</strong>
+                      </div>
+                      <div className="arl-meta-cell">
+                        <span>Applied Date</span>
+                        <strong>
+                          {new Date(req.createdAt).toLocaleDateString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </strong>
+                      </div>
+                      {user.role === "admin" && (
+                        <div className="arl-meta-cell">
+                          <span>Submitted By</span>
+                          <strong>
+                            {req.submittedBy?.name ||
+                              req.createdBy?.name ||
+                              "System"}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="arl-mobile-actions">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/admissions/requests/details/${req._id}`)
+                        }
+                        className="arl-mob-btn arl-mob-btn--primary"
+                      >
+                        <Eye size={14} /> View
                       </button>
-                    )}
+                      {user.role === "teacher" && req.status === "Draft" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitClick(req)}
+                            className="arl-mob-btn"
+                          >
+                            <Send size={13} /> Submit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/admissions/requests/edit/${req._id}`)
+                            }
+                            className="arl-mob-btn"
+                          >
+                            <Edit2 size={13} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteClick(req)}
+                            className="arl-mob-btn arl-mob-btn--danger"
+                            aria-label="Delete Draft"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
+                      {user.role === "teacher" && req.status === "Rejected" && (
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicate(req)}
+                          className="arl-mob-btn"
+                        >
+                          <UserCheck size={13} /> Re-apply
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-between">
-            <span className="text-xs text-gray-500 font-bold">
+          <div className="arl-pagination">
+            <span className="arl-page-info">
               Showing {(page - 1) * 10 + 1} to {Math.min(page * 10, totalCount)}{" "}
               of {totalCount} requests
             </span>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
+            <div className="arl-page-btns">
+              <button
+                type="button"
                 disabled={page === 1}
                 onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                className="rounded-xl px-4 py-2 font-black text-xs uppercase"
+                className="arl-page-btn"
               >
                 Previous
-              </Button>
-              <Button
-                variant="secondary"
+              </button>
+              <button
+                type="button"
                 disabled={page === totalPages}
                 onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-                className="rounded-xl px-4 py-2 font-black text-xs uppercase"
+                className="arl-page-btn"
               >
                 Next
-              </Button>
+              </button>
             </div>
           </div>
         )}

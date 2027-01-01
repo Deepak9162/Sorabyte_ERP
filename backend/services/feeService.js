@@ -1085,9 +1085,24 @@ class FeeService {
       FeeLedger.find({ academicYear, studentId: { $in: studentIds } }).lean(),
       FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid' })
         .sort({ paymentDate: -1 })
-        .select('student amount month paymentDate paymentMode receiptNumber transactionId type remarks status')
+        .select('student amount month paymentDate paymentMode receiptNumber transactionId type remarks status transportAmount customFees allocations')
         .lean()
     ]);
+
+    const calendarMonthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const getKolkataMonthName = (dateValue) => {
+      if (!dateValue) return null;
+      const d = new Date(dateValue);
+      if (Number.isNaN(d.getTime())) return null;
+      const monthNum = Number(new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata',
+        month: 'numeric',
+      }).format(d));
+      return calendarMonthNames[monthNum - 1] || null;
+    };
 
     // Create lookup maps
     const ledgerMap = new Map();
@@ -1127,8 +1142,9 @@ class FeeService {
     };
 
     const startYear = parseInt(academicYear.split('-')[0]) || 2026;
-    const requestedMonths = Array.isArray(month) ? month : String(month || 'ALL').split(',').map((item) => item.trim());
-    const targetMonths = requestedMonths.includes('ALL')
+    const requestedMonths = Array.isArray(month) ? month : String(month || 'ALL').split(',').map((item) => item.trim()).filter(Boolean);
+    const isAllMonths = requestedMonths.length === 0 || requestedMonths.includes('ALL');
+    const targetMonths = isAllMonths
       ? allMonths
       : allMonths.filter((monthName) => requestedMonths.includes(monthName));
 
@@ -1138,17 +1154,130 @@ class FeeService {
     students.forEach(student => {
       const sIdStr = student._id.toString();
       const ledger = ledgerMap.get(sIdStr);
+      const studentTxs = studentTransactionsMap.get(sIdStr) || [];
       const admissionDate = student.admissionDate || student.createdAt || new Date();
       const studentWaivers = waiverMap.get(sIdStr) || [];
       const officialWaivedAmount = studentWaivers.reduce((sum, waiver) => sum + Math.max(0, Number(waiver.waivedAmount) || 0), 0);
+
+      // Build exact per-custom-fee payment slices from valid (status='Paid') receipts only.
+      const customPaymentsById = new Map();
+      const customPaymentsByName = new Map();
+      studentTxs.forEach((tx) => {
+        if (!Array.isArray(tx.customFees) || tx.customFees.length === 0) return;
+        const collectionMonth = getKolkataMonthName(tx.paymentDate);
+        tx.customFees.forEach((cfTx) => {
+          const cfAmt = Math.max(0, Number(cfTx.amount) || 0);
+          if (cfAmt <= 0) return;
+          const slice = {
+            txId: tx._id,
+            receiptNumber: tx.receiptNumber || tx.transactionId || '-',
+            paymentDate: tx.paymentDate || null,
+            collectionMonth,
+            amount: cfAmt,
+            paymentMode: tx.paymentMode || 'CASH',
+          };
+          if (cfTx.customFeeId) {
+            const key = String(cfTx.customFeeId);
+            if (!customPaymentsById.has(key)) customPaymentsById.set(key, []);
+            customPaymentsById.get(key).push(slice);
+          } else if (cfTx.name) {
+            const nameKey = String(cfTx.name).trim().toLowerCase();
+            if (!customPaymentsByName.has(nameKey)) customPaymentsByName.set(nameKey, []);
+            customPaymentsByName.get(nameKey).push(slice);
+          }
+        });
+      });
 
       let studentTotalExpected = 0;
       let studentTotalPaid = 0;
       const monthBreakdown = [];
       let admissionDiscountWaived = 0;
       const customFees = Array.isArray(ledger?.customFees) ? ledger.customFees : [];
-      const customFeeExpected = customFees.reduce((sum, fee) => sum + Math.max(0, Number(fee.amount) || 0), 0);
-      const customFeePaid = customFees.reduce((sum, fee) => sum + Math.max(0, Number(fee.paidAmount) || 0), 0);
+      const enrichedCustomFees = customFees.map((fee) => {
+        const feeIdStr = fee._id ? String(fee._id) : '';
+        const nameKey = String(fee.name || '').trim().toLowerCase();
+        const sameNameCount = customFees.filter((item) => String(item.name || '').trim().toLowerCase() === nameKey).length;
+        const matchedById = feeIdStr ? (customPaymentsById.get(feeIdStr) || []) : [];
+        const matchedByName = (matchedById.length === 0 && sameNameCount === 1 && nameKey)
+          ? (customPaymentsByName.get(nameKey) || [])
+          : [];
+        const payments = [...matchedById, ...matchedByName].sort(
+          (a, b) => new Date(b.paymentDate || 0).getTime() - new Date(a.paymentDate || 0).getTime()
+        );
+        const amount = Math.max(0, Number(fee.amount) || 0);
+        const paidAmount = Math.max(0, Number(fee.paidAmount) || 0);
+        const dueAmount = Math.max(0, amount - paidAmount);
+        const latestPayment = payments.find((p) => p.paymentDate) || null;
+        const createdMonth = getKolkataMonthName(fee.createdAt);
+        const latestCollectionMonth = latestPayment ? latestPayment.collectionMonth : null;
+        const unmappedCollection = paidAmount > 0 && payments.length === 0;
+        const txMatchedPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+        const unmappedPaidRemainder = Math.max(0, paidAmount - txMatchedPaid);
+
+        return {
+          id: fee._id,
+          name: fee.name,
+          amount,
+          paidAmount,
+          dueAmount,
+          status: fee.status,
+          remarks: fee.remarks || '',
+          createdAt: fee.createdAt || null,
+          createdMonth,
+          payments,
+          lastPaymentDate: latestPayment?.paymentDate || null,
+          collectionMonth: latestCollectionMonth,
+          month: latestCollectionMonth || createdMonth || null,
+          unmappedCollection,
+          unmappedPaidRemainder,
+        };
+      });
+
+      // Compute custom-fee contribution strictly scoped to targetMonths (never leaking into unrelated months).
+      const customByMonth = new Map();
+      const addToCustomMonth = (mName, expAmt, paidAmt, dueAmt) => {
+        if (!mName) return;
+        const curr = customByMonth.get(mName) || { expected: 0, paid: 0, due: 0 };
+        curr.expected += expAmt;
+        curr.paid += paidAmt;
+        curr.due += dueAmt;
+        customByMonth.set(mName, curr);
+      };
+
+      let customFeeExpectedForFilter = 0;
+      let customFeePaidForFilter = 0;
+      enrichedCustomFees.forEach((fee) => {
+        // Attribute every paid slice to its actual collection month.
+        const paidByMonth = new Map();
+        fee.payments.forEach((p) => {
+          if (!p.collectionMonth) return;
+          paidByMonth.set(p.collectionMonth, (paidByMonth.get(p.collectionMonth) || 0) + p.amount);
+        });
+        paidByMonth.forEach((amt, mName) => {
+          addToCustomMonth(mName, amt, amt, 0);
+        });
+        // Attribute any remaining unpaid balance to the custom fee's creation month (never broadcast to all months).
+        if (fee.dueAmount > 0 && fee.createdMonth) {
+          addToCustomMonth(fee.createdMonth, fee.dueAmount, 0, fee.dueAmount);
+        }
+
+        if (isAllMonths) {
+          customFeeExpectedForFilter += fee.amount;
+          customFeePaidForFilter += fee.paidAmount;
+        } else {
+          let filteredPaid = 0;
+          let filteredDue = 0;
+          targetMonths.forEach((mName) => {
+            filteredPaid += paidByMonth.get(mName) || 0;
+          });
+          if (fee.dueAmount > 0 && fee.createdMonth && targetMonths.includes(fee.createdMonth)) {
+            filteredDue = fee.dueAmount;
+          }
+          customFeeExpectedForFilter += filteredPaid + filteredDue;
+          customFeePaidForFilter += filteredPaid;
+        }
+      });
+
       const monthlyFeeMap = new Map((ledger?.monthlyFees || []).map((item) => [item.month, item]));
 
       targetMonths.forEach(mName => {
@@ -1159,6 +1288,9 @@ class FeeService {
         let transportExpected = 0;
         let discountAmount = 0;
         let monthPaidOn = null;
+        let manualWaived = false;
+        let waiverReason = '';
+        let waivedAt = null;
 
         if (ledger && ledger.monthlyFees) {
           const mItem = monthlyFeeMap.get(mName);
@@ -1167,18 +1299,29 @@ class FeeService {
             const transportExp = mItem.transportStatus === 'EXEMPTED' ? 0 : (mItem.transportAmount || 0);
             tuitionExpected = tuitionExp;
             transportExpected = transportExp;
+            manualWaived = Boolean(mItem.manualWaived);
+            waiverReason = mItem.waiverReason || '';
+            waivedAt = mItem.waivedAt || null;
+
             const mapping = monthMapping[mName];
-            if (mapping && Number(student.discountPercentage) > 0) {
-              const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
-              if (new Date(admissionDate) <= monthEndDate) {
-                discountAmount = Math.round((Number(student.class?.tuitionFee) || 0) * Math.min(100, Number(student.discountPercentage)) / 100);
+            if (manualWaived) {
+              // Use the exact waived amount saved when the admin waived this month.
+              discountAmount = Math.max(0, Number(mItem.waivedAmount) || 0);
+            } else {
+              if (mapping && Number(student.discountPercentage) > 0) {
+                const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
+                if (new Date(admissionDate) <= monthEndDate) {
+                  discountAmount = Math.round((Number(student.class?.tuitionFee) || 0) * Math.min(100, Number(student.discountPercentage)) / 100);
+                }
               }
-            }
-            if (mapping && (mItem.status === 'EXEMPTED' || mItem.transportStatus === 'EXEMPTED')) {
-              const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
-              if (new Date(admissionDate) <= monthEndDate) {
-                if (mItem.status === 'EXEMPTED') discountAmount = Math.max(discountAmount, Number(student.class?.tuitionFee) || 0);
-                if (mItem.transportStatus === 'EXEMPTED') discountAmount += Number(student.transportFee) || 0;
+              if (mapping && (mItem.status === 'EXEMPTED' || mItem.transportStatus === 'EXEMPTED')) {
+                const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
+                if (new Date(admissionDate) <= monthEndDate) {
+                  if (mItem.status === 'EXEMPTED') discountAmount = Math.max(discountAmount, Number(student.class?.tuitionFee) || 0);
+                  if (mItem.transportStatus === 'EXEMPTED' && student.transportMode === 'School Bus') {
+                    discountAmount += Number(student.transportFee) || 0;
+                  }
+                }
               }
             }
             mAmount = tuitionExp + transportExp;
@@ -1232,6 +1375,9 @@ class FeeService {
           tuitionExpected,
           transportExpected,
           discountAmount,
+          manualWaived,
+          waiverReason,
+          waivedAt,
           paidOn: monthPaidOn,
           paid: mPaid,
           due: Math.max(0, mAmount - mPaid),
@@ -1239,8 +1385,8 @@ class FeeService {
         });
       });
 
-      studentTotalExpected += customFeeExpected;
-      studentTotalPaid += customFeePaid;
+      studentTotalExpected += customFeeExpectedForFilter;
+      studentTotalPaid += customFeePaidForFilter;
       const applicableOfficialWaiver = targetMonths.length === allMonths.length ? officialWaivedAmount : 0;
       const totalWaivedAmount = admissionDiscountWaived + applicableOfficialWaiver;
       const studentTotalDue = Math.max(0, studentTotalExpected - studentTotalPaid - applicableOfficialWaiver);
@@ -1277,14 +1423,12 @@ class FeeService {
           discountPercentage: Number(student.discountPercentage) || 0,
           admissionDate: student.admissionDate || student.createdAt || null,
           classTuitionFee: Number(student.class?.tuitionFee) || 0,
-          customFees: customFees.map((fee) => ({
-            id: fee._id,
-            name: fee.name,
-            amount: Number(fee.amount) || 0,
-            paidAmount: Number(fee.paidAmount) || 0,
-            status: fee.status,
-            remarks: fee.remarks || '',
-            createdAt: fee.createdAt || null,
+          customFees: enrichedCustomFees,
+          customByMonth: Array.from(customByMonth.entries()).map(([mName, vals]) => ({
+            month: mName,
+            expected: vals.expected,
+            paid: vals.paid,
+            due: vals.due,
           })),
           totalFee: studentTotalExpected,
           paidAmount: studentTotalPaid,
@@ -1317,6 +1461,29 @@ class FeeService {
       const sTxs = studentTransactionsMap.get(String(s.id)) || [];
       if (sTxs.length > 0) {
         sTxs.forEach(t => {
+          const txCustomFees = Array.isArray(t.customFees)
+            ? t.customFees.map((cf) => ({
+                customFeeId: cf.customFeeId || null,
+                name: cf.name || 'Custom Fee',
+                amount: Math.max(0, Number(cf.amount) || 0),
+                remarks: cf.remarks || '',
+              }))
+            : [];
+          const txAllocations = Array.isArray(t.allocations)
+            ? t.allocations.map((a) => ({
+                month: a.month || '',
+                tuitionAmount: Math.max(0, Number(a.tuitionAmount) || 0),
+                transportAmount: Math.max(0, Number(a.transportAmount) || 0),
+                remainingDue: Math.max(0, Number(a.remainingDue) || 0),
+              }))
+            : [];
+          const customFeeTotal = txCustomFees.reduce((sum, cf) => sum + cf.amount, 0);
+          const regularFeeTotal = Math.max(0, (Number(t.amount) || 0) - customFeeTotal);
+          const feeMonths = txAllocations.length > 0
+            ? txAllocations.map((a) => a.month).filter(Boolean)
+            : (Array.isArray(t.month) ? t.month : String(t.month || '').split(','))
+                .map((m) => String(m).trim())
+                .filter((m) => m && m.toLowerCase() !== 'custom fee');
           flatTransactions.push({
             id: t._id || (s.id + '-' + (t.receiptNumber || t.month)),
             studentObjId: s.id,
@@ -1328,6 +1495,13 @@ class FeeService {
             fatherName: s.fatherName,
             parentPhone: s.parentPhone,
             month: Array.isArray(t.month) ? t.month.join(', ') : (t.month || 'N/A'),
+            feeMonths,
+            collectionMonth: getKolkataMonthName(t.paymentDate),
+            transportAmount: Math.max(0, Number(t.transportAmount) || 0),
+            customFees: txCustomFees,
+            allocations: txAllocations,
+            customFeeTotal,
+            regularFeeTotal,
             expectedFee: s.totalFee,
             paidAmount: s.paidAmount,
             dueAmount: s.dueAmount,
@@ -1350,6 +1524,13 @@ class FeeService {
           fatherName: s.fatherName,
           parentPhone: s.parentPhone,
           month: month !== 'ALL' ? month : 'Full Session',
+          feeMonths: [],
+          collectionMonth: null,
+          transportAmount: 0,
+          customFees: [],
+          allocations: [],
+          customFeeTotal: 0,
+          regularFeeTotal: 0,
           expectedFee: s.totalFee,
           paidAmount: s.paidAmount,
           dueAmount: s.dueAmount,
@@ -1423,7 +1604,7 @@ class FeeService {
     const classSummary = Array.from(classMap.values());
     classSummary.sort((a, b) => a.className.localeCompare(b.className, undefined, { numeric: true, sensitivity: 'base' }));
 
-    // 5. Compute Month-wise Summary Breakdown
+    // 5. Compute Month-wise Summary Breakdown (Regular fee months + Custom fees mapped strictly to their month)
     const monthSummaryMap = new Map();
     targetMonths.forEach(mName => {
       monthSummaryMap.set(mName, {
@@ -1431,6 +1612,12 @@ class FeeService {
         totalStudents: 0,
         paidStudents: 0,
         dueStudents: 0,
+        regularExpected: 0,
+        regularCollected: 0,
+        regularDue: 0,
+        customExpected: 0,
+        customCollected: 0,
+        customDue: 0,
         totalExpectedFee: 0,
         totalCollected: 0,
         totalDue: 0
@@ -1442,6 +1629,9 @@ class FeeService {
         if (monthSummaryMap.has(mb.month)) {
           const mObj = monthSummaryMap.get(mb.month);
           mObj.totalStudents++;
+          mObj.regularExpected += mb.expected;
+          mObj.regularCollected += mb.paid;
+          mObj.regularDue += mb.due;
           mObj.totalExpectedFee += mb.expected;
           mObj.totalCollected += mb.paid;
           mObj.totalDue += mb.due;
@@ -1449,9 +1639,42 @@ class FeeService {
           else mObj.dueStudents++;
         }
       });
+      (s.customByMonth || []).forEach(cm => {
+        if (monthSummaryMap.has(cm.month)) {
+          const mObj = monthSummaryMap.get(cm.month);
+          mObj.customExpected += cm.expected;
+          mObj.customCollected += cm.paid;
+          mObj.customDue += cm.due;
+          mObj.totalExpectedFee += cm.expected;
+          mObj.totalCollected += cm.paid;
+          mObj.totalDue += cm.due;
+        }
+      });
+    });
+
+    // 6. Compute Collection-month Summary (actual cash/online money collected in each calendar month)
+    const collectionSummaryMap = new Map();
+    allMonths.forEach((mName) => {
+      collectionSummaryMap.set(mName, {
+        month: mName,
+        regularCollected: 0,
+        customCollected: 0,
+        totalCollected: 0,
+        receiptCount: 0,
+      });
+    });
+    flatTransactions.forEach((tx) => {
+      if (!(Number(tx.transactionAmount) > 0) || !tx.collectionMonth) return;
+      if (!collectionSummaryMap.has(tx.collectionMonth)) return;
+      const bucket = collectionSummaryMap.get(tx.collectionMonth);
+      bucket.regularCollected += Number(tx.regularFeeTotal || 0);
+      bucket.customCollected += Number(tx.customFeeTotal || 0);
+      bucket.totalCollected += Number(tx.transactionAmount || 0);
+      bucket.receiptCount += 1;
     });
 
     const monthSummary = Array.from(monthSummaryMap.values());
+    const collectionSummary = Array.from(collectionSummaryMap.values());
     const includedStudentIds = studentReportList.map((student) => student.id);
     const feeWaivers = await FeeWaiver.find({
       academicYear,
@@ -1474,6 +1697,7 @@ class FeeService {
       details: studentReportList,
       classSummary,
       monthSummary,
+      collectionSummary,
       feeWaivers: feeWaivers.map((waiver) => ({
         id: waiver._id,
         studentId: waiver.studentId?._id || null,

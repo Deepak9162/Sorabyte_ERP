@@ -3,17 +3,19 @@ const router = express.Router();
 const InstituteSettings = require('../models/InstituteSettings');
 const { protect, authorize } = require('../middleware/auth');
 
-router.get('/institute-profile', protect, async (req, res) => {
+router.get('/institute-profile', protect, async (req, res, next) => {
   try {
-    let settings = await InstituteSettings.findOne().select('schoolName address phone email website affiliation udiseCode registrationNo logo principalName directorName').lean();
+    let settings = await InstituteSettings.findOne().select(
+      'schoolName address phone email website affiliation udiseCode registrationNo logo principalName directorName'
+    ).lean();
     if (!settings) settings = await InstituteSettings.create({});
     res.status(200).json({ success: true, data: settings });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 
-router.get('/working-days', protect, async (req, res) => {
+router.get('/working-days', protect, async (req, res, next) => {
   try {
     let settings = await InstituteSettings.findOne();
     if (!settings) {
@@ -21,13 +23,16 @@ router.get('/working-days', protect, async (req, res) => {
     }
     res.status(200).json({ success: true, data: settings.workingDays });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 
-router.put('/working-days', protect, authorize('admin'), async (req, res) => {
+router.put('/working-days', protect, authorize('admin'), async (req, res, next) => {
   try {
     const { workingDays } = req.body;
+    if (!workingDays || typeof workingDays !== 'object') {
+      return res.status(400).json({ success: false, message: 'Invalid working days payload' });
+    }
     let settings = await InstituteSettings.findOne();
     if (!settings) {
       settings = new InstituteSettings();
@@ -36,11 +41,11 @@ router.put('/working-days', protect, authorize('admin'), async (req, res) => {
     await settings.save();
     res.status(200).json({ success: true, data: settings.workingDays });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 
-router.get('/fee-due-date', protect, async (req, res) => {
+router.get('/fee-due-date', protect, async (req, res, next) => {
   try {
     let settings = await InstituteSettings.findOne();
     if (!settings) {
@@ -48,14 +53,14 @@ router.get('/fee-due-date', protect, async (req, res) => {
     }
     res.status(200).json({ success: true, data: settings.monthlyFeeDueDate || 10 });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 
-router.put('/fee-due-date', protect, authorize('admin'), async (req, res) => {
+router.put('/fee-due-date', protect, authorize('admin'), async (req, res, next) => {
   try {
     const { dueDate } = req.body;
-    const dueDay = parseInt(dueDate);
+    const dueDay = parseInt(dueDate, 10);
     if (isNaN(dueDay) || dueDay < 1 || dueDay > 28) {
       return res.status(400).json({ success: false, message: 'Invalid due date (must be between 1 and 28)' });
     }
@@ -67,7 +72,7 @@ router.put('/fee-due-date', protect, authorize('admin'), async (req, res) => {
     await settings.save();
     res.status(200).json({ success: true, data: settings.monthlyFeeDueDate });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 

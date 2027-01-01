@@ -11,9 +11,12 @@ import {
   Search,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 
 const MonthlyResults = () => {
   const { addToast } = useToast();
@@ -159,7 +162,7 @@ const MonthlyResults = () => {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `Class_Monthly_Result_Matrix_Sorabyte.pdf`);
+      link.setAttribute('download', `Class_Monthly_Result_Matrix_LFES.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -221,68 +224,63 @@ const MonthlyResults = () => {
           <span>Report Filters</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Academic Session</label>
-            <select
+            <DeepPillSelect
               value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {sessions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSession}
+              ariaLabel="Academic Session"
+              className="w-full"
+              options={sessions.map((s) => ({ value: s, label: s }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Class Group</label>
-            <select
+            <DeepPillSelect
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {allClasses.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} {c.section ? `(${c.section})` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedClassId}
+              placeholder="Select Class"
+              ariaLabel="Class Group"
+              className="w-full"
+              options={allClasses.map((c) => ({
+                value: c._id,
+                label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                  ? `${c.name} (${c.section})`
+                  : c.name,
+              }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Monthly Exam</label>
-            <select
+            <DeepPillSelect
               value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              disabled={monthlyExams.length === 0}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500 disabled:opacity-50 transition-all cursor-pointer"
-            >
-              {monthlyExams.length === 0 ? (
-                <option value="">No Monthly Exam Found</option>
-              ) : (
-                monthlyExams.map((e) => (
-                  <option key={e._id} value={e._id}>
-                    {e.name}
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={setSelectedExamId}
+              placeholder="No Monthly Exam Found"
+              emptyText="No monthly exam found"
+              ariaLabel="Monthly Exam"
+              className="w-full"
+              options={monthlyExams.map((e) => ({ value: e._id, label: e.name }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Section</label>
-            <select
+            <DeepPillSelect
               value={selectedSection}
-              onChange={(e) => setSelectedSection(e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="">All Sections</option>
-              <option value="A">Section A</option>
-              <option value="B">Section B</option>
-            </select>
+              onChange={setSelectedSection}
+              isFiltered={Boolean(selectedSection)}
+              align="right"
+              ariaLabel="Section"
+              className="w-full"
+              options={[
+                { value: '', label: 'All Sections' },
+                { value: 'A', label: 'Section A' },
+                { value: 'B', label: 'Section B' },
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -307,15 +305,26 @@ const MonthlyResults = () => {
               <p className="text-xs text-slate-400">Total Enrolled Students: {report.totalStudents}</p>
             </div>
 
-            <div className="relative w-full md:max-w-xs print:hidden">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
+            <div className="lfes-dp-search w-full md:max-w-xs print:hidden">
+              <Search className="w-4 h-4 lfes-dp-search-ico" />
               <input
                 type="text"
                 placeholder="Search student or roll no..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-9 pl-9 pr-3 bg-slate-800 border border-slate-700 text-white placeholder-slate-400 rounded-xl text-xs font-medium focus:outline-none focus:border-orange-500 transition-all"
+                className="lfes-dp-search-input"
+                aria-label="Search student or roll no"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="lfes-dp-search-clear"
+                  aria-label="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
           </div>
         )}

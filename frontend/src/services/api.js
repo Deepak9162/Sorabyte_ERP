@@ -24,7 +24,7 @@ export const cancelAllPendingRequests = () => {
   abortController = new AbortController();
 };
 
-// Add a request interceptor to add the JWT token to headers and attach signal
+// Request interceptor: attach JWT token and cancellation signal
 api.interceptors.request.use(
   (config) => {
     if (!config.signal) {
@@ -36,18 +36,31 @@ api.interceptors.request.use(
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle request cancellations gracefully
+// Response interceptor: handle cancellations and revoked/expired 401 sessions
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (axios.isCancel(error) || error.name === 'CanceledError' || error.name === 'AbortError') {
-      return Promise.reject(error); // Always settle callers so UI loading states can recover
+      return Promise.reject(error);
     }
+
+    const status = error?.response?.status;
+    const reqUrl = String(error?.config?.url || '');
+    const isAuthCall =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/logout') ||
+      reqUrl.includes('/auth/offline');
+
+    if (status === 401 && !isAuthCall && typeof window !== 'undefined') {
+      const hadToken = Boolean(localStorage.getItem('token'));
+      if (hadToken) {
+        window.dispatchEvent(new CustomEvent('lfes:session-expired'));
+      }
+    }
+
     return Promise.reject(error);
   }
 );

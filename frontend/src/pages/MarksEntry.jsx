@@ -28,6 +28,8 @@ import { STALE_TIMES, queryKeys } from '../lib/queryKeys';
 import { queryClient, invalidateExamQueries } from '../lib/queryClient';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
+import DeepPillSelect from '../components/ui/DeepPillSelect';
+import '../components/ui/deepPillControls.css';
 
 const MarksEntry = () => {
   const { user } = useAuth();
@@ -1192,112 +1194,108 @@ const MarksEntry = () => {
           <span>Select Examination Context</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
           {/* Session */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Academic Session</label>
-            <select
+            <DeepPillSelect
               value={selectedSession}
-              onChange={(e) => handleFilterChange(setSelectedSession, e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {sessions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedSession, val)}
+              ariaLabel="Academic Session"
+              className="w-full"
+              options={sessions.map((s) => ({ value: s, label: s }))}
+            />
           </div>
 
           {/* Exam Type */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Exam Type</label>
-            <select
+            <DeepPillSelect
               value={selectedExamType}
-              onChange={(e) => handleFilterChange(setSelectedExamType, e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="">-- All Types --</option>
-              <option value="MONTHLY">Monthly Exam</option>
-              <option value="HALF_YEARLY">Half Yearly Exam</option>
-              <option value="ANNUAL">Annual Exam</option>
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedExamType, val)}
+              isFiltered={Boolean(selectedExamType)}
+              ariaLabel="Exam Type"
+              className="w-full"
+              options={[
+                { value: '', label: 'All Types' },
+                { value: 'MONTHLY', label: 'Monthly Exam' },
+                { value: 'HALF_YEARLY', label: 'Half Yearly Exam' },
+                { value: 'ANNUAL', label: 'Annual Exam' },
+              ]}
+            />
           </div>
 
           {/* Class */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Class Group</label>
-            <select
+            <DeepPillSelect
               value={selectedClassId}
-              onChange={(e) => handleFilterChange(setSelectedClassId, e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {allClasses.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} {c.section ? `(${c.section})` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedClassId, val)}
+              placeholder="Select Class"
+              ariaLabel="Class Group"
+              className="w-full"
+              options={allClasses.map((c) => ({
+                value: c._id,
+                label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                  ? `${c.name} (${c.section})`
+                  : c.name,
+              }))}
+            />
           </div>
 
           {/* Exam Selection */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Select Exam</label>
-            <select
+            <DeepPillSelect
               value={selectedExamId}
-              onChange={(e) => handleFilterChange(setSelectedExamId, e.target.value)}
-              disabled={filteredExams.length === 0}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer disabled:opacity-50"
-            >
-              {filteredExams.length === 0 ? (
-                <option value="">No Exam Found</option>
-              ) : (
-                filteredExams.map((ex) => {
-                  const typeLabel = ex.examType === 'HALF_YEARLY' ? '[Half Yearly]' : ex.examType === 'ANNUAL' ? '[Annual]' : '[Monthly]';
-                  return (
-                    <option key={ex._id} value={ex._id}>
-                      {ex.name} {typeLabel}
-                    </option>
-                  );
-                })
-              )}
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedExamId, val)}
+              placeholder="No Exam Found"
+              emptyText="No exam found"
+              searchable={filteredExams.length > 5}
+              ariaLabel="Select Exam"
+              className="w-full"
+              options={filteredExams.map((ex) => {
+                const typeLabel = ex.examType === 'HALF_YEARLY' ? 'Half Yearly' : ex.examType === 'ANNUAL' ? 'Annual' : 'Monthly';
+                return { value: ex._id, label: ex.name, badge: typeLabel };
+              })}
+            />
           </div>
 
           {/* Section Filter */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Section</label>
-            <select
+            <DeepPillSelect
               value={selectedSection}
-              onChange={(e) => handleFilterChange(setSelectedSection, e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="">All Sections</option>
-              <option value="A">Section A</option>
-              <option value="B">Section B</option>
-              <option value="C">Section C</option>
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedSection, val)}
+              isFiltered={Boolean(selectedSection)}
+              ariaLabel="Section"
+              className="w-full"
+              options={[
+                { value: '', label: 'All Sections' },
+                { value: 'A', label: 'Section A' },
+                { value: 'B', label: 'Section B' },
+                { value: 'C', label: 'Section C' },
+              ]}
+            />
           </div>
 
           {/* Subject Selection */}
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Subject</label>
-            <select
+            <DeepPillSelect
               value={selectedSubjectId}
-              onChange={(e) => handleFilterChange(setSelectedSubjectId, e.target.value)}
-              disabled={availableSubjects.length === 0}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer disabled:opacity-50"
-            >
-              {availableSubjects.length === 0 ? (
-                <option value="">No Subject Configured</option>
-              ) : (
-                availableSubjects.map((sub) => (
-                  <option key={sub._id} value={sub._id}>
-                    {sub.name} ({sub.type})
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={(val) => handleFilterChange(setSelectedSubjectId, val)}
+              placeholder="No Subject Configured"
+              emptyText="No subject configured"
+              align="right"
+              ariaLabel="Subject"
+              className="w-full"
+              options={availableSubjects.map((sub) => ({
+                value: sub._id,
+                label: sub.name,
+                badge: sub.type,
+              }))}
+            />
           </div>
         </div>
       </div>
@@ -1416,15 +1414,26 @@ const MarksEntry = () => {
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         {/* Table Top Toolbar */}
         <div className="p-3.5 sm:p-4 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-          <div className="relative w-full sm:max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
+          <div className="lfes-dp-search w-full sm:max-w-md">
+            <Search className="w-4 h-4 lfes-dp-search-ico" />
             <input
               type="text"
               placeholder="Search student name or roll number..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all"
+              className="lfes-dp-search-input"
+              aria-label="Search student name or roll number"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="lfes-dp-search-clear"
+                aria-label="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs font-bold text-slate-500 justify-end">
@@ -1532,24 +1541,30 @@ const MarksEntry = () => {
                             : 'Included in this student examination.'}
                         </span>
                       </div>
-                      <select
+                      <DeepPillSelect
+                        size="sm"
+                        portal
+                        align="right"
                         value={s.isApplicable === false ? 'NA' : 'APPLICABLE'}
+                        isFiltered={s.isApplicable === false}
                         disabled={
                           !canEditApplicability(s) ||
                           isSaving ||
                           applicabilitySavingId === String(s.studentId)
                         }
-                        onChange={(e) => handleApplicabilityChange(s, e.target.value)}
+                        onChange={(val) => handleApplicabilityChange(s, val)}
                         title={
                           s.isApplicable === false
                             ? 'This subject is not applicable to this student and will not affect total, percentage, grade, rank or pass/fail.'
                             : 'This subject is included in this student examination.'
                         }
-                        className="h-8 px-2 rounded-lg bg-white border border-slate-300 text-[10px] font-black text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
-                      >
-                        <option value="APPLICABLE">Applicable</option>
-                        <option value="NA">N/A</option>
-                      </select>
+                        ariaLabel="Subject applicability"
+                        className="w-[116px] shrink-0"
+                        options={[
+                          { value: 'APPLICABLE', label: 'Applicable' },
+                          { value: 'NA', label: 'N/A' },
+                        ]}
+                      />
                     </div>
 
                     {/* Marks Input & Absent Toggle */}
@@ -1772,29 +1787,32 @@ const MarksEntry = () => {
 
                         {/* Student-specific Applicability */}
                         <td className="py-3 px-4 text-center">
-                          <select
-                            value={s.isApplicable === false ? 'NA' : 'APPLICABLE'}
-                            disabled={
-                              !canEditApplicability(s) ||
-                              isSaving ||
-                              applicabilitySavingId === String(s.studentId)
-                            }
-                            onChange={(e) => handleApplicabilityChange(s, e.target.value)}
-                            title={
-                              s.isApplicable === false
-                                ? 'This subject is not applicable to this student and will not affect total, percentage, grade, rank or pass/fail.'
-                                : 'This subject is included in this student examination.'
-                            }
-                            className={
-                              'h-8 px-2 rounded-lg border text-[10px] font-black transition-all disabled:opacity-60 disabled:cursor-not-allowed ' +
-                              (s.isApplicable === false
-                                ? 'bg-slate-100 text-slate-600 border-slate-300'
-                                : 'bg-white text-slate-700 border-slate-300')
-                            }
-                          >
-                            <option value="APPLICABLE">Applicable</option>
-                            <option value="NA">N/A</option>
-                          </select>
+                          <div className="inline-flex justify-center">
+                            <DeepPillSelect
+                              size="sm"
+                              portal
+                              align="right"
+                              value={s.isApplicable === false ? 'NA' : 'APPLICABLE'}
+                              isFiltered={s.isApplicable === false}
+                              disabled={
+                                !canEditApplicability(s) ||
+                                isSaving ||
+                                applicabilitySavingId === String(s.studentId)
+                              }
+                              onChange={(val) => handleApplicabilityChange(s, val)}
+                              title={
+                                s.isApplicable === false
+                                  ? 'This subject is not applicable to this student and will not affect total, percentage, grade, rank or pass/fail.'
+                                  : 'This subject is included in this student examination.'
+                              }
+                              ariaLabel="Subject applicability"
+                              className="w-[116px]"
+                              options={[
+                                { value: 'APPLICABLE', label: 'Applicable' },
+                                { value: 'NA', label: 'N/A' },
+                              ]}
+                            />
+                          </div>
                         </td>
 
                         {/* Absent Toggle */}
@@ -1826,25 +1844,25 @@ const MarksEntry = () => {
                         </td>
 
                         {/* Status Preview Badge */}
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
                           {s.isApplicable === false ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
+                            <span className="inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
                               N/A
                             </span>
                           ) : !isEntered ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
+                            <span className="inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
                               PENDING
                             </span>
                           ) : s.isAbsent ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
+                            <span className="inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
                               FAIL (ABS)
                             </span>
                           ) : isPass ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 border border-emerald-200">
                               PASS
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
+                            <span className="inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
                               FAIL
                             </span>
                           )}
@@ -2096,47 +2114,55 @@ const MarksEntry = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Exam Type</label>
-                  <select
-                    disabled={user?.role === 'teacher'}
+                  <DeepPillSelect
                     value={adminExamType}
-                    onChange={(e) => setAdminExamType(e.target.value)}
-                    className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500"
-                  >
-                    <option value="MONTHLY">MONTHLY</option>
-                    <option value="HALF_YEARLY">HALF_YEARLY</option>
-                    <option value="ANNUAL">ANNUAL</option>
-                  </select>
+                    onChange={(val) => setAdminExamType(val)}
+                    ariaLabel="Exam Type"
+                    className="w-full"
+                    options={
+                      user?.role === 'teacher'
+                        ? [{ value: adminExamType, label: adminExamType }]
+                        : [
+                            { value: 'MONTHLY', label: 'MONTHLY' },
+                            { value: 'HALF_YEARLY', label: 'HALF_YEARLY' },
+                            { value: 'ANNUAL', label: 'ANNUAL' },
+                          ]
+                    }
+                  />
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Class Group</label>
-                <select
-                  required
+                <DeepPillSelect
                   value={adminClassId}
-                  onChange={(e) => {
-                    const classId = e.target.value;
+                  placeholder="Select Target Class"
+                  ariaLabel="Class Group"
+                  className="w-full"
+                  onChange={(classId) => {
                     setAdminClassId(classId);
                     setAdminConfigList([]);
                     if (classId) fetchSubjectsForAdminClass(classId);
                   }}
-                  className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500"
-                >
-                  <option value="">-- Select Target Class --</option>
-                  {user?.role === 'teacher'
-                    ? teacherSubjects.filter((item, index, list) => {
-                        const id = String(item.classId?._id || item.classId || '');
-                        return id && list.findIndex((entry) => String(entry.classId?._id || entry.classId || '') === id) === index;
-                      }).map((item) => {
-                        const id = String(item.classId?._id || item.classId);
-                        return <option key={id} value={id}>{item.className}{item.section ? ` (${item.section})` : ''}</option>;
-                      })
-                    : allClasses.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name} {c.section ? `(${c.section})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  options={
+                    user?.role === 'teacher'
+                      ? teacherSubjects
+                          .filter((item, index, list) => {
+                            const id = String(item.classId?._id || item.classId || '');
+                            return id && list.findIndex((entry) => String(entry.classId?._id || entry.classId || '') === id) === index;
+                          })
+                          .map((item) => ({
+                            value: String(item.classId?._id || item.classId),
+                            label: `${item.className}${item.section && !new RegExp(`[-\\s]${item.section}$`, 'i').test(item.className || '') ? ` (${item.section})` : ''}`,
+                          }))
+                      : allClasses.map((c) => ({
+                          value: c._id,
+                          label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                            ? `${c.name} (${c.section})`
+                            : c.name,
+                        }))
+                  }
+                />
               </div>
 
               {/* Subject Configurations */}
@@ -2168,25 +2194,30 @@ const MarksEntry = () => {
                           <span>{cfg.subjectName}</span>
                           {cfg.selected && (
                             <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                              <select
+                              <DeepPillSelect
+                                size="sm"
+                                portal
                                 value={cfg.applicability || 'COMPULSORY'}
-                                onChange={(e) => {
+                                isFiltered={cfg.applicability === 'OPTIONAL'}
+                                ariaLabel="Subject requirement"
+                                className="w-[122px]"
+                                onChange={(val) => {
                                   const next = [...adminConfigList];
                                   next[idx] = {
                                     ...next[idx],
-                                    applicability: e.target.value,
+                                    applicability: val,
                                     applicableStudents:
-                                      e.target.value === 'OPTIONAL'
+                                      val === 'OPTIONAL'
                                         ? (next[idx].applicableStudents || [])
                                         : [],
                                   };
                                   setAdminConfigList(next);
                                 }}
-                                className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-black"
-                              >
-                                <option value="COMPULSORY">Compulsory</option>
-                                <option value="OPTIONAL">Optional</option>
-                              </select>
+                                options={[
+                                  { value: 'COMPULSORY', label: 'Compulsory' },
+                                  { value: 'OPTIONAL', label: 'Optional' },
+                                ]}
+                              />
                               {cfg.applicability === 'OPTIONAL' && (
                                 <button
                                   type="button"
@@ -2267,13 +2298,27 @@ const MarksEntry = () => {
               </button>
             </div>
 
-            <input
-              type="text"
-              value={adminAssignmentSearch}
-              onChange={(e) => setAdminAssignmentSearch(e.target.value)}
-              placeholder="Search student name or roll number..."
-              className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-orange-500"
-            />
+            <div className="lfes-dp-search w-full">
+              <Search className="w-4 h-4 lfes-dp-search-ico" />
+              <input
+                type="text"
+                value={adminAssignmentSearch}
+                onChange={(e) => setAdminAssignmentSearch(e.target.value)}
+                placeholder="Search student name or roll number..."
+                className="lfes-dp-search-input"
+                aria-label="Search student name or roll number"
+              />
+              {adminAssignmentSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAdminAssignmentSearch('')}
+                  className="lfes-dp-search-clear"
+                  aria-label="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
 
             <div className="flex gap-2">
               <button type="button" onClick={() => setAllAdminAssignedStudents(true)} className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black">

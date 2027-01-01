@@ -1,9 +1,10 @@
 /**
  * User Model
- * 
+ *
  * Represents an authenticated user in the School ERP system.
  * Supports role-based access: admin, teacher.
- * Passwords are automatically hashed before saving using bcrypt.
+ * Passwords are automatically hashed before saving using bcrypt (salt 12).
+ * Includes tokenVersion for server-side JWT revocation and progressive lockout fields.
  */
 
 const mongoose = require('mongoose');
@@ -56,37 +57,45 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lockUntil: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
   }
 );
 
-// ──────────────────────────────────────────────
-// Pre-save hook: Hash password before saving
-// (Mongoose 9+: async hooks use return, not next())
-// ──────────────────────────────────────────────
+// Pre-save hook: Hash password before saving (Mongoose 9+ async hook)
 userSchema.pre('save', async function () {
-  // Only hash if password was modified (or is new)
   if (!this.isModified('password')) return;
-
   const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
 });
 
-// ──────────────────────────────────────────────
-// Instance method: Compare entered password with hash
-// ──────────────────────────────────────────────
 userSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 
-// ──────────────────────────────────────────────
-// Remove password from JSON output even if selected
-// ──────────────────────────────────────────────
 userSchema.methods.toJSON = function () {
   const user = this.toObject();
   delete user.password;
+  delete user.failedLoginAttempts;
+  delete user.lockUntil;
+  delete user.tokenVersion;
   return user;
 };
 

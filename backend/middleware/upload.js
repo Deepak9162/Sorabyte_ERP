@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const uploadConfig = require('../config/multerConfig');
+const { validateDiskFile } = require('../utils/fileMagicBytes');
 const {
   isCloudinaryConfigured,
   uploadImageBufferToCloudinary,
@@ -77,6 +78,11 @@ const studentPhotoUpload = (req, res, next) => {
     }
 
     if (req.file) {
+      const check = await validateDiskFile(req.file);
+      if (!check.valid) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ success: false, message: check.reason });
+      }
       req.body.studentPhoto = await uploadFileToCloudinaryIfReady(req.file, 'lbs-school/students');
     } else if (typeof req.body?.studentPhoto === 'string' && req.body.studentPhoto.startsWith('data:image/')) {
       req.body.studentPhoto = await uploadDataUrlToCloudinaryIfReady(req.body.studentPhoto, 'lbs-school/students');

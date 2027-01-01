@@ -1,8 +1,8 @@
 /**
  * Authentication & Authorization Middleware
- * 
- * protect   — Verifies JWT token from Authorization header, attaches user to req.
- * authorize — Restricts access to specific roles (e.g. 'admin', 'teacher').
+ *
+ * protect   — Verifies HS256 JWT (issuer, audience, tokenVersion), attaches user to req.
+ * authorize — Restricts access to specific roles and audit-logs denied attempts.
  * isAdmin   — Shortcut: only admins allowed.
  * isTeacher — Shortcut: only teachers allowed.
  */
@@ -10,27 +10,27 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { errorResponse } = require('../utils/apiResponse');
+const { JWT_ISSUER, JWT_AUDIENCE } = require('../utils/generateToken');
+const { logSecurityEvent } = require('../utils/securityAudit');
 
-// ──────────────────────────────────────────────
-// Protect route — verify JWT
-// ──────────────────────────────────────────────
 const protect = async (req, res, next) => {
   try {
     let token;
 
-    // Extract token from "Bearer <token>" header
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
     }
 
     if (!token) {
       return errorResponse(res, 'Not authorized — no token provided', 401);
     }
 
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
 
-    // Attach user to request (without password)
     const user = await User.findById(decoded.id);
 
     if (!user) {
@@ -38,7 +38,20 @@ const protect = async (req, res, next) => {
     }
 
     if (!user.isActive) {
+      logSecurityEvent({
+        event: 'AUTH_INACTIVE_ACCOUNT_BLOCKED',
+        outcome: 'DENIED',
+        req,
+        user,
+      });
       return errorResponse(res, 'Account has been deactivated', 403);
+    }
+
+    // Server-side revocation check (invalidated on explicit logout / password reset / role change)
+    const tokenVersion = typeof decoded.tv === 'number' ? decoded.tv : 0;
+    const currentVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+    if (tokenVersion !== currentVersion) {
+      return errorResponse(res, 'Session has been revoked — please log in again', 401);
     }
 
     req.user = user;
@@ -54,9 +67,6 @@ const protect = async (req, res, next) => {
   }
 };
 
-// ──────────────────────────────────────────────
-// Authorize by role(s)
-// ──────────────────────────────────────────────
 const authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user) {
@@ -64,6 +74,13 @@ const authorize = (...roles) => {
     }
 
     if (!roles.includes(req.user.role)) {
+      logSecurityEvent({
+        event: 'UNAUTHORIZED_ACCESS_DENIED',
+        outcome: 'DENIED',
+        req,
+        user: req.user,
+        details: { requiredRoles: roles },
+      });
       return errorResponse(
         res,
         `Role '${req.user.role}' is not authorized to access this resource`,
@@ -75,9 +92,6 @@ const authorize = (...roles) => {
   };
 };
 
-// ──────────────────────────────────────────────
-// Convenience shortcuts
-// ──────────────────────────────────────────────
 const isAdmin = authorize('admin');
 const isTeacher = authorize('teacher');
 

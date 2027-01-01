@@ -3,7 +3,8 @@ import { Users, Loader2, Calendar } from 'lucide-react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import AttendanceCalendar from '../../components/AttendanceCalendar';
-import AppCombobox from '../../components/ui/AppCombobox';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 
 const StaffAttendanceHistory = () => {
   const [teachers, setTeachers] = useState([]);
@@ -57,21 +58,33 @@ const StaffAttendanceHistory = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-500 max-w-[1600px] mx-auto p-1 sm:p-2">
-      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100">
-        <AppCombobox
-          label="Select Staff Member"
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">
+            Select Staff Member
+          </span>
+          <p className="text-xs font-medium text-gray-500">
+            Choose a faculty member to review their monthly attendance calendar and rate.
+          </p>
+        </div>
+        <DeepPillSelect
+          prefix="Staff"
           placeholder="Select Staff Member..."
+          searchable
           searchPlaceholder="Search by name or ID..."
           emptyText="No staff members found"
           loading={loadingTeachers}
           value={selectedTeacherId}
+          isFiltered={Boolean(selectedTeacherId)}
+          align="right"
+          ariaLabel="Select staff member"
           onChange={(val) => setSelectedTeacherId(val)}
           options={teachers.map((t) => ({
             value: t._id,
             label: `${t.firstName} ${t.lastName}`,
             badge: t.employeeId || undefined,
           }))}
-          containerClassName="w-full max-w-md"
+          className="w-full sm:w-auto sm:min-w-[260px]"
         />
       </div>
 

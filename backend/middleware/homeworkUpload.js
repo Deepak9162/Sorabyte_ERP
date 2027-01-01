@@ -48,10 +48,12 @@ const upload = multer({
   }
 });
 
+const { validateDiskFile } = require('../utils/fileMagicBytes');
+
 const homeworkAttachmentUpload = (req, res, next) => {
   const uploadSingle = upload.single('attachment');
 
-  uploadSingle(req, res, function (err) {
+  uploadSingle(req, res, async function (err) {
     if (err) {
       return res.status(400).json({
         success: false,
@@ -60,6 +62,15 @@ const homeworkAttachmentUpload = (req, res, next) => {
     }
 
     if (req.file) {
+      const check = await validateDiskFile(req.file);
+      if (!check.valid) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({
+          success: false,
+          message: check.reason
+        });
+      }
+
       req.homeworkAttachment = {
         fileName: req.file.originalname,
         filePath: `/uploads/homework/${req.file.filename}`,

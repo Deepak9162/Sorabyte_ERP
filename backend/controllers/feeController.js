@@ -116,8 +116,8 @@ const recordPayment = async (req, res, next) => {
       selectedCustomFeeIds
     } = req.body;
 
-    // Log request for debugging
-    logger.info(`Payment Request: ${JSON.stringify(req.body)}`);
+    // Safe structured log (avoid dumping raw request body)
+    logger.info(`Payment Request: studentId=${studentId} amount=${amount} type=${type} month=${month} year=${academicYear} mode=${paymentMode || 'default'}`);
 
     const missingFields = [];
     if (!studentId) missingFields.push('studentId');

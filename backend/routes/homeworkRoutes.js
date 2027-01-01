@@ -7,7 +7,8 @@
 const express = require('express');
 const router = express.Router();
 
-const { protect, isAdmin, isTeacher } = require('../middleware/auth');
+const { protect, authorize, isAdmin, isTeacher } = require('../middleware/auth');
+const { requireClassReadAccess } = require('../middleware/authPolicy');
 const homeworkUpload = require('../middleware/homeworkUpload');
 const homeworkController = require('../controllers/homeworkController');
 
@@ -16,14 +17,14 @@ router.use(protect);
 
 // Shared / General routes
 router.get('/dashboard-summary', homeworkController.getDashboardSummary);
-router.get('/consolidated', homeworkController.getConsolidatedHomework);
+router.get('/consolidated', requireClassReadAccess('classId', 'query'), homeworkController.getConsolidatedHomework);
 
 // Teacher & Shared routes
 router.post('/', isTeacher, homeworkUpload, homeworkController.createHomework);
 router.get('/teacher/assigned-options', homeworkController.getTeacherAssignedOptions);
 router.get('/teacher/my-homework', isTeacher, homeworkController.getTeacherMyHomework);
 router.put('/:id', isTeacher, homeworkUpload, homeworkController.updateTeacherHomework);
-router.delete('/:id', homeworkController.deleteTeacherHomework);
+router.delete('/:id', authorize('admin', 'teacher'), homeworkController.deleteTeacherHomework);
 
 // Class Incharge / Class Teacher routes
 router.get('/class-teacher/consolidated', isTeacher, homeworkController.getClassTeacherConsolidatedHomework);

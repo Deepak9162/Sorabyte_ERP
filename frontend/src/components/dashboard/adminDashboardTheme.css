@@ -2752,6 +2752,8 @@ button.lfes-status-pill:hover {
   }
   .lfes-sidebar-close {
     display: flex;
+    width: 36px;
+    height: 36px;
   }
   .lfes-sidebar-footer {
     display: flex;
@@ -2773,72 +2775,362 @@ button.lfes-status-pill:hover {
   }
   .lfes-mobile-menu-btn {
     display: flex;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
   }
   .lfes-date-chip {
     display: none;
   }
   .lfes-topbar {
-    padding: 0 16px;
+    height: calc(68px + env(safe-area-inset-top));
+    min-height: calc(68px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 16px 0;
+    gap: 10px;
+  }
+  .lfes-topbar-left {
+    gap: 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .lfes-topbar-right {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .lfes-icon-btn,
+  .lfes-notif-slot > div > button {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 12px !important;
   }
   .lfes-content {
-    padding: 16px 16px 36px;
+    padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+    gap: 14px;
+    overflow-x: hidden;
   }
   .lfes-hero-card {
-    padding: 20px 18px;
+    padding: 18px 18px;
+    border-radius: 18px;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
+    align-items: stretch;
+    gap: 14px;
   }
   .lfes-hero-copy {
     flex: 0 0 auto;
     width: 100%;
   }
+  .lfes-hero-meta-row {
+    gap: 6px 10px;
+    margin-bottom: 8px;
+  }
+  .lfes-hero-pill {
+    padding: 3px 10px;
+    font-size: 10.5px;
+  }
+  .lfes-hero-date {
+    font-size: 11px;
+  }
   .lfes-hero-title {
-    font-size: 24px;
+    font-size: 22px;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+  .lfes-hero-sub {
+    margin-top: 5px;
+    font-size: 12.5px;
+    line-height: 1.42;
+  }
+  .lfes-hero-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .lfes-hero-actions > button {
+    flex: 1 1 130px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 9px 14px;
+    font-size: 12.5px;
   }
   .lfes-absence-banner {
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    padding: 14px 16px;
+    gap: 11px;
+    padding: 13px 15px;
+    border-radius: 16px;
   }
   .lfes-absence-left {
     flex: 0 0 auto;
     width: 100%;
     align-items: flex-start;
-    gap: 12px;
+    gap: 11px;
+  }
+  .lfes-absence-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
   }
   .lfes-absence-title-row {
-    gap: 6px;
+    gap: 5px 6px;
+  }
+  .lfes-absence-title {
+    font-size: 13.5px;
+  }
+  .lfes-absence-sub {
+    font-size: 11.5px;
+    line-height: 1.4;
   }
   .lfes-absence-divider {
     width: 100%;
     margin-left: 0;
-    padding-top: 12px;
+    padding-top: 10px;
     border-top: 1px solid var(--lfes-border-hairline);
   }
   .lfes-btn-green {
     width: 100%;
     margin-left: 0;
-    padding: 11px 18px;
+    min-height: 40px;
+    padding: 10px 16px;
+  }
+  .lfes-lower-grid,
+  .lfes-lower-col {
+    gap: 14px;
+  }
+}
+
+/* ── Tablet & Large Mobile Fine-Tuning (≤ 767px) ── */
+@media (max-width: 767px) {
+  .lfes-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .lfes-kpi-card {
+    padding: 14px 14px;
+    border-radius: 16px;
+    gap: 10px;
+    height: 100%;
+  }
+  .lfes-kpi-icon-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .lfes-kpi-icon-tile svg {
+    width: 16px;
+    height: 16px;
+  }
+  .lfes-badge-live {
+    padding: 2px 8px;
+    font-size: 9.5px;
+  }
+  .lfes-kpi-label {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+  .lfes-kpi-value {
+    font-size: clamp(19px, 5vw, 24px);
+    line-height: 1.15;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  .lfes-kpi-footer {
+    padding-top: 8px;
+    gap: 4px 8px;
+    font-size: 10.5px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .lfes-section-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .lfes-section-head h2 {
+    font-size: 14.5px;
+    line-height: 1.25;
+    min-width: 0;
+  }
+  .lfes-section-head .lfes-btn-soft {
+    padding: 6px 11px;
+    font-size: 11px;
+    min-height: 32px;
+  }
+  .lfes-att-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .lfes-att-skeleton {
+    height: 142px;
+    border-radius: 16px;
+  }
+  .lfes-att-skeleton:last-child {
+    grid-column: 1 / -1;
+    height: 116px;
+  }
+  .lfes-att-card {
+    padding: 12px 12px;
+    border-radius: 16px;
+    gap: 7px;
+    height: 100%;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-label {
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-main {
+    align-items: baseline;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .lfes-att-card:not(:last-child) h3 {
+    font-size: 16.5px;
+    line-height: 1.15;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-main--paused h3 {
+    font-size: 13.5px;
+    line-height: 1.25;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-pct {
+    font-size: 12.5px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-progress-track {
+    height: 5px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-meta {
+    font-size: 10px;
+    line-height: 1.3;
+    gap: 2px 5px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-paused-note {
+    font-size: 10px;
+    line-height: 1.32;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .lfes-att-card:not(:last-child) .lfes-att-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding-top: 7px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-status-pill {
+    font-size: 9.5px;
+    padding: 2px 7px;
+  }
+  .lfes-att-card:not(:last-child) .lfes-inline-link {
+    font-size: 10.5px;
+  }
+  .lfes-att-card:last-child {
+    grid-column: 1 / -1;
+    padding: 13px 14px;
+    gap: 8px;
+  }
+  .lfes-att-card:last-child .lfes-att-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .lfes-att-card:last-child h3 {
+    font-size: 19px;
+  }
+  .lfes-att-card:last-child .lfes-att-main--paused h3 {
+    font-size: 15.5px;
+  }
+  .lfes-att-card:last-child .lfes-att-pct {
+    font-size: 13.5px;
+  }
+  .lfes-att-card:last-child .lfes-progress-track {
+    height: 6px;
+  }
+  .lfes-att-card:last-child .lfes-att-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding-top: 8px;
+  }
+  .lfes-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .lfes-quick-tile {
+    padding: 12px;
+    border-radius: 14px;
+    gap: 7px;
+    min-height: 92px;
+    height: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lfes-quick-tile:active {
+    transform: scale(0.985);
+  }
+  .lfes-quick-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+  .lfes-quick-tile h4 {
+    font-size: 12.5px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .lfes-quick-tile span {
+    font-size: 10.5px;
+  }
+  .lfes-panel-card {
+    padding: 15px 14px;
+    border-radius: 18px;
+  }
+  .lfes-panel-title,
+  .lfes-analytics-head h3 {
+    font-size: 14.5px;
+  }
+  .lfes-announce-card {
+    padding: 16px 15px;
+    border-radius: 18px;
+    gap: 12px;
+  }
+  .lfes-announce-card h3 {
+    font-size: 16px;
+  }
+  .lfes-announce-top {
+    flex-wrap: wrap;
   }
 }
 
 @media (max-width: 600px) {
   .lfes-topbar {
-    padding: 0 12px;
-    gap: 10px;
+    padding: env(safe-area-inset-top) 14px 0;
+    gap: 8px;
+  }
+  .lfes-topbar-eyebrow {
+    font-size: 0.58rem;
+    letter-spacing: 0.08em;
   }
   .lfes-topbar-title {
     font-size: 15px;
     line-height: 19px;
   }
   .lfes-topbar-right {
-    gap: 7px;
+    gap: 6px;
   }
   .lfes-notif-slot > div > div.absolute {
     position: fixed;
-    top: var(--lfes-header-h);
+    top: calc(68px + env(safe-area-inset-top));
     left: 12px;
     right: 12px;
     width: auto;
@@ -2850,25 +3142,124 @@ button.lfes-status-pill:hover {
   }
   .lfes-profile-pill {
     padding: 3px;
+    width: 38px;
+    height: 38px;
+    justify-content: center;
+    border-radius: 12px;
   }
-  .lfes-kpi-grid {
-    grid-template-columns: 1fr;
-  }
-  .lfes-quick-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .lfes-panel-card {
-    padding: 16px 14px;
+  .lfes-profile-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
   }
   .lfes-chart-wrap {
-    padding: 20px 8px 10px;
+    padding: 18px 8px 10px;
   }
   .lfes-bar-chart {
     gap: 4px;
-    height: 146px;
+    height: 142px;
   }
   .lfes-bar-month {
     font-size: 8.5px;
+  }
+  .lfes-analytics-head {
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .lfes-dues-head--v2 {
+    align-items: center;
+  }
+}
+
+/* ── Small Mobile Phones (320px – 374px) ── */
+@media (max-width: 374px) {
+  .lfes-topbar {
+    padding: env(safe-area-inset-top) 10px 0;
+    gap: 6px;
+  }
+  .lfes-mobile-menu-btn,
+  .lfes-icon-btn,
+  .lfes-notif-slot > div > button,
+  .lfes-profile-pill {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+  }
+  .lfes-profile-avatar {
+    width: 26px;
+    height: 26px;
+    font-size: 0.72rem;
+  }
+  .lfes-topbar-title {
+    font-size: 13.5px;
+  }
+  .lfes-content {
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .lfes-hero-card {
+    padding: 15px 14px;
+    gap: 12px;
+  }
+  .lfes-hero-title {
+    font-size: 19px;
+  }
+  .lfes-hero-actions {
+    gap: 8px;
+  }
+  .lfes-hero-actions > button {
+    flex: 1 1 115px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+  .lfes-kpi-grid {
+    gap: 9px;
+  }
+  .lfes-kpi-card {
+    padding: 12px 11px;
+    gap: 8px;
+  }
+  .lfes-kpi-value {
+    font-size: 17px;
+  }
+  .lfes-kpi-label {
+    font-size: 9px;
+  }
+  .lfes-badge-live {
+    font-size: 8.5px;
+    padding: 2px 6px;
+  }
+  .lfes-section-head {
+    flex-wrap: wrap;
+  }
+  .lfes-quick-grid {
+    gap: 8px;
+  }
+  .lfes-quick-tile {
+    padding: 10px;
+    min-height: 84px;
+  }
+  .lfes-quick-tile h4 {
+    font-size: 11.5px;
+  }
+  .lfes-dues-visual-row {
+    gap: 10px;
+  }
+  .lfes-dues-donut {
+    width: 72px;
+    height: 72px;
+  }
+  .lfes-dues-wallet-art {
+    width: 92px;
+    height: 68px;
+  }
+}
+
+/* Ultra-narrow screens only (< 310px): switch KPI and Attendance cards to single column */
+@media (max-width: 310px) {
+  .lfes-kpi-grid,
+  .lfes-att-grid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -24,7 +24,10 @@ import {
   Download,
   FileText,
   FileSpreadsheet,
+  X,
 } from "lucide-react";
+import DeepPillSelect from "../components/ui/DeepPillSelect";
+import "../components/ui/deepPillControls.css";
 import Button from "../components/ui/Button";
 import Modal from "../components/ui/Modal";
 import Input from "../components/ui/Input";
@@ -856,7 +859,7 @@ const AdminAttendance = () => {
   // EXPORT CONSTANTS
   // ─────────────────────────────────────────────────────────
   const SCHOOL_NAME = "Sorabyte Public School";
-  const SCHOOL_ADDRESS = "City, State";
+  const SCHOOL_ADDRESS = "Siwan, Bihar";
   const SCHOOL_TAGLINE = "Nurturing Minds, Building Futures";
 
   const [exportLoading, setExportLoading] = useState(null); // 'pdf-student' | 'pdf-staff' | 'excel-student' | 'excel-staff'
@@ -1579,7 +1582,7 @@ const AdminAttendance = () => {
     <div className="space-y-4 md:space-y-8 animate-in fade-in duration-700">
       {/* Tab Selector — full width, all tabs always visible */}
       <div className="w-full bg-white border border-gray-100 rounded-2xl shadow-sm p-1.5">
-        <div className="flex w-full bg-gray-100/80 rounded-xl p-1 gap-1">
+        <div className="flex w-full rounded-xl p-1 gap-1 lfes-dp-track">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1650,23 +1653,17 @@ const AdminAttendance = () => {
             <>
               {/* Only show class selector if admin or multiple classes */}
               {(user?.role === "admin" || classes.length > 1) ? (
-                <div className="relative group w-full sm:min-w-[160px] sm:w-auto">
-                  <select
-                    value={selectedClass}
-                    onChange={(e) => setSelectedClass(e.target.value)}
-                    className="w-full pl-4 pr-10 py-3 bg-gray-50/50 border border-gray-100 rounded-xl text-sm font-bold text-gray-700 shadow-sm focus:ring-4 focus:ring-indigo-50 outline-none transition-all cursor-pointer appearance-none"
-                  >
-                    {classes.map((cls) => (
-                      <option key={cls._id} value={cls._id}>
-                        Class {cls.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-indigo-600 pointer-events-none transition-colors"
-                    size={16}
-                  />
-                </div>
+                <DeepPillSelect
+                  prefix="Class"
+                  value={selectedClass}
+                  onChange={(val) => setSelectedClass(val)}
+                  ariaLabel="Select class"
+                  className="w-full sm:w-auto sm:min-w-[175px]"
+                  options={classes.map((cls) => ({
+                    value: cls._id,
+                    label: String(cls.name || "").replace(/^class\s+/i, "").trim(),
+                  }))}
+                />
               ) : classes.length === 1 ? (
                 <div className="flex items-center gap-2 px-6 py-3.5 bg-indigo-50/50 border border-indigo-100/50 rounded-2xl">
                   <Shield size={16} className="text-indigo-600" />
@@ -1688,17 +1685,14 @@ const AdminAttendance = () => {
 
           {/* Date filter (visible in Mark tabs) - Locked to Today */}
           {(activeTab === "mark-students" || activeTab === "mark-staff") && (
-            <div className="relative group w-full sm:w-auto">
-              <Calendar
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                size={16}
-              />
+            <div className="lfes-dp-date-wrap w-full sm:w-auto">
+              <Calendar className="lfes-dp-date-ico" size={16} />
               <input
                 type="date"
                 value={selectedDate}
                 disabled
                 title="Attendance can only be marked for the current date"
-                className="w-full pl-10 pr-4 py-3 bg-gray-100 border border-gray-100 rounded-xl text-sm font-bold text-gray-400 shadow-inner outline-none cursor-not-allowed select-none"
+                className="lfes-dp-date-input w-full sm:w-auto select-none"
               />
             </div>
           )}
@@ -1707,41 +1701,29 @@ const AdminAttendance = () => {
           {(activeTab === "student-history" ||
             activeTab === "staff-history") && (
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative group flex-1 sm:min-w-[140px] sm:flex-none">
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
-                  className="w-full pl-4 pr-10 py-3 bg-gray-50/50 border border-gray-100 rounded-xl text-sm font-bold text-gray-700 shadow-sm focus:ring-4 focus:ring-indigo-50 outline-none transition-all cursor-pointer appearance-none"
-                >
-                  {months.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-indigo-600 pointer-events-none transition-colors"
-                  size={15}
-                />
-              </div>
+              <DeepPillSelect
+                prefix="Month"
+                value={selectedMonth}
+                onChange={(val) => setSelectedMonth(parseInt(val, 10))}
+                ariaLabel="Select month"
+                className="flex-1 sm:flex-none sm:min-w-[155px]"
+                options={months.map((m) => ({
+                  value: m.value,
+                  label: m.label,
+                }))}
+              />
 
-              <div className="relative group w-[90px] sm:w-[110px]">
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(parseInt(e.target.value))}
-                  className="w-full pl-4 pr-8 py-3 bg-gray-50/50 border border-gray-100 rounded-xl text-sm font-bold text-gray-700 shadow-sm focus:ring-4 focus:ring-indigo-50 outline-none transition-all cursor-pointer appearance-none"
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-indigo-600 pointer-events-none transition-colors"
-                  size={14}
-                />
-              </div>
+              <DeepPillSelect
+                prefix="Year"
+                value={selectedYear}
+                onChange={(val) => setSelectedYear(parseInt(val, 10))}
+                ariaLabel="Select year"
+                className="w-[125px]"
+                options={years.map((y) => ({
+                  value: y,
+                  label: String(y),
+                }))}
+              />
             </div>
           )}
         </div>
@@ -2029,18 +2011,26 @@ const AdminAttendance = () => {
                   • {selectedDate}
                 </p>
               </div>
-              <div className="w-full sm:w-64 relative group">
-                <Search
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-600 transition-colors"
-                  size={18}
-                />
+              <div className="w-full sm:w-72 lfes-dp-search">
+                <Search className="lfes-dp-search-ico" size={16} />
                 <input
                   type="text"
                   placeholder="Find student..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm focus:ring-4 focus:ring-indigo-100 outline-none transition-all placeholder:text-gray-400 font-medium"
+                  className="lfes-dp-search-input"
+                  aria-label="Find student"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2069,10 +2059,10 @@ const AdminAttendance = () => {
                           <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest">
                             Student Information
                           </th>
-                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest w-48">
+                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">
                             Verification Status
                           </th>
-                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right w-72">
+                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right w-72 whitespace-nowrap">
                             Status Actions
                           </th>
                         </tr>
@@ -2269,18 +2259,26 @@ const AdminAttendance = () => {
                   Mark presence for active faculty members • {selectedDate}
                 </p>
               </div>
-              <div className="w-full sm:w-64 relative group">
-                <Search
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-600 transition-colors"
-                  size={18}
-                />
+              <div className="w-full sm:w-72 lfes-dp-search">
+                <Search className="lfes-dp-search-ico" size={16} />
                 <input
                   type="text"
                   placeholder="Find teacher..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm focus:ring-4 focus:ring-indigo-100 outline-none transition-all placeholder:text-gray-400 font-medium"
+                  className="lfes-dp-search-input"
+                  aria-label="Find teacher"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2306,10 +2304,10 @@ const AdminAttendance = () => {
                           <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest">
                             Faculty Information
                           </th>
-                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest w-48">
+                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">
                             Verification Status
                           </th>
-                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right w-72">
+                          <th className="px-10 py-6 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right w-72 whitespace-nowrap">
                             Status Actions
                           </th>
                         </tr>
@@ -2504,18 +2502,26 @@ const AdminAttendance = () => {
                   {selectedYear}
                 </p>
               </div>
-              <div className="w-full sm:w-64 relative group">
-                <Search
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-600 transition-colors"
-                  size={18}
-                />
+              <div className="w-full sm:w-72 lfes-dp-search">
+                <Search className="lfes-dp-search-ico" size={16} />
                 <input
                   type="text"
                   placeholder="Filter by name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm focus:ring-4 focus:ring-indigo-100 outline-none transition-all placeholder:text-gray-400 font-medium"
+                  className="lfes-dp-search-input"
+                  aria-label="Filter by name"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2722,18 +2728,26 @@ const AdminAttendance = () => {
                   {selectedYear}
                 </p>
               </div>
-              <div className="w-full sm:w-64 relative group">
-                <Search
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-600 transition-colors"
-                  size={18}
-                />
+              <div className="w-full sm:w-72 lfes-dp-search">
+                <Search className="lfes-dp-search-ico" size={16} />
                 <input
                   type="text"
                   placeholder="Filter by faculty..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50/50 border border-gray-100 rounded-2xl text-sm focus:ring-4 focus:ring-indigo-100 outline-none transition-all placeholder:text-gray-400 font-medium"
+                  className="lfes-dp-search-input"
+                  aria-label="Filter by faculty"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -3013,15 +3027,26 @@ const AdminAttendance = () => {
                 </div>
 
                 {/* Search Box */}
-                <div className="relative w-full sm:w-64">
-                  <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                <div className="w-full sm:w-72 lfes-dp-search">
+                  <Search size={15} className="lfes-dp-search-ico" />
                   <input
                     type="text"
                     placeholder="Search faculty name..."
                     value={leaveSearchQuery}
                     onChange={(e) => setLeaveSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-500 transition-all"
+                    className="lfes-dp-search-input"
+                    aria-label="Search faculty name"
                   />
+                  {leaveSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setLeaveSearchQuery("")}
+                      className="lfes-dp-search-clear"
+                      aria-label="Clear search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
 

@@ -1,13 +1,16 @@
 /**
  * Fee Management Routes
- * 
- * Secured for Admin and Staff.
+ *
+ * Security policy:
+ * - Public ONLY: GET /receipt/:transactionId/share (HMAC-SHA256 signed + expiring link for WhatsApp receipts)
+ * - ALL other financial reports, ledgers, receipts, share-link minting, waivers, and payments: ADMIN ONLY.
+ *   (Teachers must never view or modify student fee information.)
  */
 
 const express = require('express');
 const router = express.Router();
-const { 
-  getFeeDetails, 
+const {
+  getFeeDetails,
   recordPayment,
   getWhatsAppNotificationStatus,
   downloadReceipt,
@@ -31,43 +34,39 @@ const { protect, isAdmin } = require('../middleware/auth');
 // Public signed receipt PDF link (HMAC-SHA256 + expiry — used for direct WhatsApp sharing)
 router.get('/receipt/:transactionId/share', downloadSharedReceipt);
 
-// Protect all routes
+// All remaining fee routes require authenticated Administrator role
 router.use(protect);
+router.use(isAdmin);
 
-// Isolated Read-Only Fee Report Endpoint
+// Read-only fee reports & summaries (Admin only)
 router.get('/reports', getFeeReport);
-
-// GET /api/fees/student/:studentId → Month-wise fee status
 router.get('/student/:studentId', getStudentFeesByMonth);
-
 router.get('/receipt/:transactionId/share-link', getReceiptShareLink);
 router.get('/receipt/:transactionId', downloadReceipt);
 router.get('/whatsapp-status/:transactionId', getWhatsAppNotificationStatus);
-
 router.get('/pending-students', getPendingFeesStudents);
-
 router.get('/monthly-summary', getMonthlyFinancialSummary);
 
-router.use(isAdmin); // Restrict to admin role for direct financial edits
+// Waiver management (Admin only)
 router.get('/waivers', getFeeWaiverStudents);
 router.post('/waivers', createFeeWaiver);
 router.patch('/waivers/:waiverId/deactivate', deactivateFeeWaiver);
 router.post('/waive-months', waiveMonths);
 
-// Custom Fee routes (Admin restricted)
+// Custom Fee routes (Admin only)
 router.post('/custom', addCustomFee);
 router.delete('/custom/:studentId/:customFeeId', deleteCustomFee);
 
-// Fetch summary using classId and rollNumber
+// Fetch summary using classId and rollNumber (Admin only)
 router.get('/:classId/:rollNumber', getFeeDetails);
 
-// Post a new payment
+// Post a new payment (Admin only)
 router.post('/pay', recordPayment);
 
-// Atomic receipt reversal (Admin restricted, preserves immutable audit record)
+// Atomic receipt reversal (Admin only, preserves immutable audit record)
 router.post('/receipt/:transactionId/reverse', reverseReceipt);
 
-// Update student transport fee
+// Update student transport fee (Admin only)
 router.put('/student/:studentId/transport-fee', updateTransportFee);
 
 module.exports = router;

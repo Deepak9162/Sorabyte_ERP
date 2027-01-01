@@ -55,6 +55,7 @@ const ExamScheduleAdmitCard = lazy(() => import("./pages/exams/ExamScheduleAdmit
 const MarksCorrectionConsole = lazy(() => import("./pages/exams/MarksCorrectionConsole"));
 const VerifyIdentityPage = lazy(() => import("./pages/verify/VerifyIdentityPage"));
 const IdentityCardManagement = lazy(() => import("./pages/admin/IdentityCardManagement"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 
 const PageFallback = () => (
@@ -564,14 +565,6 @@ function App() {
               }
             />
 
-            {/* Default Redirect */}
-
-            {/* Unauthorized Page */}
-
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-
-            {/* 404 - For now redirect to dashboard */}
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
             <Route
               path="/academic/timetable"
               element={
@@ -592,6 +585,12 @@ function App() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Default Redirect */}
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+
+            {/* 404 Not Found — Catch-all for unmatched routes */}
+            <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </ToastProvider>

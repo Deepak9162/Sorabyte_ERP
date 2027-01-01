@@ -5,6 +5,9 @@
  */
 
 const adminService = require('../services/adminService');
+const {
+  sanitizeStudentForTeacher,
+} = require('../middleware/authPolicy');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const { createNotification } = require('../utils/notificationHelper');
 const { getTodayDateString } = require('../utils/dateUtils');
@@ -132,7 +135,11 @@ const getStudentsByClass = async (req, res, next) => {
       }
     }
     const students = await adminService.getStudentsByClass(classId, date);
-    return successResponse(res, students, 'Students fetched successfully');
+    const payload =
+      req.user.role === 'teacher'
+        ? (Array.isArray(students) ? students.map((s) => sanitizeStudentForTeacher(s)) : students)
+        : students;
+    return successResponse(res, payload, 'Students fetched successfully');
   } catch (error) {
     next(error);
   }
@@ -144,8 +151,7 @@ const getStudentsByClass = async (req, res, next) => {
  */
 const getAllClasses = async (req, res, next) => {
   try {
-    const { all } = req.query;
-    if (req.user.role === 'teacher' && all !== 'true') {
+    if (req.user.role === 'teacher') {
       const timetableService = require('../services/timetableService');
       const classes = await timetableService.getTeacherAssignedClasses(req.user._id);
       return successResponse(res, classes, 'Assigned classes fetched successfully');
@@ -296,8 +302,23 @@ const resetStaffPassword = async (req, res, next) => {
     } else {
       // Use the User model hook so hashing and validation stay centralized.
       user.password = newPassword;
+      user.passwordChangedAt = new Date();
+      user.tokenVersion = (user.tokenVersion || 0) + 1; // Revoke all old JWT sessions
+      user.failedLoginAttempts = 0;
+      user.lockUntil = null;
       await user.save();
     }
+
+    const { logSecurityEvent } = require('../utils/securityAudit');
+    logSecurityEvent({
+      event: 'STAFF_PASSWORD_RESET',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'User',
+      resourceId: user._id,
+      details: { targetTeacherId: teacher._id, targetRole: user.role },
+    });
 
     return successResponse(res, null, `Password reset successfully for ${teacher.firstName} ${teacher.lastName}`);
   } catch (error) {

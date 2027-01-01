@@ -1,7 +1,12 @@
 /**
  * Student Routes
- * 
+ *
  * RESTful CRUD endpoints for the Student resource.
+ * Security policy:
+ * - Admin: Full authorized access to all students.
+ * - Teacher: Read-only access ONLY to students in their assigned classes
+ *   (Aadhaar and fee details stripped server-side).
+ * - Unauthenticated / unauthorized requests are rejected with 401 / 403.
  */
 
 const express = require('express');
@@ -21,35 +26,41 @@ const {
 } = require('../controllers/studentController');
 
 const { studentPhotoUpload } = require('../middleware/upload');
-const { protect, isAdmin } = require('../middleware/auth');
+const { protect, authorize, isAdmin } = require('../middleware/auth');
+const { requireStudentReadAccess } = require('../middleware/authPolicy');
 
-// Static endpoint must be registered before /:id to avoid ObjectId casting.
-router.get('/roll-number/next', protect, isAdmin, getNextRollNumberPreview);
+// All student endpoints require authentication
+router.use(protect);
 
-// Admin-only full fee-waiver student filter
-router.get('/fee-waivers', protect, isAdmin, getAllStudents);
+// Static endpoints registered before /:id to avoid ObjectId casting.
+router.get('/roll-number/next', isAdmin, getNextRollNumberPreview);
+router.get('/fee-waivers', isAdmin, getAllStudents);
+router.get('/stats/latest-admission', isAdmin, getLatestAdmissionStats);
+router.post('/create', isAdmin, studentPhotoUpload, createStudent);
+router.put('/bulk-migrate', isAdmin, bulkMigrateStudents);
 
-// GET /api/students - list students
-// POST /api/students - create student
-router.route('/').get(getAllStudents).post(studentPhotoUpload, createStudent);
-router.post('/create', studentPhotoUpload, createStudent);
-
-// PUT /api/students/bulk-migrate - bulk migration
-router.put('/bulk-migrate', protect, isAdmin, bulkMigrateStudents);
-
-// GET    /api/students/stats/latest-admission
-router.get('/stats/latest-admission', getLatestAdmissionStats);
+// Collection endpoints
+// GET: Admin sees all; Teacher sees assigned classes only (read-only, sanitized)
+// POST: Admin only
+router
+  .route('/')
+  .get(authorize('admin', 'teacher'), getAllStudents)
+  .post(isAdmin, studentPhotoUpload, createStudent);
 
 // WhatsApp contact/consent can only be managed by an authenticated administrator.
-router.patch('/:id/whatsapp-contact', protect, isAdmin, updateStudentWhatsAppContact);
+router.patch('/:id/whatsapp-contact', isAdmin, updateStudentWhatsAppContact);
 
-// GET /api/students/:studentId/profile - profile and fee summary
-router.get('/:studentId/profile', getStudentProfile);
+// Student profile (Admin: full, Teacher: assigned class read-only, no Aadhaar/fees)
+router.get('/:studentId/profile', requireStudentReadAccess('studentId'), getStudentProfile);
 
-// GET /api/students/:id - get one student
-// PUT /api/students/:id - update student
-// DELETE /api/students/:id - deactivate student
-router.delete('/:id/permanent', protect, isAdmin, permanentlyDeleteStudent);
-router.route('/:id').get(getStudentById).put(studentPhotoUpload, updateStudent).delete(protect, isAdmin, deleteStudent);
+// Permanent delete (Admin only)
+router.delete('/:id/permanent', isAdmin, permanentlyDeleteStudent);
+
+// Individual student record
+router
+  .route('/:id')
+  .get(requireStudentReadAccess('id'), getStudentById)
+  .put(isAdmin, studentPhotoUpload, updateStudent)
+  .delete(isAdmin, deleteStudent);
 
 module.exports = router;

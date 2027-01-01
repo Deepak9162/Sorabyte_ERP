@@ -18,6 +18,8 @@ import {
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 
 const ExamScheduleAdmitCard = () => {
   const { user } = useAuth();
@@ -308,82 +310,73 @@ const ExamScheduleAdmitCard = () => {
           <span className="text-xs font-black uppercase text-slate-800 tracking-wider">Select Examination Scope</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 sm:gap-3">
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Academic Session</label>
-            <select
+            <DeepPillSelect
               value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {(options?.sessions || ['2026-2027', '2025-2026']).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSession}
+              ariaLabel="Academic Session"
+              className="w-full"
+              options={(options?.sessions || ['2026-2027', '2025-2026']).map((s) => ({ value: s, label: s }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Exam Type</label>
-            <select
+            <DeepPillSelect
               value={selectedExamType}
-              onChange={(e) => setSelectedExamType(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              <option value="MONTHLY">Monthly Exam</option>
-              <option value="HALF_YEARLY">Half-Yearly Exam</option>
-              <option value="ANNUAL">Annual Exam</option>
-            </select>
+              onChange={setSelectedExamType}
+              ariaLabel="Exam Type"
+              className="w-full"
+              options={[
+                { value: 'MONTHLY', label: 'Monthly Exam' },
+                { value: 'HALF_YEARLY', label: 'Half-Yearly Exam' },
+                { value: 'ANNUAL', label: 'Annual Exam' },
+              ]}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Class</label>
-            <select
+            <DeepPillSelect
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {(options?.classes || []).map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} ({c.section})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedClassId}
+              placeholder="Select Class"
+              ariaLabel="Class"
+              className="w-full"
+              options={(options?.classes || []).map((c) => ({
+                value: c._id,
+                label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                  ? `${c.name} (${c.section})`
+                  : c.name,
+              }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Section</label>
-            <select
+            <DeepPillSelect
               value={selectedSection}
-              onChange={(e) => setSelectedSection(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {['A', 'B', 'C', 'D'].map((sec) => (
-                <option key={sec} value={sec}>
-                  Section {sec}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSection}
+              ariaLabel="Section"
+              className="w-full"
+              options={['A', 'B', 'C', 'D'].map((sec) => ({ value: sec, label: `Section ${sec}` }))}
+            />
           </div>
 
-          <div className="col-span-2 sm:col-span-1">
+          <div className="sm:col-span-2 md:col-span-1">
             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">Target Exam</label>
-            <select
+            <DeepPillSelect
               value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 transition-all cursor-pointer"
-            >
-              {availableExams.length > 0 ? (
-                availableExams.map((ex) => (
-                  <option key={ex._id} value={ex._id}>
-                    {ex.name}
-                  </option>
-                ))
-              ) : (
-                <option value="">No Exam Found</option>
-              )}
-            </select>
+              onChange={setSelectedExamId}
+              placeholder="No Exam Found"
+              emptyText="No exam found"
+              align="right"
+              ariaLabel="Target Exam"
+              className="w-full"
+              options={availableExams.map((ex) => ({ value: ex._id, label: ex.name }))}
+            />
           </div>
         </div>
       </div>

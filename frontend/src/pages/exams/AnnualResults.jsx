@@ -12,9 +12,12 @@ import {
   Search,
   Sparkles,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import api from '../../services/api';
+import DeepPillSelect from '../../components/ui/DeepPillSelect';
+import '../../components/ui/deepPillControls.css';
 import MarksheetPreview from '../../components/exams/MarksheetPreview';
 import MarksheetDocument from '../../components/exams/MarksheetDocument';
 import { MARKSHEET_LOGO_BASE64 } from '../../assets/marksheetAssets';
@@ -223,7 +226,7 @@ const AnnualResults = () => {
         pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, finalHeight, undefined, 'FAST');
       }
 
-      const fileName = `Class_Annual_Marksheets_Sorabyte.pdf`;
+      const fileName = `Class_Annual_Marksheets_LFES.pdf`;
       pdf.save(fileName);
       addToast(`All ${studentsData.length} Class Marksheets PDF downloaded successfully!`, 'success');
     } catch (err) {
@@ -438,7 +441,7 @@ const AnnualResults = () => {
             <img class="header-logo" src="${MARKSHEET_LOGO_BASE64}" alt="Logo" />
             <div class="header-center">
               <div class="school-title">Sorabyte Public School</div>
-              <div class="school-subtitle">Your School Campus, City</div>
+              <div class="school-subtitle">School Campus, City, State</div>
               <div class="report-badge">${examName.toUpperCase()} — CLASS TABULATION SHEET</div>
             </div>
             <div class="header-meta">
@@ -575,55 +578,47 @@ const AnnualResults = () => {
           <span>Report Filters</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Academic Session</label>
-            <select
+            <DeepPillSelect
               value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-500 transition-all cursor-pointer"
-            >
-              {sessions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSession}
+              ariaLabel="Academic Session"
+              className="w-full"
+              options={sessions.map((s) => ({ value: s, label: s }))}
+            />
           </div>
 
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Class Group</label>
-            <select
+            <DeepPillSelect
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-500 transition-all cursor-pointer"
-            >
-              {allClasses.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name} {c.section ? `(${c.section})` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedClassId}
+              placeholder="Select Class"
+              ariaLabel="Class Group"
+              className="w-full"
+              options={allClasses.map((c) => ({
+                value: c._id,
+                label: c.section && !new RegExp(`[-\\s]${c.section}$`, 'i').test(c.name || '')
+                  ? `${c.name} (${c.section})`
+                  : c.name,
+              }))}
+            />
           </div>
 
-          <div className="col-span-2 sm:col-span-1">
+          <div>
             <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Annual Exam</label>
-            <select
+            <DeepPillSelect
               value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value)}
-              disabled={annualExams.length === 0}
-              className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-500 disabled:opacity-50 transition-all cursor-pointer"
-            >
-              {annualExams.length === 0 ? (
-                <option value="">No Annual Exam Found</option>
-              ) : (
-                annualExams.map((e) => (
-                  <option key={e._id} value={e._id}>
-                    {e.name}
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={setSelectedExamId}
+              placeholder="No Annual Exam Found"
+              emptyText="No annual exam found"
+              align="right"
+              ariaLabel="Annual Exam"
+              className="w-full"
+              options={annualExams.map((e) => ({ value: e._id, label: e.name }))}
+            />
           </div>
         </div>
       </div>
@@ -648,15 +643,26 @@ const AnnualResults = () => {
                 <p className="text-xs text-slate-400">Total Enrolled Students: {report.totalStudents}</p>
               </div>
 
-              <div className="relative w-full md:max-w-xs print:hidden">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
+              <div className="lfes-dp-search w-full md:max-w-xs print:hidden">
+                <Search className="w-4 h-4 lfes-dp-search-ico" />
                 <input
                   type="text"
                   placeholder="Search student or roll no..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-9 pl-9 pr-3 bg-slate-800 border border-slate-700 text-white placeholder-slate-400 rounded-xl text-xs font-medium focus:outline-none focus:border-indigo-500 transition-all"
+                  className="lfes-dp-search-input"
+                  aria-label="Search student or roll no"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="lfes-dp-search-clear"
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -879,15 +885,26 @@ const AnnualResults = () => {
         <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 print:hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <h3 className="text-sm font-black text-slate-900">Individual Student Annual Marksheet Directory</h3>
-            <div className="relative w-full sm:max-w-xs">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <div className="lfes-dp-search w-full sm:max-w-xs">
+              <Search className="w-4 h-4 lfes-dp-search-ico" />
               <input
                 type="text"
                 placeholder="Search student name or roll..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-9 pl-9 pr-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-indigo-500 transition-all"
+                className="lfes-dp-search-input"
+                aria-label="Search student name or roll"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="lfes-dp-search-clear"
+                  aria-label="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
           </div>
 

@@ -15,20 +15,12 @@ export const AuthProvider = ({ children }) => {
   const heartbeatRef = useRef(null);
   const lastActivityTimeRef = useRef(0);
 
-  // Send a single heartbeat ping to backend
   const sendHeartbeat = async () => {
     try {
       await api.post("/auth/heartbeat");
     } catch {
       // silent
     }
-  };
-
-  // Start heartbeat: schedule background ping, then every 90 seconds
-  const startHeartbeat = () => {
-    stopHeartbeat();
-    setTimeout(sendHeartbeat, 0); // Non-blocking background ping
-    heartbeatRef.current = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL);
   };
 
   const stopHeartbeat = () => {
@@ -38,35 +30,103 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const startHeartbeat = () => {
+    stopHeartbeat();
+    setTimeout(sendHeartbeat, 0);
+    heartbeatRef.current = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL);
+  };
+
+  const clearLocalSession = (isInactive = false) => {
+    cancelAllPendingRequests();
+    clearAllQueryCache();
+    stopHeartbeat();
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    if (isInactive) {
+      localStorage.setItem("inactivityLogout", "true");
+    }
+    setUser(null);
+  };
+
   useEffect(() => {
+    let active = true;
+
+    // Verify stored token against the server on boot instead of trusting localStorage.user
     const checkLoggedIn = async () => {
       const token = localStorage.getItem("token");
-      const storedUser = localStorage.getItem("user");
-
-      if (token && storedUser) {
-        setUser(JSON.parse(storedUser));
-        startHeartbeat(); // resume heartbeat on page refresh
+      if (!token) {
+        if (active) setLoading(false);
+        return;
       }
-      setLoading(false);
+
+      try {
+        const res = await api.get("/auth/me");
+        const serverUser = res.data?.data;
+        if (active && serverUser) {
+          const normalized = {
+            id: serverUser._id || serverUser.id,
+            name: serverUser.name,
+            email: serverUser.email,
+            role: serverUser.role,
+            photo: serverUser.photo || "",
+          };
+          localStorage.setItem("user", JSON.stringify(normalized));
+          setUser(normalized);
+          startHeartbeat();
+        }
+      } catch (err) {
+        const status = err?.response?.status;
+        if (active && (status === 401 || status === 403)) {
+          clearLocalSession(false);
+        } else if (active) {
+          // Network/offline transient fallback: restore cached user safely (backend still enforces auth)
+          try {
+            const cached = localStorage.getItem("user");
+            if (cached) setUser(JSON.parse(cached));
+          } catch {
+            clearLocalSession(false);
+          }
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     };
 
     checkLoggedIn();
 
-    // ── Mark offline when tab/browser is closed
+    // Global 401 session-expired listener triggered by api.js interceptor
+    const handleForceLogout = () => {
+      clearLocalSession(false);
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener("lfes:session-expired", handleForceLogout);
+
+    // Presence-only offline update on unload (does NOT revoke tokenVersion so page refresh stays signed in)
     const handleUnload = () => {
       const token = localStorage.getItem("token");
       if (token) {
         const baseURL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
-        navigator.sendBeacon(
-          `${baseURL}/auth/logout`,
-          new Blob([JSON.stringify({})], { type: "application/json" })
-        );
+        try {
+          fetch(`${baseURL}/auth/offline`, {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: "{}",
+          }).catch(() => {});
+        } catch {
+          // ignore
+        }
       }
     };
     window.addEventListener("beforeunload", handleUnload);
 
     return () => {
+      active = false;
       stopHeartbeat();
+      window.removeEventListener("lfes:session-expired", handleForceLogout);
       window.removeEventListener("beforeunload", handleUnload);
     };
   }, []);
@@ -74,45 +134,36 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     try {
       const response = await api.post("/auth/login", { email, password });
-      const { token, user } = response.data.data;
+      const { token, user: loggedInUser } = response.data.data;
 
       clearAllQueryCache();
       localStorage.setItem("token", token);
-      localStorage.setItem("user", JSON.stringify(user));
-      setUser(user);
-      startHeartbeat(); // start heartbeat immediately after login
+      localStorage.setItem("user", JSON.stringify(loggedInUser));
+      setUser(loggedInUser);
+      startHeartbeat();
 
-      return user;
+      return loggedInUser;
     } catch (error) {
       throw error.response?.data?.message || "Login failed";
     }
   };
 
   const logout = (isInactive = false) => {
-    // 1. Immediately abort all pending in-flight API requests & clear query cache
-    cancelAllPendingRequests();
-    clearAllQueryCache();
-
-    // 2. Stop heartbeat interval
-    stopHeartbeat();
-
-    // 3. Clear auth tokens & user state locally
     const token = localStorage.getItem("token");
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-
-    if (isInactive) {
-      localStorage.setItem("inactivityLogout", "true");
-    }
-
-    setUser(null);
-
-    // 4. Immediately transition UI to login route
+    clearLocalSession(isInactive);
     navigate("/login");
 
-    // 5. Fire server-side logout cleanup asynchronously without blocking the UI
+    // Fire server-side logout to revoke tokenVersion & mark offline
     if (token) {
-      api.post("/auth/logout").catch(() => {});
+      const baseURL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
+      fetch(`${baseURL}/auth/logout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: "{}",
+      }).catch(() => {});
     }
   };
 
@@ -134,10 +185,9 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     if (user) {
       const events = ["mousemove", "mousedown", "keypress", "scroll", "touchstart"];
-      
+
       const handleActivity = () => {
         const now = Date.now();
-        // Throttle to at most once per 5 seconds (5000ms) to eliminate CPU thrashing & scroll stutter
         if (now - lastActivityTimeRef.current > 5000) {
           lastActivityTimeRef.current = now;
           resetInactivityTimer();
@@ -182,4 +232,3 @@ export const AuthProvider = ({ children }) => {
 };
 
 export const useAuth = () => useContext(AuthContext);
-

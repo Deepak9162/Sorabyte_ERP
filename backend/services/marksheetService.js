@@ -1347,7 +1347,7 @@ class MarksheetService {
     );
 
     const rows = [
-      ['SORABYTE PUBLIC SCHOOL'],
+      ['SORABYTE PUBLIC SCHOOL (LFES)'],
       [`EXAMINATION: ${exam.name} (${exam.session})`],
       [`CLASS: ${cls.name} (${section || cls.section || 'A'}) • SUBJECT: ${subject.name}`],
       [`MAXIMUM MARKS: ${maxMarks} • PASS MARKS: ${passMarks}`],
@@ -1664,7 +1664,7 @@ class MarksheetService {
   /**
    * PHASE 20 REQUIREMENT: Get Paginated & Filtered Correction Requests
    */
-  async getCorrectionRequests({ session, examId, classId, status, page = 1, limit = 20 }) {
+  async getCorrectionRequests({ session, examId, classId, status, page = 1, limit = 20, allowedClassIds, requestedBy }) {
     const MarksCorrectionRequest = require('../models/MarksCorrectionRequest');
 
     const filter = {};
@@ -1673,7 +1673,22 @@ class MarksheetService {
     if (classId) filter.class = classId;
     if (status) filter.status = status;
 
-    const skip = (Number(page) - 1) * Number(limit);
+    if (Array.isArray(allowedClassIds) || requestedBy) {
+      filter.$or = [];
+      if (Array.isArray(allowedClassIds) && allowedClassIds.length > 0) {
+        filter.$or.push({ class: { $in: allowedClassIds } });
+      }
+      if (requestedBy) {
+        filter.$or.push({ requestedBy });
+      }
+      if (filter.$or.length === 0) {
+        return { requests: [], pagination: { page: Math.max(Number(page) || 1, 1), limit: Math.min(Math.max(Number(limit) || 20, 1), 100), total: 0, pages: 0 } };
+      }
+    }
+
+    const safePage = Math.max(Number(page) || 1, 1);
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const skip = (safePage - 1) * safeLimit;
 
     const [requests, total] = await Promise.all([
       MarksCorrectionRequest.find(filter)
@@ -1685,7 +1700,7 @@ class MarksheetService {
         .populate('reviewedBy', 'name email role')
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(Number(limit))
+        .limit(safeLimit)
         .lean(),
       MarksCorrectionRequest.countDocuments(filter),
     ]);
@@ -1693,10 +1708,10 @@ class MarksheetService {
     return {
       requests,
       pagination: {
-        page: Number(page),
-        limit: Number(limit),
+        page: safePage,
+        limit: safeLimit,
         total,
-        pages: Math.ceil(total / Number(limit)),
+        pages: Math.ceil(total / safeLimit),
       },
     };
   }

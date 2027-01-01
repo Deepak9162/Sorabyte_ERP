@@ -88,6 +88,9 @@ const createTeacher = async (req, res, next) => {
         if (!teacher.user) {
           return errorResponse(res, "Missing user in one of the teacher records", 400);
         }
+        if (!teacher.employeeId || !String(teacher.employeeId).trim()) {
+          teacher.employeeId = await Teacher.generateEmployeeId(teacher.joiningDate || new Date());
+        }
       }
 
       const teachers = await Teacher.insertMany(data);
@@ -118,7 +121,13 @@ const createTeacher = async (req, res, next) => {
  */
 const updateTeacher = async (req, res, next) => {
   try {
-    const teacher = await Teacher.findByIdAndUpdate(req.params.id, req.body, {
+    const updatePayload = { ...req.body };
+    // Never overwrite an auto-generated employeeId with an empty/null value
+    if (updatePayload.employeeId === undefined || updatePayload.employeeId === null || !String(updatePayload.employeeId).trim()) {
+      delete updatePayload.employeeId;
+    }
+
+    const teacher = await Teacher.findByIdAndUpdate(req.params.id, updatePayload, {
       new: true,
       runValidators: true,
     });
@@ -343,6 +352,7 @@ const getMyProfile = async (req, res, next) => {
 
     return successResponse(res, {
       id: teacher._id,
+      employeeId: teacher.employeeId || null,
       firstName: teacher.firstName,
       lastName: teacher.lastName,
       fullName: `${teacher.firstName} ${teacher.lastName}`.trim(),

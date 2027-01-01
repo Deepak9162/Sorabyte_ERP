@@ -69,6 +69,8 @@ const teacherPhotoMemoryUpload = multer({
   },
 });
 
+const { validateMemoryFile } = require('../utils/fileMagicBytes');
+
 const handleTeacherPhotoMemoryUpload = (req, res, next) => {
   teacherPhotoMemoryUpload.single('photo')(req, res, (err) => {
     if (err) {
@@ -77,6 +79,12 @@ const handleTeacherPhotoMemoryUpload = (req, res, next) => {
           ? 'Image must be 5 MB or smaller.'
           : err.message || 'Failed to process uploaded image.';
       return res.status(400).json({ success: false, message: msg });
+    }
+    if (req.file) {
+      const check = validateMemoryFile(req.file);
+      if (!check.valid) {
+        return res.status(400).json({ success: false, message: check.reason });
+      }
     }
     return next();
   });

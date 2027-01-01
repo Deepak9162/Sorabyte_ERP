@@ -12,6 +12,11 @@ const FeeLedger = require('../models/FeeLedger');
 const feeWaiverService = require('../services/feeWaiverService');
 const FeeWaiver = require('../models/FeeWaiver');
 const StudentMigrationAuditLog = require('../models/StudentMigrationAuditLog');
+const {
+  getTeacherScope,
+  sanitizeStudentForTeacher,
+  sanitizeStudentProfileForTeacher,
+} = require('../middleware/authPolicy');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 
 // Helper function to resolve or create a Class automatically
@@ -30,7 +35,7 @@ const getOrCreateClass = async (className, section) => {
     if (!teacher) {
       teacher = await Teacher.create({
         fullName: "Primary Class Teacher",
-        email: `teacher-${className.replace(/\s+/g, '-').toLowerCase()}@sorabyte.in`,
+        email: `teacher-${className.replace(/\s+/g, '-').toLowerCase()}@lfes.com`,
         phone: "9876543210",
         gender: "Other",
         qualification: "B.Ed",
@@ -54,23 +59,38 @@ const getOrCreateClass = async (className, section) => {
 /**
  * @desc    Get all students (with optional filters)
  * @route   GET /api/students
- * @access  Public
+ * @access  Private (Admin: all, Teacher: assigned classes read-only & sanitized)
  */
 const getAllStudents = async (req, res, next) => {
   try {
-    const { grade, className, class: classQuery, section, isActive, transportMode, feeWaiverOnly, academicYear, page = 1, limit = 20 } = req.query;
+    const { grade, className, class: classQuery, section, isActive, transportMode, feeWaiverOnly, academicYear } = req.query;
+    const isTeacher = req.user && req.user.role === 'teacher';
+    const pageNum = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
 
     // Build filter object
     const filter = {};
+    if (isTeacher) {
+      const scope = await getTeacherScope(req.user._id);
+      if (!scope.teacher || scope.assignedClassObjectIds.length === 0) {
+        return successResponse(res, {
+          students: [],
+          pagination: { total: 0, page: pageNum, limit: limitNum, totalPages: 0 },
+        }, 'Students fetched successfully');
+      }
+      filter.class = { $in: scope.assignedClassObjectIds };
+    }
+
     const cls = grade || className || classQuery;
-    if (cls) {
-      const classRegex = new RegExp(`^${cls}$`, 'i');
+    if (cls && typeof cls === 'string') {
+      const safeCls = cls.trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const classRegex = new RegExp(`^${safeCls}$`, 'i');
       filter.$or = [
         { className: classRegex },
         { grade: classRegex }
       ];
     }
-    if (section) filter.section = section;
+    if (section && typeof section === 'string') filter.section = section.trim();
     if (isActive !== undefined) {
       if (isActive === 'true') {
         // Show active OR students with no status field
@@ -79,36 +99,58 @@ const getAllStudents = async (req, res, next) => {
         filter.status = 'Inactive';
       }
     }
-    if (transportMode) {
-      filter.transportMode = transportMode;
+    if (transportMode && typeof transportMode === 'string') {
+      filter.transportMode = transportMode.trim();
     }
 
-    if (feeWaiverOnly === 'true') {
-      // The Student Admission form stores the concession directly on the
-      // student record. A student is fully free only when this value is 100%.
-      // Do not depend on a separate FeeWaiver register entry.
+    if (feeWaiverOnly === 'true' && !isTeacher) {
+      // Admin-only filter: do not expose fee-waiver status to teachers.
       filter.discountPercentage = 100;
       if (academicYear) filter.session = String(academicYear).trim();
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
 
     const [students, total] = await Promise.all([
       Student.find(filter)
         .sort({ className: 1, rollNumber: 1 })
         .collation({ locale: 'en', numericOrdering: true })
         .skip(skip)
-        .limit(parseInt(limit)),
+        .limit(limitNum),
       Student.countDocuments(filter),
     ]);
 
+const maskAadhaarValue = (val) => {
+  if (!val || typeof val !== 'string') return '';
+  const digits = val.replace(/\D/g, '');
+  if (digits.length < 4) return digits ? 'XXXX' : '';
+  return `XXXX-XXXX-${digits.slice(-4)}`;
+};
+
+const maskStudentAadhaarForList = (studentDoc) => {
+  const obj = typeof studentDoc.toObject === 'function' ? studentDoc.toObject() : { ...studentDoc };
+  if (obj.aadhar) obj.aadhar = maskAadhaarValue(obj.aadhar);
+  if (obj.customFields && typeof obj.customFields === 'object') {
+    const cf = { ...obj.customFields };
+    if (cf.fatherAadhar) cf.fatherAadhar = maskAadhaarValue(cf.fatherAadhar);
+    if (cf.motherAadhar) cf.motherAadhar = maskAadhaarValue(cf.motherAadhar);
+    if (cf.aadharCard) cf.aadharCard = '[PROTECTED]';
+    obj.customFields = cf;
+  }
+  return obj;
+};
+
+const responseStudents = isTeacher
+      ? students.map((s) => sanitizeStudentForTeacher(s))
+      : students.map((s) => maskStudentAadhaarForList(s));
+
     return successResponse(res, {
-      students,
+      students: responseStudents,
       pagination: {
         total,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.ceil(total / limitNum),
       },
     }, 'Students fetched successfully');
   } catch (error) {
@@ -119,17 +161,22 @@ const getAllStudents = async (req, res, next) => {
 /**
  * @desc    Get a single student by ID
  * @route   GET /api/students/:id
- * @access  Public
+ * @access  Private (Admin: full, Teacher: assigned class read-only & sanitized)
  */
 const getStudentById = async (req, res, next) => {
   try {
-    const student = await Student.findById(req.params.id);
+    const student = req.authorizedStudent || (await Student.findById(req.params.id));
 
     if (!student) {
       return errorResponse(res, 'Student not found', 404);
     }
 
-    return successResponse(res, student, 'Student fetched successfully');
+    const payload =
+      req.user && req.user.role === 'teacher'
+        ? sanitizeStudentForTeacher(student)
+        : student;
+
+    return successResponse(res, payload, 'Student fetched successfully');
   } catch (error) {
     next(error);
   }
@@ -516,6 +563,15 @@ const getStudentProfile = async (req, res, next) => {
         monthlyFees: [],
       }
     };
+
+    // Teachers only receive read-only sanitized profile (no Aadhaar, no fee details)
+    if (req.user && req.user.role === 'teacher') {
+      return successResponse(
+        res,
+        sanitizeStudentProfileForTeacher(response),
+        'Student profile fetched successfully'
+      );
+    }
 
     return successResponse(res, response, 'Student profile fetched successfully');
   } catch (error) {

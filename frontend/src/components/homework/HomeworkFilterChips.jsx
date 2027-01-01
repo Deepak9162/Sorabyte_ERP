@@ -13,6 +13,7 @@ import React, { useState } from "react";
 import { Search, Calendar as CalendarIcon, Sparkles, FolderOpen, Clock, Filter, X } from "lucide-react";
 import DatePicker from "../ui/DatePicker";
 import { cn } from "../../utils/cn";
+import "../ui/deepPillControls.css";
 
 const HomeworkFilterChips = ({
   activeFilter = "today",
@@ -56,21 +57,23 @@ const HomeworkFilterChips = ({
     <div className={cn("space-y-3", className)}>
       {/* Search Bar & Filter Bottom Sheet Trigger */}
       <div className="flex items-center gap-2">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+        {/* Deep Inset Search Pill */}
+        <div className="lfes-dp-search flex-1">
+          <Search className="w-4 h-4 lfes-dp-search-ico" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange?.(e.target.value)}
             placeholder="Search homework..."
-            className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200/90 rounded-[14px] text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 shadow-2xs transition-all h-11"
+            className="lfes-dp-search-input"
+            aria-label="Search homework"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange?.("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+              className="lfes-dp-search-clear"
+              aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -83,16 +86,26 @@ const HomeworkFilterChips = ({
             type="button"
             onClick={onOpenBottomSheetFilter}
             className={cn(
-              "h-11 px-3.5 rounded-[14px] font-extrabold text-xs flex items-center gap-2 border transition-all active:scale-95 cursor-pointer shadow-2xs shrink-0",
+              "h-10 px-4 rounded-full font-extrabold text-xs flex items-center gap-2 border transition-all active:scale-95 cursor-pointer shrink-0",
               activeFilterCount > 0
-                ? "bg-orange-50 text-orange-600 border-orange-200"
-                : "bg-white text-slate-700 border-slate-200 hover:border-orange-300"
+                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                : "text-slate-700"
             )}
+            style={
+              activeFilterCount === 0
+                ? {
+                    background: "var(--bg-inset)",
+                    borderColor: "var(--border-hairline)",
+                    boxShadow: "var(--shadow-inset)",
+                    color: "var(--text-primary)",
+                  }
+                : undefined
+            }
           >
-            <Filter className="w-4 h-4 text-orange-500" />
+            <Filter className="w-3.5 h-3.5" style={{ color: "var(--accent-indigo)" }} />
             <span className="hidden sm:inline">Filter</span>
             {activeFilterCount > 0 && (
-              <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-[10px] font-black flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center">
                 {activeFilterCount}
               </span>
             )}

@@ -50,6 +50,8 @@ const leaveRoutes = require('./routes/leaveRoutes');
 const homeworkRoutes = require('./routes/homeworkRoutes');
 const examRoutes = require('./routes/examRoutes');
 const identityRoutes = require('./routes/identityRoutes');
+const fileRoutes = require('./routes/fileRoutes');
+const AdmissionRequest = require('./models/AdmissionRequest');
 
 // Swagger
 const swaggerUi = require('swagger-ui-express');
@@ -61,6 +63,7 @@ const { protect, isAdmin, isTeacher } = require('./middleware/auth');
 // ──────────────────────────────────────────────
 // Initialize App
 // ──────────────────────────────────────────────
+const config = require('./config');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -114,13 +117,18 @@ app.use(helmet({
 
 app.use(cors({
   origin: function (origin, callback) {
-    const isLocal = origin && (
-      origin.startsWith('http://localhost:') || 
-      origin.startsWith('http://127.0.0.1:')
-    );
+    let isDevLocal = false;
+    if (origin && process.env.NODE_ENV !== 'production') {
+      try {
+        const parsed = new URL(origin);
+        isDevLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      } catch {
+        isDevLocal = false;
+      }
+    }
+
     const isVercel = Boolean(origin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin));
-    
-    if (!origin || isLocal || isVercel || allowedOrigins.includes(origin)) {
+    if (!origin || isDevLocal || isVercel || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS not allowed for origin: ${origin}`));
@@ -170,8 +178,10 @@ app.post(
 // Body Parsers & Logging & Compression
 // ──────────────────────────────────────────────
 app.use(compression()); // Compress all responses
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+// Larger JSON limit ONLY on endpoints that accept base64 image payloads
+app.use(['/api/students', '/api/admission-requests', '/api/teachers/me/photo'], express.json({ limit: '8mb' }));
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Express 5.x compatibility workaround: Make req.query and req.params writable properties
 // Express 5 implements req.query and req.params as read-only getters, which crashes older sanitization libraries
@@ -197,11 +207,19 @@ app.use(mongoSanitize());
 // Custom Data sanitization against NoSQL query injection & XSS (Express 5 compatibility fix)
 const { clean: xssClean } = require('xss-clean/lib/xss');
 
+const PASSWORD_KEYS = new Set(['password', 'newPassword', 'currentPassword', 'confirmPassword']);
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 const sanitizeObj = (obj) => {
   if (obj && typeof obj === 'object') {
     for (let key in obj) {
-      if (typeof key === 'string' && key.startsWith('$')) {
+      if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
+      if (typeof key === 'string' && (key.startsWith('$') || DANGEROUS_KEYS.has(key))) {
         delete obj[key];
+        continue;
+      }
+      // Never HTML-mutate password inputs so special chars hash/compare accurately
+      if (typeof key === 'string' && PASSWORD_KEYS.has(key)) {
         continue;
       }
       if (typeof obj[key] === 'string') {
@@ -229,9 +247,64 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 // ──────────────────────────────────────────────
-// Static Files
+// Static Files (Hardened — block private docs, receipts, KYC & homework)
 // ──────────────────────────────────────────────
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+const PUBLIC_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+
+// Explicitly block direct public access to sensitive directories
+app.use(['/uploads/private', '/uploads/receipts', '/uploads/homework'], (req, res) => {
+  return res.status(403).json({
+    success: false,
+    message: 'Access denied. Use authenticated file endpoints.',
+  });
+});
+
+// For /uploads/students/*, allow only non-document portrait/QR images;
+// block PDFs/docs and any file referenced as an admission KYC document.
+app.use('/uploads/students', async (req, res, next) => {
+  try {
+    const filename = path.basename(decodeURIComponent(req.path || ''));
+    const ext = path.extname(filename).toLowerCase();
+    if (!filename || !PUBLIC_IMAGE_EXTENSIONS.has(ext)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Direct access to private documents is disabled.',
+      });
+    }
+
+    const escaped = filename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`${escaped}$`);
+    const isAdmissionDoc = await AdmissionRequest.exists({
+      $or: [
+        { 'documents.birthCertificate': pattern },
+        { 'documents.transferCertificate': pattern },
+        { 'documents.previousMarksheet': pattern },
+        { 'documents.aadharCard': pattern },
+        { 'documents.otherDocuments': pattern },
+      ],
+    });
+    if (isAdmissionDoc) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. Admission KYC documents require authentication.',
+      });
+    }
+    return next();
+  } catch {
+    return res.status(403).json({
+      success: false,
+      message: 'Access denied.',
+    });
+  }
+});
+
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
+  dotfiles: 'deny',
+  index: false,
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  },
+}));
 
 // ──────────────────────────────────────────────
 // API Routes
@@ -255,9 +328,12 @@ app.use('/api/leaves', leaveRoutes); // Teacher Leave Request & Approval Routes
 app.use('/api/homework', homeworkRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/identity', identityRoutes);
+app.use('/api/files', fileRoutes);
 
-// Swagger Docs
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
+// Swagger Docs (disabled in production unless ENABLE_SWAGGER=true)
+if (config.swagger.enabled) {
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
+}
 
 // ──────────────────────────────────────────────
 // Protected Routes Examples

@@ -1,0 +1,309 @@
+/* ==========================================================================
+   LFES ERP — Shared Deep Neumorphic Pill Controls (.lfes-dp-*)
+   Matches the approved Student Registry inset search bar & dropdown pills.
+   100% bound to Light & Dark theme tokens in lfes-themes.css.
+   ========================================================================== */
+
+/* Deep Inset Search Pill */
+.lfes-dp-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.lfes-dp-search-ico {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.lfes-dp-search-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 34px 0 40px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-inset);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lfes-dp-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.lfes-dp-search-input:focus {
+  border-color: var(--accent-indigo-border);
+  box-shadow: var(--shadow-inset), 0 0 0 3px var(--accent-indigo-soft);
+}
+
+.lfes-dp-search-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.lfes-dp-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+/* Deep Inset Date Input Pill */
+.lfes-dp-date-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.lfes-dp-date-ico {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.lfes-dp-date-input {
+  height: 40px;
+  padding: 0 16px 0 40px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-inset);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+
+.lfes-dp-date-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.9;
+}
+
+/* Deep Inset Custom Dropdown Pill */
+.lfes-dp-dd {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.lfes-dp-dd-trigger {
+  height: 40px;
+  width: 100%;
+  padding: 0 13px 0 15px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-inset);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.lfes-dp-dd-trigger:hover {
+  border-color: var(--accent-indigo-border);
+}
+
+.lfes-dp-dd-trigger.is-open {
+  border-color: var(--accent-indigo);
+  box-shadow: var(--shadow-inset), 0 0 0 3px var(--accent-indigo-soft);
+}
+
+.lfes-dp-dd-trigger.is-filtered {
+  background: var(--accent-indigo-soft);
+  border-color: var(--accent-indigo-border);
+  box-shadow: none;
+}
+
+.lfes-dp-dd-trigger--sm {
+  height: 32px;
+  padding: 0 10px 0 12px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.lfes-dp-dd-trigger:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.lfes-dp-dd-menu--portal {
+  position: fixed;
+  top: auto;
+  left: auto;
+  right: auto;
+  z-index: 1200;
+}
+
+.lfes-dp-dd-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lfes-dp-dd-prefix {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.lfes-dp-dd-val {
+  color: var(--text-primary);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lfes-dp-dd-trigger.is-filtered .lfes-dp-dd-prefix,
+.lfes-dp-dd-trigger.is-filtered .lfes-dp-dd-val {
+  color: var(--accent-indigo);
+}
+
+.lfes-dp-dd-caret {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.lfes-dp-dd-trigger.is-open .lfes-dp-dd-caret {
+  transform: rotate(180deg);
+  color: var(--accent-indigo);
+}
+
+.lfes-dp-dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: max(100%, 168px);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 14px 32px rgba(14, 18, 38, 0.18);
+  z-index: 45;
+}
+
+.lfes-dp-dd-menu.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+[data-theme="dark"] .lfes-dp-dd-menu {
+  box-shadow: 0 16px 36px rgba(4, 6, 14, 0.56);
+}
+
+.lfes-dp-dd-opt {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.lfes-dp-dd-opt:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.lfes-dp-dd-opt.is-selected {
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo);
+  font-weight: 700;
+}
+
+.lfes-dp-dd-search {
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 4px;
+}
+
+.lfes-dp-dd-search .lfes-dp-search-input {
+  height: 34px;
+  font-size: 12px;
+  padding: 0 28px 0 32px;
+}
+
+.lfes-dp-dd-search .lfes-dp-search-ico {
+  left: 11px;
+}
+
+.lfes-dp-dd-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-indigo);
+  background: var(--accent-indigo-soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lfes-dp-dd-empty {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Deep Inset Track (Tabs / Segmented Pills) */
+.lfes-dp-track {
+  background: var(--bg-inset) !important;
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-inset-sm);
+}
+
+@media (max-width: 767px) {
+  .lfes-dp-dd-menu {
+    position: fixed;
+    left: 16px !important;
+    right: 16px !important;
+    top: auto;
+    bottom: 18px;
+    min-width: 0;
+    max-height: 55vh;
+    z-index: 95;
+  }
+}

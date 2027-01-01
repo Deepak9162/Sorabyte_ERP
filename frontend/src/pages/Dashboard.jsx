@@ -448,12 +448,12 @@ const AdminDashboard = () => {
   const financialLoading = financialSummaryQuery.isPending;
 
   const quickActionTiles = [
-    { label: "Collect Fee", icon: IndianRupee, route: "/fees" },
-    { label: "Add Student", icon: UserPlus, route: "/students/new" },
-    { label: "Attendance", icon: CalendarCheck, route: "/attendance" },
-    { label: "Homework", icon: BookOpen, route: "/admin/homework" },
-    { label: "Reports", icon: BarChart3, route: "/reports/fees" },
-    { label: "Students List", icon: Users, route: "/students" },
+    { label: "Collect Fee", icon: IndianRupee, route: "/fees", desc: "Record payment" },
+    { label: "Add Student", icon: UserPlus, route: "/students/new", desc: "New admission" },
+    { label: "Attendance", icon: CalendarCheck, route: "/attendance", desc: "Daily tracker" },
+    { label: "Homework", icon: BookOpen, route: "/admin/homework", desc: "Review tasks" },
+    { label: "Reports", icon: BarChart3, route: "/reports/fees-register", desc: "Fee statements" },
+    { label: "Staff Management", icon: Briefcase, route: "/teachers", desc: "Teacher registry" },
   ];
 
   const todayCollectionPaise = resolveTotalPaise(todayCollectionData);
@@ -532,7 +532,7 @@ const AdminDashboard = () => {
       <section className="lfes-hero-card">
         <div className="lfes-hero-copy">
           <div className="lfes-hero-meta-row">
-            <span className="lfes-hero-pill">2026 ERP Command Center</span>
+            <span className="lfes-hero-pill">{new Date().getFullYear()} ERP Command Center</span>
             <span className="lfes-hero-date">{formattedDate}</span>
           </div>
           <h2 className="lfes-hero-title">
@@ -1223,7 +1223,7 @@ const AdminDashboard = () => {
                       <Icon size={17} strokeWidth={1.9} />
                     </div>
                     <h4>{tile.label}</h4>
-                    <span>Open console →</span>
+                    <span>{tile.desc || "Open console →"}</span>
                   </button>
                 );
               })}
@@ -1660,6 +1660,27 @@ const AdminDashboard = () => {
           rowKey="classId"
           emptyTitle="All Classes Submitted"
           emptyDescription="100% of classes have marked attendance today!"
+          renderMobileCard={(row) => (
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div
+                  className="text-[13.5px] font-bold truncate"
+                  style={{ color: "var(--lfes-text-primary)" }}
+                >
+                  {row.className}
+                </div>
+                <div
+                  className="text-[11.5px] mt-0.5 truncate"
+                  style={{ color: "var(--lfes-text-secondary)" }}
+                >
+                  Teacher: {row.teacherName || "Unassigned"}
+                </div>
+              </div>
+              <div className="shrink-0">
+                <AppStatusPill status="pending" label={row.status} size="sm" />
+              </div>
+            </div>
+          )}
         />
       </AppModal>
 
@@ -1696,6 +1717,43 @@ const AdminDashboard = () => {
           rowKey="studentId"
           emptyTitle="No Absent Students"
           emptyDescription="100% Student Attendance recorded today!"
+          renderMobileCard={(row) => (
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div
+                    className="text-[13.5px] font-bold truncate"
+                    style={{ color: "var(--lfes-text-primary)" }}
+                  >
+                    {row.fullName}
+                  </div>
+                  <div
+                    className="text-[11.5px] mt-0.5"
+                    style={{ color: "var(--lfes-text-secondary)" }}
+                  >
+                    Class {row.className} - {row.section}
+                  </div>
+                </div>
+                <AppBadge
+                  variant={row.remarks !== "No remarks" ? "warning" : "neutral"}
+                >
+                  {row.remarks}
+                </AppBadge>
+              </div>
+              <div
+                className="text-[11.5px] pt-1.5 border-t"
+                style={{
+                  color: "var(--lfes-text-muted)",
+                  borderColor: "var(--lfes-border-hairline)",
+                }}
+              >
+                Contact:{" "}
+                <span style={{ color: "var(--lfes-text-primary)", fontWeight: 600 }}>
+                  {row.phone || "—"}
+                </span>
+              </div>
+            </div>
+          )}
         />
       </AppModal>
 
@@ -1739,6 +1797,52 @@ const AdminDashboard = () => {
           rowKey="teacherId"
           emptyTitle="No Active Teachers"
           emptyDescription="There are no active teachers to display."
+          renderMobileCard={(row) => (
+            <div className="space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div
+                    className="text-[13.5px] font-bold truncate"
+                    style={{ color: "var(--lfes-text-primary)" }}
+                  >
+                    {row.fullName}
+                  </div>
+                  <div
+                    className="text-[11.5px] mt-0.5 truncate"
+                    style={{ color: "var(--lfes-text-secondary)" }}
+                  >
+                    {row.subject || "—"}
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold whitespace-nowrap",
+                    row.status === "Present" ? "bg-emerald-50 text-emerald-700" :
+                    row.status === "Late" ? "bg-amber-50 text-amber-700" :
+                    row.status === "Absent" ? "bg-rose-50 text-rose-700" :
+                    row.status === "Leave" ? "bg-sky-50 text-sky-700" :
+                    "bg-gray-100 text-gray-600"
+                  )}
+                >
+                  {row.status === "Not Marked" ? "Not Marked Yet" : row.status}
+                </span>
+              </div>
+              <div
+                className="text-[11px] pt-1.5 border-t flex items-center justify-between gap-2"
+                style={{
+                  color: "var(--lfes-text-muted)",
+                  borderColor: "var(--lfes-border-hairline)",
+                }}
+              >
+                <span>Marked At</span>
+                <span style={{ color: "var(--lfes-text-secondary)", fontWeight: 600 }}>
+                  {row.markedAt
+                    ? new Date(row.markedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
+                    : "—"}
+                </span>
+              </div>
+            </div>
+          )}
         />
       </AppModal>
 
@@ -1760,6 +1864,43 @@ const AdminDashboard = () => {
           rowKey="teacherId"
           emptyTitle="No Absent Staff"
           emptyDescription="100% Teacher Attendance recorded today!"
+          renderMobileCard={(row) => (
+            <div className="space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div
+                    className="text-[13.5px] font-bold truncate"
+                    style={{ color: "var(--lfes-text-primary)" }}
+                  >
+                    {row.fullName}
+                  </div>
+                  <div
+                    className="text-[11.5px] mt-0.5 truncate"
+                    style={{ color: "var(--lfes-text-secondary)" }}
+                  >
+                    {row.subject || "—"}
+                  </div>
+                </div>
+                <span
+                  className="text-[11px] shrink-0"
+                  style={{ color: "var(--lfes-text-muted)" }}
+                >
+                  {row.phone || "—"}
+                </span>
+              </div>
+              {row.remarks && (
+                <div
+                  className="text-[11px] pt-1.5 border-t"
+                  style={{
+                    color: "var(--lfes-text-secondary)",
+                    borderColor: "var(--lfes-border-hairline)",
+                  }}
+                >
+                  {row.remarks}
+                </div>
+              )}
+            </div>
+          )}
         />
       </AppModal>
 

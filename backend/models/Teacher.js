@@ -5,9 +5,17 @@
  */
 
 const mongoose = require('mongoose');
+const Counter = require('./Counter');
 
 const teacherSchema = new mongoose.Schema(
   {
+    employeeId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true,
+    },
     firstName: {
       type: String,
       required: [true, 'First name is required'],
@@ -80,6 +88,29 @@ const teacherSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Static atomic employee ID generator shared by pre-save hook, bulk insert, and backfill script
+teacherSchema.statics.generateEmployeeId = async function (referenceDate = new Date()) {
+  const { extractYearMonth } = require('../utils/dateUtils');
+  const ym = extractYearMonth(referenceDate);
+  const year = ym ? ym.year : new Date().getFullYear();
+
+  const counter = await Counter.findOneAndUpdate(
+    { name: 'employeeId' },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true }
+  );
+
+  const sequence = String(counter.seq).padStart(3, '0');
+  return `EMP-${year}-${sequence}`;
+};
+
+// Auto-generate employeeId for every newly created teacher lacking one
+teacherSchema.pre('save', async function () {
+  if (!this.employeeId) {
+    this.employeeId = await this.constructor.generateEmployeeId(this.joiningDate || new Date());
+  }
+});
 
 // Virtual for full name
 teacherSchema.virtual('fullName').get(function () {

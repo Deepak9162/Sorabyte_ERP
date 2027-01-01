@@ -115,7 +115,7 @@ exports.generateStudentMarksheetPdf = async (req, res, next) => {
     const session = data.exam?.session || '2026-2027';
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="Sorabyte_${examType}_Marksheet_${studentName}_${session}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="LFES_${examType}_Marksheet_${studentName}_${session}.pdf"`);
 
     await compileStudentMarksheetPdf(data, res);
   } catch (error) {
@@ -241,6 +241,20 @@ exports.validateMarksImport = async (req, res, next) => {
 exports.createCorrectionRequest = async (req, res, next) => {
   try {
     const { examId, studentId, subjectId, requestedMarks, reason } = req.body;
+    if (req.user.role === 'teacher') {
+      const { getTeacherScope, findStudentByIdentifier, doesStudentBelongToScope } = require('../middleware/authPolicy');
+      const Exam = require('../models/Exam');
+      const [scope, student, exam] = await Promise.all([
+        getTeacherScope(req.user._id),
+        findStudentByIdentifier(String(studentId || '')),
+        examId ? Exam.findById(examId).select('class').lean() : null,
+      ]);
+      if (!student) return errorResponse(res, 'Student not found', 404);
+      if (!exam) return errorResponse(res, 'Exam not found', 404);
+      if (!doesStudentBelongToScope(student, scope) || !scope.assignedClassIdSet.has(String(exam.class))) {
+        return errorResponse(res, 'You are not authorized to submit a correction request for this student or exam', 403);
+      }
+    }
     const requestDoc = await marksheetService.createCorrectionRequest({
       examId,
       studentId,
@@ -258,6 +272,16 @@ exports.createCorrectionRequest = async (req, res, next) => {
 exports.getCorrectionRequests = async (req, res, next) => {
   try {
     const { session, examId, classId, status, page, limit } = req.query;
+    const scopeOpts = {};
+    if (req.user.role === 'teacher') {
+      const { getTeacherScope } = require('../middleware/authPolicy');
+      const scope = await getTeacherScope(req.user._id);
+      if (classId && !scope.assignedClassIdSet.has(String(classId))) {
+        return errorResponse(res, 'You are not authorized to view correction requests for this class', 403);
+      }
+      scopeOpts.allowedClassIds = scope.assignedClassObjectIds;
+      scopeOpts.requestedBy = req.user._id;
+    }
     const result = await marksheetService.getCorrectionRequests({
       session,
       examId,
@@ -265,6 +289,7 @@ exports.getCorrectionRequests = async (req, res, next) => {
       status,
       page,
       limit,
+      ...scopeOpts,
     });
     return successResponse(res, result, 'Correction requests fetched successfully');
   } catch (error) {
