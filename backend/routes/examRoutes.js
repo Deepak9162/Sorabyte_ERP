@@ -16,7 +16,7 @@ const router = express.Router();
 
 const examController = require('../controllers/examController');
 const marksheetController = require('../controllers/marksheetController');
-const { protect, isAdmin } = require('../middleware/auth');
+const { protect, authorize, isAdmin } = require('../middleware/auth');
 const { verifyExamTeacherAccess } = require('../middleware/examTeacherAuth');
 const {
   requireStudentReadAccess,
@@ -36,18 +36,18 @@ router.use(protect);
 // ──────────────────────────────────────────────
 // Filter Options & Roster Loading Routes (STATIC FIRST)
 // ──────────────────────────────────────────────
-router.get('/options', examController.getMarksEntryOptions);
+router.get('/options', authorize('admin', 'teacher'), examController.getMarksEntryOptions);
 router.get('/applicability/students', verifyExamTeacherAccess('query', null), examController.getApplicabilityStudents);
 router.get('/roster', verifyExamTeacherAccess('query', 'query'), marksheetController.getClassSubjectRoster);
 
 // ──────────────────────────────────────────────
 // Marks Correction & Rechecking Routes (STATIC FIRST)
 // ──────────────────────────────────────────────
-router.post('/correction-requests', marksheetController.createCorrectionRequest);
-router.get('/correction-requests', marksheetController.getCorrectionRequests);
+router.post('/correction-requests', authorize('admin', 'teacher'), marksheetController.createCorrectionRequest);
+router.get('/correction-requests', authorize('admin', 'teacher'), marksheetController.getCorrectionRequests);
 router.post('/correction-requests/:id/approve', isAdmin, marksheetController.approveCorrectionRequest);
 router.post('/correction-requests/:id/reject', isAdmin, marksheetController.rejectCorrectionRequest);
-router.post('/correction-requests/:id/cancel', marksheetController.cancelCorrectionRequest);
+router.post('/correction-requests/:id/cancel', authorize('admin', 'teacher'), marksheetController.cancelCorrectionRequest);
 
 // ──────────────────────────────────────────────
 // Marks Entry & Management Routes (STATIC FIRST)
@@ -91,7 +91,7 @@ router.post('/co-scholastic/bulk', verifyExamTeacherAccess('body', null), marksh
 // ──────────────────────────────────────────────
 router.post('/monthly', verifyExamTeacherAccess('body', 'body'), examController.createMonthlyExam);
 router.post('/', isAdmin, examController.createExam);
-router.get('/', examController.getAllExams);
+router.get('/', authorize('admin', 'teacher'), examController.getAllExams);
 
 // ──────────────────────────────────────────────
 // Exam Parameterized Routes (/:id AT THE END)

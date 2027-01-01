@@ -31,7 +31,13 @@ const studentSchema = new mongoose.Schema(
       type: String,
       unique: true,
       trim: true,
+      immutable: true,
       index: true,
+    },
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: undefined,
     },
     rollNumber: {
       type: String,
@@ -232,26 +238,10 @@ const studentSchema = new mongoose.Schema(
   }
 );
 
-// Pre-save hook to auto-generate unique studentId sequence & write custom QR code image
+// Pre-save hook: reuse admissionNumber as studentId (single ID, no separate sequence) & write QR code image
 studentSchema.pre('save', async function () {
-  const isNewRecord = !this.studentId;
-
-  if (isNewRecord) {
-    try {
-      const counter = await Counter.findOneAndUpdate(
-        { name: 'studentId' },
-        { $inc: { seq: 1 } },
-        { new: true, upsert: true }
-      );
-
-      const { extractYearMonth } = require('../utils/dateUtils');
-      const ym = extractYearMonth(new Date());
-      const year = ym ? ym.year : new Date().getFullYear();
-      const sequence = counter.seq.toString().padStart(4, '0');
-      this.studentId = `STU-${year}-${sequence}`;
-    } catch (err) {
-      throw err;
-    }
+  if (!this.studentId && this.admissionNumber) {
+    this.studentId = String(this.admissionNumber).trim().toUpperCase();
   }
 
   // Generate QR Code image automatically on save
@@ -295,5 +285,13 @@ studentSchema.index({ className: 1, section: 1, status: 1 }); // Frequently quer
 studentSchema.index({ class: 1, status: 1 }); // Frequently queried for active students in class
 studentSchema.index({ 'enrollmentHistory.class': 1, 'enrollmentHistory.fromDate': 1, 'enrollmentHistory.toDate': 1 });
 studentSchema.index({ admissionNumber: 1 }); // Frequently queried for uniqueness/search
+studentSchema.index(
+  { user: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { user: { $type: 'objectId' } },
+    name: 'unique_student_user_link',
+  }
+);
 
 module.exports = mongoose.model('Student', studentSchema);

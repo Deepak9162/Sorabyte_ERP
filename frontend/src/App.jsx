@@ -58,6 +58,8 @@ const MarksCorrectionConsole = lazy(() => import("./pages/exams/MarksCorrectionC
 const VerifyIdentityPage = lazy(() => import("./pages/verify/VerifyIdentityPage"));
 const VerifyReceiptPage = lazy(() => import("./pages/verify/VerifyReceiptPage"));
 const IdentityCardManagement = lazy(() => import("./pages/admin/IdentityCardManagement"));
+const StudentAccounts = lazy(() => import("./pages/admin/StudentAccounts"));
+const StudentDashboard = lazy(() => import("./pages/student/StudentDashboard"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 
@@ -67,9 +69,8 @@ const PageFallback = () => (
   </div>
 );
 
-// Protected Route Wrapper
-
-const ProtectedRoute = ({ children, allowedRoles }) => {
+// Protected Route Wrapper — defaults to staff roles (admin, teacher) so student JWTs never enter staff routes
+const ProtectedRoute = ({ children, allowedRoles = ["admin", "teacher"] }) => {
   const { user, loading } = useAuth();
 
   if (loading)
@@ -80,10 +81,23 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/dashboard" replace />;
+    const fallback = user.role === "student" ? "/student/dashboard" : "/dashboard";
+    return <Navigate to={fallback} replace />;
   }
 
   return children;
+};
+
+const RootRedirect = () => {
+  const { user, loading } = useAuth();
+  if (loading) return <PageFallback />;
+  if (!user) return <Navigate to="/login" replace />;
+  return (
+    <Navigate
+      to={user.role === "student" ? "/student/dashboard" : "/dashboard"}
+      replace
+    />
+  );
 };
 
 function App() {
@@ -269,6 +283,17 @@ function App() {
                 <ProtectedRoute allowedRoles={["admin"]}>
                   <Layout>
                     <StaffCredentials />
+                  </Layout>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/admin/student-accounts"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <Layout>
+                    <StudentAccounts />
                   </Layout>
                 </ProtectedRoute>
               }
@@ -610,8 +635,17 @@ function App() {
               }
             />
 
+            <Route
+              path="/student/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <StudentDashboard />
+                </ProtectedRoute>
+              }
+            />
+
             {/* Default Redirect */}
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/" element={<RootRedirect />} />
 
             {/* 404 Not Found — Catch-all for unmatched routes */}
             <Route path="*" element={<NotFound />} />

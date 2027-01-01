@@ -23,25 +23,40 @@ const register = async (req, res) => {
 
 const login = async (req, res, next) => {
   try {
+    const rawLoginId = req.body?.loginId;
     const rawEmail = req.body?.email;
+    const rawIdentifier = req.body?.identifier;
     const rawPassword = req.body?.password;
 
-    if (typeof rawEmail !== 'string' || typeof rawPassword !== 'string' || !rawEmail.trim() || !rawPassword) {
-      return errorResponse(res, 'Please provide a valid email and password', 400);
+    const identifierInput =
+      typeof rawLoginId === 'string' && rawLoginId.trim()
+        ? rawLoginId.trim()
+        : typeof rawEmail === 'string' && rawEmail.trim()
+          ? rawEmail.trim()
+          : typeof rawIdentifier === 'string' && rawIdentifier.trim()
+            ? rawIdentifier.trim()
+            : '';
+
+    if (!identifierInput || typeof rawPassword !== 'string' || !rawPassword) {
+      return errorResponse(res, 'Please provide valid login credentials', 400);
     }
 
-    const email = rawEmail.trim().toLowerCase();
-    const user = await User.findOne({ email }).select('+password +failedLoginAttempts +lockUntil');
+    const isEmailInput = identifierInput.includes('@');
+    const lookupQuery = isEmailInput
+      ? { email: identifierInput.toLowerCase() }
+      : { loginId: identifierInput.toUpperCase() };
+
+    const user = await User.findOne(lookupQuery).select('+password +failedLoginAttempts +lockUntil');
 
     if (!user) {
       logSecurityEvent({
         event: 'LOGIN_FAILED',
         outcome: 'FAILURE',
         req,
-        actorEmail: email,
-        details: { reason: 'user_not_found' },
+        actorEmail: isEmailInput ? identifierInput.toLowerCase() : '',
+        details: { reason: 'user_not_found', method: isEmailInput ? 'email' : 'loginId' },
       });
-      return errorResponse(res, 'Invalid email or password', 401);
+      return errorResponse(res, 'Invalid login credentials', 401);
     }
 
     if (!user.isActive) {
@@ -52,6 +67,25 @@ const login = async (req, res, next) => {
         user,
       });
       return errorResponse(res, 'Account has been deactivated. Contact admin.', 403);
+    }
+
+    // For student accounts, ensure linked Student record is still Active
+    let studentDoc = null;
+    if (user.role === 'student') {
+      const Student = require('../models/Student');
+      studentDoc = await Student.findOne({ user: user._id })
+        .select('admissionNumber studentId fullName className section rollNumber session status studentPhoto photoUrl')
+        .lean();
+      if (!studentDoc || studentDoc.status !== 'Active') {
+        logSecurityEvent({
+          event: 'LOGIN_DISABLED_ACCOUNT',
+          outcome: 'DENIED',
+          req,
+          user,
+          details: { reason: 'student_inactive_or_unlinked' },
+        });
+        return errorResponse(res, 'Account has been deactivated. Contact admin.', 403);
+      }
     }
 
     if (user.lockUntil && user.lockUntil.getTime() > Date.now()) {
@@ -89,7 +123,7 @@ const login = async (req, res, next) => {
         details: { reason: 'invalid_password', attempt: attempts },
       });
 
-      return errorResponse(res, 'Invalid email or password', 401);
+      return errorResponse(res, 'Invalid login credentials', 401);
     }
 
     await User.findByIdAndUpdate(user._id, {
@@ -101,11 +135,13 @@ const login = async (req, res, next) => {
 
     const token = generateToken(user);
 
-    let teacherPhoto = '';
+    let photo = '';
     if (user.role === 'teacher') {
       const Teacher = require('../models/Teacher');
       const teacherDoc = await Teacher.findOne({ user: user._id }).select('photo').lean();
-      teacherPhoto = teacherDoc?.photo || '';
+      photo = teacherDoc?.photo || '';
+    } else if (user.role === 'student' && studentDoc) {
+      photo = studentDoc.studentPhoto || studentDoc.photoUrl || '';
     }
 
     logSecurityEvent({
@@ -115,14 +151,26 @@ const login = async (req, res, next) => {
       user,
     });
 
+    const responseUser = {
+      id: user._id,
+      name: user.name,
+      email: user.email || undefined,
+      loginId: user.loginId || undefined,
+      role: user.role,
+      photo,
+    };
+
+    if (user.role === 'student' && studentDoc) {
+      responseUser.admissionNumber = studentDoc.admissionNumber;
+      responseUser.studentId = studentDoc.admissionNumber || studentDoc.studentId;
+      responseUser.className = studentDoc.className;
+      responseUser.section = studentDoc.section;
+      responseUser.rollNumber = studentDoc.rollNumber;
+      responseUser.session = studentDoc.session;
+    }
+
     return successResponse(res, {
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        photo: teacherPhoto,
-      },
+      user: responseUser,
       token,
     }, 'Login successful');
   } catch (error) {
@@ -191,6 +239,20 @@ const getMe = async (req, res, next) => {
       const Teacher = require('../models/Teacher');
       const teacherDoc = await Teacher.findOne({ user: user._id }).select('photo').lean();
       userObj.photo = teacherDoc?.photo || '';
+    } else if (userObj.role === 'student') {
+      const Student = require('../models/Student');
+      const studentDoc = await Student.findOne({ user: user._id })
+        .select('admissionNumber studentId fullName className section rollNumber session status studentPhoto photoUrl')
+        .lean();
+      if (studentDoc) {
+        userObj.admissionNumber = studentDoc.admissionNumber;
+        userObj.studentId = studentDoc.admissionNumber || studentDoc.studentId;
+        userObj.className = studentDoc.className;
+        userObj.section = studentDoc.section;
+        userObj.rollNumber = studentDoc.rollNumber;
+        userObj.session = studentDoc.session;
+        userObj.photo = studentDoc.studentPhoto || studentDoc.photoUrl || '';
+      }
     }
 
     return successResponse(res, userObj, 'User profile fetched');

@@ -1,12 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const timetableController = require('../controllers/timetableController');
-const { protect, isAdmin } = require('../middleware/auth');
+const { protect, authorize, isTeacher } = require('../middleware/auth');
 
-// Public/Auth routes
-router.get('/class/:classId', protect, timetableController.getTimetableByClass);
-router.get('/download/:classId', protect, timetableController.downloadTimetable);
-router.get('/teacher/assigned-classes', protect, timetableController.getTeacherAssignedClasses);
+// All staff timetable routes use explicit role allowlists (students use /api/student/me/timetable)
+router.use(protect);
+
+router.get('/class/:classId', authorize('admin', 'teacher'), timetableController.getTimetableByClass);
+router.get('/download/:classId', authorize('admin', 'teacher'), timetableController.downloadTimetable);
+router.get('/teacher/assigned-classes', isTeacher, timetableController.getTeacherAssignedClasses);
 
 
 // Admin only routes

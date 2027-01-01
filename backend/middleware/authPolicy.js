@@ -365,6 +365,86 @@ const requireStudentAndExamReadAccess = (studentParam = 'studentId', examParam =
   };
 };
 
+const maskAadhaar = (val) => {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length <= 4) return 'XXXX';
+  return `XXXX-XXXX-${digits.slice(-4)}`;
+};
+
+/**
+ * Sanitize a Student document for self-service read-only Student Portal APIs.
+ * - Masks Aadhaar number to last 4 digits.
+ * - Strips fee details, WhatsApp consent audit history, and internal refs.
+ */
+const sanitizeStudentForSelf = (studentInput) => {
+  if (!studentInput) return null;
+  const obj = typeof studentInput.toObject === 'function' ? studentInput.toObject() : { ...studentInput };
+
+  for (const key of Object.keys(obj)) {
+    if (FEE_FIELDS.has(key)) {
+      delete obj[key];
+    }
+  }
+
+  delete obj.whatsappConsentHistory;
+  delete obj.whatsappConsentSource;
+  delete obj.whatsappConsentUpdatedBy;
+  delete obj.whatsappConsent;
+  delete obj.whatsappConsentAt;
+  delete obj.customFields;
+  delete obj.__v;
+
+  if (obj.aadhar) {
+    obj.aadhar = maskAadhaar(obj.aadhar);
+  }
+  for (const key of ['aadhaar', 'fatherAadhar', 'motherAadhar', 'aadharCard', 'guardianAadhar']) {
+    if (obj[key]) obj[key] = maskAadhaar(obj[key]);
+  }
+
+  return obj;
+};
+
+/**
+ * Express middleware: strictly resolves the authenticated Student's own record
+ * from req.user._id (NEVER trusts studentId, userId, or classId from client).
+ */
+const requireStudentSelf = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return errorResponse(res, 'Not authorized', 401);
+    }
+    if (req.user.role !== 'student') {
+      return errorResponse(res, 'Student access only', 403);
+    }
+
+    const student = await Student.findOne({ user: req.user._id })
+      .populate('class', '_id name section teacher isActive')
+      .lean();
+
+    if (!student) {
+      return errorResponse(res, 'Student profile linked to this account was not found', 403);
+    }
+
+    if (student.status !== 'Active') {
+      return errorResponse(res, 'Student account is inactive. Contact administration.', 403);
+    }
+
+    // Extra defense-in-depth: ensure User.loginId matches Student.admissionNumber (or legacy studentId)
+    const expectedAdm = String(student.admissionNumber || '').trim().toUpperCase();
+    const expectedLegacy = String(student.studentId || '').trim().toUpperCase();
+    const actualLogin = String(req.user.loginId || '').trim().toUpperCase();
+    if (actualLogin && actualLogin !== expectedAdm && actualLogin !== expectedLegacy) {
+      return errorResponse(res, 'Account identity mismatch. Contact administration.', 403);
+    }
+
+    req.studentProfile = student;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   isValidObjectId,
   getTeacherScope,
@@ -373,6 +453,9 @@ module.exports = {
   doesStudentBelongToScope,
   sanitizeStudentForTeacher,
   sanitizeStudentProfileForTeacher,
+  maskAadhaar,
+  sanitizeStudentForSelf,
+  requireStudentSelf,
   requireClassReadAccess,
   requireStudentReadAccess,
   requireExamReadAccess,

@@ -189,6 +189,11 @@ const routeHeaderConfig = {
     title: "Credentials Manager",
     description: "Manage staff accounts, credentials, and access roles.",
   },
+  "/admin/student-accounts": {
+    category: "Student Directory",
+    title: "Student Accounts",
+    description: "Generate, reset, and manage class-wise student login passwords.",
+  },
   "/admissions/requests": {
     category: "Enrollment Center",
     title: "Admission Requests",
@@ -431,6 +436,13 @@ const Layout = ({ children }) => {
           icon: ShieldCheck,
           roles: ["admin"],
         },
+        {
+          id: "student-accounts",
+          path: "/admin/student-accounts",
+          label: "Student Accounts",
+          icon: KeyRound,
+          roles: ["admin"],
+        },
       ],
     },
     {
@@ -637,6 +649,7 @@ const Layout = ({ children }) => {
     if (path === "/reports/attendance") return "Attendance Analytics";
     if (path === "/id-cards") return "ID Card Management";
     if (path === "/admin/credentials") return "Credentials Manager";
+    if (path === "/admin/student-accounts") return "Student Accounts";
     if (path === "/academic/timetable") return "Timetable Management";
     if (path === "/academic/subjects") return "Subject Master";
     if (path === "/academic/mappings") return "Class Mappings";

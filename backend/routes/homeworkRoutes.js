@@ -16,12 +16,12 @@ const homeworkController = require('../controllers/homeworkController');
 router.use(protect);
 
 // Shared / General routes
-router.get('/dashboard-summary', homeworkController.getDashboardSummary);
+router.get('/dashboard-summary', authorize('admin', 'teacher'), homeworkController.getDashboardSummary);
 router.get('/consolidated', requireClassReadAccess('classId', 'query'), homeworkController.getConsolidatedHomework);
 
 // Teacher & Shared routes
 router.post('/', isTeacher, homeworkUpload, homeworkController.createHomework);
-router.get('/teacher/assigned-options', homeworkController.getTeacherAssignedOptions);
+router.get('/teacher/assigned-options', isTeacher, homeworkController.getTeacherAssignedOptions);
 router.get('/teacher/my-homework', isTeacher, homeworkController.getTeacherMyHomework);
 router.put('/:id', isTeacher, homeworkUpload, homeworkController.updateTeacherHomework);
 router.delete('/:id', authorize('admin', 'teacher'), homeworkController.deleteTeacherHomework);

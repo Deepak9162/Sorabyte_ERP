@@ -10,7 +10,12 @@ const jwt = require('jsonwebtoken');
 const JWT_ISSUER = 'lfes-erp';
 const JWT_AUDIENCE = 'lfes-erp-web';
 
-const getJwtExpiry = () => process.env.JWT_EXPIRES_IN || process.env.JWT_EXPIRE || '7d';
+const getJwtExpiry = (role) => {
+  if (role === 'student') {
+    return process.env.STUDENT_JWT_EXPIRES_IN || '24h';
+  }
+  return process.env.JWT_EXPIRES_IN || process.env.JWT_EXPIRE || '7d';
+};
 
 const generateToken = (user) => {
   return jwt.sign(
@@ -22,7 +27,7 @@ const generateToken = (user) => {
     process.env.JWT_SECRET,
     {
       algorithm: 'HS256',
-      expiresIn: getJwtExpiry(),
+      expiresIn: getJwtExpiry(user.role),
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     }

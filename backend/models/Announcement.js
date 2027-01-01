@@ -20,6 +20,15 @@ const announcementSchema = new mongoose.Schema(
       trim: true,
       maxlength: [1000, 'Announcement content cannot exceed 1000 characters'],
     },
+    audience: {
+      type: String,
+      enum: {
+        values: ['teachers', 'students', 'all'],
+        message: 'Audience must be teachers, students, or all',
+      },
+      default: 'teachers',
+      index: true,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

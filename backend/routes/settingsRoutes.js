@@ -45,7 +45,7 @@ router.put('/working-days', protect, authorize('admin'), async (req, res, next) 
   }
 });
 
-router.get('/fee-due-date', protect, async (req, res, next) => {
+router.get('/fee-due-date', protect, authorize('admin', 'teacher'), async (req, res, next) => {
   try {
     let settings = await InstituteSettings.findOne();
     if (!settings) {

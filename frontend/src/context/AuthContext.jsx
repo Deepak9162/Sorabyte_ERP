@@ -67,8 +67,18 @@ export const AuthProvider = ({ children }) => {
             id: serverUser._id || serverUser.id,
             name: serverUser.name,
             email: serverUser.email,
+            loginId: serverUser.loginId,
             role: serverUser.role,
             photo: serverUser.photo || "",
+            ...(serverUser.role === "student"
+              ? {
+                  studentId: serverUser.studentId || serverUser.loginId,
+                  className: serverUser.className || "",
+                  section: serverUser.section || "",
+                  rollNumber: serverUser.rollNumber || "",
+                  session: serverUser.session || "",
+                }
+              : {}),
           };
           localStorage.setItem("user", JSON.stringify(normalized));
           setUser(normalized);
@@ -131,9 +141,13 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = async (email, password) => {
+  const login = async (identifier, password) => {
     try {
-      const response = await api.post("/auth/login", { email, password });
+      const trimmed = String(identifier || "").trim();
+      const payload = trimmed.includes("@")
+        ? { identifier: trimmed.toLowerCase(), email: trimmed.toLowerCase(), password }
+        : { identifier: trimmed.toUpperCase(), loginId: trimmed.toUpperCase(), password };
+      const response = await api.post("/auth/login", payload);
       const { token, user: loggedInUser } = response.data.data;
 
       clearAllQueryCache();

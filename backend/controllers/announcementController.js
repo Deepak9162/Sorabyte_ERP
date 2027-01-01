@@ -31,7 +31,7 @@ const getLatestAnnouncement = async (req, res, next) => {
  */
 const postAnnouncement = async (req, res, next) => {
   try {
-    const { title, content } = req.body;
+    const { title, content, audience } = req.body;
 
     if (!content || !content.trim()) {
       return res.status(400).json({
@@ -40,9 +40,13 @@ const postAnnouncement = async (req, res, next) => {
       });
     }
 
+    const allowedAudience = ['teachers', 'students', 'all'];
+    const safeAudience = allowedAudience.includes(audience) ? audience : 'teachers';
+
     const announcement = await Announcement.create({
       title: title || 'School Announcement',
       content,
+      audience: safeAudience,
       createdBy: req.user._id,
     });
 

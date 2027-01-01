@@ -19,9 +19,15 @@ const { errorResponse } = require('../utils/apiResponse');
 const verifyExamTeacherAccess = (classIdSource = 'body', subjectIdSource = null) => {
   return async (req, res, next) => {
     try {
-      // 1. Admin bypass
-      if (req.user && req.user.role === 'admin') {
+      // 1. Admin bypass; all non-teacher roles explicitly rejected
+      if (!req.user) {
+        return errorResponse(res, 'Not authorized', 401);
+      }
+      if (req.user.role === 'admin') {
         return next();
+      }
+      if (req.user.role !== 'teacher') {
+        return errorResponse(res, 'Unauthorized: Only admin or assigned teachers may access this resource', 403);
       }
 
       // 2. Read classId

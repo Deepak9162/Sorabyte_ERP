@@ -348,6 +348,246 @@ const getAttendanceAnalytics = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    List student records with their account provisioning status
+ * @route   GET /api/admin/student-accounts
+ */
+const listStudentAccounts = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const data = await studentAccountService.listStudentAccounts(req.query);
+    return successResponse(res, data, 'Student accounts fetched successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Provision an existing student record into a student login account (Admin only)
+ *          Reuses existing Student.studentId as User.loginId and returns initialPassword ONCE.
+ * @route   POST /api/admin/student-accounts/:studentId/provision
+ */
+const provisionStudentAccount = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const { logSecurityEvent } = require('../utils/securityAudit');
+
+    const result = await studentAccountService.provisionStudentAccount(req.params.studentId);
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    logSecurityEvent({
+      event: 'STUDENT_ACCOUNT_PROVISIONED',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'User',
+      resourceId: result.user._id,
+      details: {
+        targetStudentId: result.student._id,
+        loginId: result.user.loginId,
+        targetRole: 'student',
+      },
+    });
+
+    return successResponse(
+      res,
+      {
+        student: {
+          _id: result.student._id,
+          studentId: result.student.studentId,
+          fullName: result.student.fullName,
+          className: result.student.className,
+          section: result.student.section,
+        },
+        user: result.user,
+        credentials: {
+          loginId: result.user.loginId,
+          initialPassword: result.initialPassword,
+        },
+      },
+      'Student login account provisioned successfully. Save the initial password now — it will not be shown again.',
+      201
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
+/**
+ * @desc    Reset a student login account password (Admin only)
+ *          Revokes all existing student JWTs and returns newPassword ONCE.
+ * @route   POST /api/admin/student-accounts/:studentId/reset-password
+ */
+const resetStudentPassword = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const { logSecurityEvent } = require('../utils/securityAudit');
+
+    const result = await studentAccountService.resetStudentPassword(req.params.studentId);
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    logSecurityEvent({
+      event: 'STUDENT_PASSWORD_RESET',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'User',
+      resourceId: result.user._id,
+      details: {
+        targetStudentId: result.student._id,
+        loginId: result.user.loginId,
+        targetRole: 'student',
+        sessionsRevoked: true,
+      },
+    });
+
+    return successResponse(
+      res,
+      {
+        user: result.user,
+        credentials: {
+          loginId: result.user.loginId,
+          newPassword: result.newPassword,
+        },
+      },
+      'Student password reset successfully. All active sessions have been revoked.'
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
+/**
+ * @desc    Enable or disable a student login account (Admin only)
+ * @route   PATCH /api/admin/student-accounts/:studentId/status
+ */
+const updateStudentAccountStatus = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const { logSecurityEvent } = require('../utils/securityAudit');
+    const { isActive } = req.body || {};
+
+    const result = await studentAccountService.setStudentAccountStatus(req.params.studentId, isActive);
+
+    logSecurityEvent({
+      event: isActive ? 'STUDENT_ACCOUNT_ENABLED' : 'STUDENT_ACCOUNT_DISABLED',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'User',
+      resourceId: result.user._id,
+      details: {
+        targetStudentId: result.student._id,
+        loginId: result.user.loginId,
+        isActive,
+      },
+    });
+
+    return successResponse(
+      res,
+      { user: result.user },
+      isActive ? 'Student login account enabled' : 'Student login account disabled and active sessions revoked'
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
+/**
+ * @desc    Bulk provision unprovisioned Active students in a class (Admin only)
+ * @route   POST /api/admin/student-accounts/bulk-provision
+ */
+const bulkProvisionClassStudents = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const { logSecurityEvent } = require('../utils/securityAudit');
+    const { classId } = req.body || {};
+
+    const result = await studentAccountService.bulkProvisionClassStudents(classId);
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    logSecurityEvent({
+      event: 'STUDENT_ACCOUNTS_BULK_PROVISIONED',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'Class',
+      resourceId: String(classId || ''),
+      details: {
+        provisionedCount: result.provisioned.length,
+        skippedCount: result.skipped.length,
+      },
+    });
+
+    return successResponse(
+      res,
+      result,
+      `Provisioned ${result.provisioned.length} student account(s). Save or print passwords now — they will not be shown again.`
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
+/**
+ * @desc    Bulk reset passwords for all provisioned Active students in a class (Admin only)
+ * @route   POST /api/admin/student-accounts/bulk-reset
+ */
+const bulkResetClassPasswords = async (req, res, next) => {
+  try {
+    const studentAccountService = require('../services/studentAccountService');
+    const { logSecurityEvent } = require('../utils/securityAudit');
+    const { classId } = req.body || {};
+
+    const result = await studentAccountService.bulkResetClassPasswords(classId);
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    logSecurityEvent({
+      event: 'STUDENT_ACCOUNTS_BULK_RESET',
+      outcome: 'SUCCESS',
+      req,
+      user: req.user,
+      resourceType: 'Class',
+      resourceId: String(classId || ''),
+      details: {
+        resetCount: result.reset.length,
+        skippedCount: result.skipped.length,
+      },
+    });
+
+    return successResponse(
+      res,
+      result,
+      `Reset ${result.reset.length} student password(s). All previous sessions were revoked.`
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      return errorResponse(res, error.message, error.statusCode);
+    }
+    next(error);
+  }
+};
+
 module.exports = {
   createClass,
   updateClass,
@@ -364,5 +604,11 @@ module.exports = {
   getTodayCollectionStats,
   getStaffCredentials,
   resetStaffPassword,
-  getAttendanceAnalytics
+  getAttendanceAnalytics,
+  listStudentAccounts,
+  provisionStudentAccount,
+  resetStudentPassword,
+  updateStudentAccountStatus,
+  bulkProvisionClassStudents,
+  bulkResetClassPasswords,
 };

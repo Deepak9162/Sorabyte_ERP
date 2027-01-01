@@ -312,10 +312,44 @@ const updateStudent = async (req, res, next) => {
       );
     }
 
-    const student = await Student.findByIdAndUpdate(req.params.id, req.body, {
+    // Prevent mass assignment of immutable identity, account link, or internal fields
+    const IMMUTABLE_OR_INTERNAL_FIELDS = [
+      '_id',
+      '__v',
+      'studentId',
+      'admissionNumber',
+      'user',
+      'qrCode',
+      'barcode',
+      'enrollmentHistory',
+      'whatsappConsentHistory',
+      'whatsappConsent',
+      'whatsappConsentAt',
+      'whatsappConsentSource',
+      'whatsappConsentUpdatedBy',
+      'createdAt',
+      'updatedAt',
+    ];
+    const safeUpdate = { ...(req.body || {}) };
+    for (const key of IMMUTABLE_OR_INTERNAL_FIELDS) {
+      delete safeUpdate[key];
+    }
+
+    const student = await Student.findByIdAndUpdate(req.params.id, safeUpdate, {
       new: true,
       runValidators: true,
     });
+
+    // Keep linked student User account lifecycle in sync with Student.status
+    if (student.user && oldStudent.status !== student.status) {
+      const User = require('../models/User');
+      if (student.status !== 'Active') {
+        await User.findByIdAndUpdate(student.user, {
+          $set: { isActive: false, isOnline: false },
+          $inc: { tokenVersion: 1 },
+        });
+      }
+    }
 
     // If class has changed, remove from old class and add to new class
     if (oldStudent.class && student.class && oldStudent.class.toString() !== student.class.toString()) {
@@ -427,6 +461,14 @@ const deleteStudent = async (req, res, next) => {
 
     if (!student) return errorResponse(res, 'Student not found', 404);
 
+    if (student.user) {
+      const User = require('../models/User');
+      await User.findByIdAndUpdate(student.user, {
+        $set: { isActive: false, isOnline: false },
+        $inc: { tokenVersion: 1 },
+      });
+    }
+
     if (student.class) {
       await Class.findByIdAndUpdate(student.class, {
         $pull: { students: student._id }
@@ -452,6 +494,15 @@ const permanentlyDeleteStudent = async (req, res, next) => {
 
     const student = await Student.findById(req.params.id);
     if (!student) return errorResponse(res, 'Student not found', 404);
+
+    // Disable & revoke any linked student User account (never delete audit trail)
+    if (student.user) {
+      const User = require('../models/User');
+      await User.findByIdAndUpdate(student.user, {
+        $set: { isActive: false, isOnline: false },
+        $inc: { tokenVersion: 1 },
+      });
+    }
 
     // Intentionally preserve attendance, marks, fee ledgers, payment transactions,
     // and migration audit documents. Only remove the student's profile document.

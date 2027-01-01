@@ -31,7 +31,13 @@ const {
   getTodayCollectionStats,
   getStaffCredentials,
   resetStaffPassword,
-  getAttendanceAnalytics
+  getAttendanceAnalytics,
+  listStudentAccounts,
+  provisionStudentAccount,
+  resetStudentPassword,
+  updateStudentAccountStatus,
+  bulkProvisionClassStudents,
+  bulkResetClassPasswords,
 } = require('../controllers/adminController');
 const { protect, authorize, isAdmin } = require('../middleware/auth');
 const {
@@ -70,6 +76,14 @@ router.post('/students', adminOnly, createStudent);
 // Staff credentials management (Admin only)
 router.get('/staff-credentials', adminOnly, getStaffCredentials);
 router.post('/staff-credentials/reset-password', adminOnly, credentialResetLimiter, resetStaffPassword);
+
+// Student login account provisioning & lifecycle (Admin only — reuses Student.studentId)
+router.get('/student-accounts', adminOnly, listStudentAccounts);
+router.post('/student-accounts/bulk-provision', adminOnly, credentialResetLimiter, bulkProvisionClassStudents);
+router.post('/student-accounts/bulk-reset', adminOnly, credentialResetLimiter, bulkResetClassPasswords);
+router.post('/student-accounts/:studentId/provision', adminOnly, credentialResetLimiter, provisionStudentAccount);
+router.post('/student-accounts/:studentId/reset-password', adminOnly, credentialResetLimiter, resetStudentPassword);
+router.patch('/student-accounts/:studentId/status', adminOnly, credentialResetLimiter, updateStudentAccountStatus);
 
 // Analytics routes (Admin or assigned Class/Subject Teacher only)
 router.get('/attendance/class/:classId', requireClassReadAccess('classId', 'params'), getClassAttendanceReport);

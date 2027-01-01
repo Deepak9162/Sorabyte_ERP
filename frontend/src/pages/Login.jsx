@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Mail,
+  UserRound,
   Lock,
   Eye,
   EyeOff,
@@ -20,7 +20,7 @@ import SchoolLogo from "../components/ui/SchoolLogo";
 import "./Login.css";
 
 const Login = () => {
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -57,10 +57,18 @@ const Login = () => {
     setError("");
 
     try {
-      const user = await login(email, password);
+      const trimmed = identifier.trim();
+      const normalizedIdentifier = trimmed.includes("@")
+        ? trimmed.toLowerCase()
+        : trimmed.toUpperCase();
+      const user = await login(normalizedIdentifier, password);
       hasLoggedInRef.current = true;
-      // Direct navigation to /dashboard (which handles both Admin & Teacher views)
-      navigate("/dashboard", { replace: true });
+      // Redirect strictly using the verified role returned by the backend
+      if (user?.role === "student") {
+        navigate("/student/dashboard", { replace: true });
+      } else {
+        navigate("/dashboard", { replace: true });
+      }
     } catch (err) {
       setError(err);
       setIsLoading(false);
@@ -173,25 +181,27 @@ const Login = () => {
               </div>
             )}
 
-            {/* Login Form */}
+            {/* Unified Login Form (Admin, Teacher & Student — no role selector) */}
             <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
-              {/* Email Input */}
+              {/* Login ID / Email Input */}
               <div className="space-y-1.5">
-                <label htmlFor="login-email" className="erp-login-label block">
-                  Email Address
+                <label htmlFor="login-identifier" className="erp-login-label block">
+                  Login ID / Email
                 </label>
                 <div className="erp-login-input-wrap relative group">
                   <span className="erp-login-input-icon" aria-hidden="true">
-                    <Mail size={18} />
+                    <UserRound size={18} />
                   </span>
                   <span className="erp-login-input-divider" aria-hidden="true" />
                   <input
-                    id="login-email"
+                    id="login-identifier"
                     autoComplete="username"
-                    type="email"
-                    placeholder="Enter your email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    type="text"
+                    placeholder="Enter your login ID"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
                     required
                     className="erp-login-input w-full outline-none transition-all"
                   />

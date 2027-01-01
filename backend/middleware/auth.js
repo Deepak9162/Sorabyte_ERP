@@ -94,5 +94,6 @@ const authorize = (...roles) => {
 
 const isAdmin = authorize('admin');
 const isTeacher = authorize('teacher');
+const isStudent = authorize('student');
 
-module.exports = { protect, authorize, isAdmin, isTeacher };
+module.exports = { protect, authorize, isAdmin, isTeacher, isStudent };

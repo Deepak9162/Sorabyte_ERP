@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { protect, isAdmin } = require('../middleware/auth');
+const { protect, authorize, isAdmin } = require('../middleware/auth');
 const admissionUpload = require('../middleware/admissionUpload');
 const {
   createRequest,
@@ -14,8 +14,9 @@ const {
   directAdmission
 } = require('../controllers/admissionRequestController');
 
-// All routes require authentication
+// All routes require authenticated Admin or Teacher (explicit allowlist — never fail open)
 router.use(protect);
+router.use(authorize('admin', 'teacher'));
 
 router.post('/direct-admission', isAdmin, admissionUpload, directAdmission);
 
