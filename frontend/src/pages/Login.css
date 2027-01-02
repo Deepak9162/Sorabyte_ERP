@@ -357,13 +357,21 @@
 }
 
 /* ── Submit Button: Exact Admin Dashboard Chart Bar Indigo Gradient (.lfes-bar-fill) ── */
+.erp-login-submit-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 8px;
+}
+
 .erp-login-submit {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  height: 58px;
   min-height: 58px;
-  margin-top: 8px;
   padding: 0 58px;
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.34);
@@ -372,10 +380,76 @@
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  overflow: hidden;
   box-shadow:
     0 12px 26px rgba(61, 72, 168, 0.34),
     inset 0 1.5px 0 rgba(255, 255, 255, 0.34);
-  transition: filter 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.28s ease,
+    box-shadow 0.28s ease,
+    filter 0.18s ease,
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.erp-login-submit.is-loading {
+  opacity: 0.88;
+}
+
+.erp-login-submit.is-success {
+  width: 58px;
+  padding: 0;
+  opacity: 1;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: linear-gradient(180deg, #19c38d 0%, #0d9668 100%);
+  box-shadow:
+    0 12px 28px rgba(16, 185, 129, 0.42),
+    0 0 0 6px rgba(16, 185, 129, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.38);
+  animation: erpLoginSuccessPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.erp-login-tick-svg {
+  width: 28px;
+  height: 28px;
+  color: #ffffff;
+}
+
+.erp-login-tick-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: erpLoginTickDraw 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.16s forwards;
+}
+
+@keyframes erpLoginTickDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes erpLoginSuccessPop {
+  0% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-login-submit,
+  .erp-login-submit.is-success,
+  .erp-login-tick-path {
+    transition: none;
+    animation: none;
+  }
+  .erp-login-tick-path {
+    stroke-dashoffset: 0;
+  }
 }
 
 .erp-login-submit:hover:not(:disabled) {

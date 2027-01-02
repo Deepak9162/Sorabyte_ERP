@@ -24,6 +24,7 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState("");
   const [showPageLoader, setShowPageLoader] = useState(true);
 
@@ -31,10 +32,14 @@ const Login = () => {
   const navigate = useNavigate();
   const hasLoggedInRef = useRef(false);
   const isSubmittingRef = useRef(false);
+  const redirectTimerRef = useRef(null);
 
   useEffect(() => {
     const loaderTimeout = window.setTimeout(() => setShowPageLoader(false), 520);
-    return () => window.clearTimeout(loaderTimeout);
+    return () => {
+      window.clearTimeout(loaderTimeout);
+      if (redirectTimerRef.current) window.clearTimeout(redirectTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -50,7 +55,7 @@ const Login = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isLoading || isSubmittingRef.current) return;
+    if (isLoading || isSuccess || isSubmittingRef.current) return;
 
     isSubmittingRef.current = true;
     setIsLoading(true);
@@ -63,15 +68,17 @@ const Login = () => {
         : trimmed.toUpperCase();
       const user = await login(normalizedIdentifier, password);
       hasLoggedInRef.current = true;
-      // Redirect strictly using the verified role returned by the backend
-      if (user?.role === "student") {
-        navigate("/student/dashboard", { replace: true });
-      } else {
-        navigate("/dashboard", { replace: true });
-      }
+      setIsLoading(false);
+      setIsSuccess(true);
+      // Let the button morph into a verified checkmark before redirecting
+      const targetRoute = user?.role === "student" ? "/student/dashboard" : "/dashboard";
+      redirectTimerRef.current = window.setTimeout(() => {
+        navigate(targetRoute, { replace: true });
+      }, 680);
     } catch (err) {
       setError(err);
       setIsLoading(false);
+      setIsSuccess(false);
       isSubmittingRef.current = false;
     }
   };
@@ -240,26 +247,44 @@ const Login = () => {
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="erp-login-submit w-full cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-              >
-                {isLoading ? (
-                  <span className="erp-login-submit-content">
-                    <Loader2 size={20} className="animate-spin text-white" />
-                    <span>Signing in...</span>
-                  </span>
-                ) : (
-                  <>
-                    <span className="erp-login-submit-label">Sign In Securely</span>
-                    <span className="erp-login-submit-arrow" aria-hidden="true">
-                      <ArrowRight size={18} />
+              {/* Submit Button — morphs smoothly into a verified checkmark on success */}
+              <div className="erp-login-submit-wrap">
+                <button
+                  type="submit"
+                  disabled={isLoading || isSuccess}
+                  aria-label={isSuccess ? "Signed in successfully" : isLoading ? "Signing in" : "Sign In Securely"}
+                  className={`erp-login-submit cursor-pointer disabled:cursor-not-allowed ${
+                    isSuccess ? "is-success" : isLoading ? "is-loading" : ""
+                  }`}
+                >
+                  {isSuccess ? (
+                    <svg
+                      className="erp-login-tick-svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path className="erp-login-tick-path" d="M5 13l4 4L19 7" />
+                    </svg>
+                  ) : isLoading ? (
+                    <span className="erp-login-submit-content">
+                      <Loader2 size={20} className="animate-spin text-white" />
+                      <span>Signing in...</span>
                     </span>
-                  </>
-                )}
-              </button>
+                  ) : (
+                    <>
+                      <span className="erp-login-submit-label">Sign In Securely</span>
+                      <span className="erp-login-submit-arrow" aria-hidden="true">
+                        <ArrowRight size={18} />
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
             </form>
 
             {/* Footer Links inside Login Box */}
