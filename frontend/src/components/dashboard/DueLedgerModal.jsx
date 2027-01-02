@@ -51,46 +51,53 @@ const getSchoolShortCode = (name) => {
   return words.map((w) => w[0]).join("").toUpperCase();
 };
 
-const buildHindiReminder = (studentName, selectedMonths, schoolName) => {
+const buildHindiReminder = (
+  studentName,
+  selectedMonths,
+  schoolName,
+  includeTransport = false,
+) => {
   const headerName = String(schoolName || "SCHOOL OFFICE").toUpperCase();
   const shortCode = getSchoolShortCode(schoolName);
   const divider = "━━━━━━━━━━━━━━━━━━━━";
 
   if (!selectedMonths.length) {
     return [
-      headerName,
+      `*${headerName}*`,
       divider,
-      "",
-      "विद्यालय शुल्क बकाया सूचना",
+      "*विद्यालय शुल्क बकाया सूचना*",
       "",
       "कृपया संदेश में शामिल करने के लिए कम से कम एक बकाया महीना चुनें।",
       "",
-      "FINANCE DEPARTMENT",
-      shortCode,
+      "*FINANCE DEPARTMENT*",
+      `*${shortCode}*`,
     ].join("\n");
   }
 
-  const lines = selectedMonths.map(
-    (m) => `• ${m.month}: ${formatToINR(m.due)}`,
-  );
+  const lines = selectedMonths.map((m) => {
+    const trDue = Number(m.transportDue) || 0;
+    const tuDue = Number(m.tuitionDue ?? m.due) || 0;
+    if (includeTransport && trDue > 0) {
+      return `• *${m.month}:* *${formatToINR(m.due)}* (Tuition ${formatToINR(tuDue)} + Transport ${formatToINR(trDue)})`;
+    }
+    return `• *${m.month}:* *${formatToINR(m.due)}*`;
+  });
   const total = selectedMonths.reduce((sum, m) => sum + m.due, 0);
 
   return [
-    headerName,
+    `*${headerName}*`,
     divider,
-    "",
-    "विद्यालय शुल्क बकाया सूचना",
+    "*विद्यालय शुल्क बकाया सूचना*",
     "",
     "आदरणीय अभिभावक,",
     "",
     `आपको सूचित किया जाता है कि आपके बच्चे *${studentName}* की विद्यालय फीस निम्नलिखित महीनों के लिए बकाया है:`,
     "",
-    "बकाया फीस का विवरण:",
-    "",
+    "*बकाया फीस का विवरण:*",
     ...lines,
     "",
     divider,
-    `कुल बकाया राशि: ${formatToINR(total)}`,
+    `*कुल बकाया राशि: ${formatToINR(total)}*`,
     divider,
     "",
     "अतः आपसे अनुरोध है कि कृपया विद्यालय की बकाया फीस यथाशीघ्र जमा करने की कृपा करें।",
@@ -99,8 +106,8 @@ const buildHindiReminder = (studentName, selectedMonths, schoolName) => {
     "",
     "आपके सहयोग के लिए धन्यवाद।",
     "",
-    "FINANCE DEPARTMENT",
-    shortCode,
+    "*FINANCE DEPARTMENT*",
+    `*${shortCode}*`,
   ].join("\n");
 };
 
@@ -112,6 +119,7 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [openStudentKey, setOpenStudentKey] = useState(null);
   const [checkedMonths, setCheckedMonths] = useState({});
+  const [includeTransportMap, setIncludeTransportMap] = useState({});
   const [messageText, setMessageText] = useState("");
   const [notice, setNotice] = useState("");
   const noticeTimerRef = useRef(null);
@@ -223,17 +231,76 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
           classLabel,
           phoneDisplay: phoneDigits || "—",
           phoneDigits,
-          dueMonths: s.dueMonths.map((m) => ({
-            month: m.month,
-            short: m.short || String(m.month || "").slice(0, 3),
-            fee: Number(m.fee) || 0,
-            paid: Number(m.paid) || 0,
-            due: Math.max(0, Number(m.due) || 0),
-          })),
+          transportMode: s.transportMode || "Private",
+          transportFee: Number(s.transportFee) || 0,
+          hasTransport:
+            s.transportMode === "School Bus" ||
+            s.dueMonths.some((m) => (Number(m.transportFee) || 0) > 0),
+          dueMonths: s.dueMonths.map((m) => {
+            const tuitionFee = Number(m.tuitionFee ?? m.fee) || 0;
+            const tuitionPaid = Number(m.tuitionPaid ?? m.paid) || 0;
+            const tuitionDue = Math.max(0, Number(m.tuitionDue ?? m.due) || 0);
+            const transportFee = Number(m.transportFee) || 0;
+            const transportPaid = Number(m.transportPaid) || 0;
+            const transportDue = Math.max(0, Number(m.transportDue ?? (transportFee - transportPaid)) || 0);
+            return {
+              month: m.month,
+              short: m.short || String(m.month || "").slice(0, 3),
+              fee: tuitionFee,
+              paid: tuitionPaid,
+              due: tuitionDue,
+              tuitionFee,
+              tuitionPaid,
+              tuitionDue,
+              transportFee,
+              transportPaid,
+              transportDue,
+            };
+          }),
           totalDue: Number(s.totalDue) || 0,
         };
       });
   }, [reportQuery.data]);
+
+  const isTransportIncluded = (student) => {
+    if (!student?.hasTransport) return false;
+    return includeTransportMap[student.key] !== undefined
+      ? Boolean(includeTransportMap[student.key])
+      : true;
+  };
+
+  const getDisplayMonths = (student, includeTransport) =>
+    student.dueMonths.map((m) => {
+      if (!includeTransport) {
+        return {
+          ...m,
+          displayFee: m.tuitionFee,
+          displayPaid: m.tuitionPaid,
+          displayDue: m.tuitionDue,
+          fee: m.tuitionFee,
+          paid: m.tuitionPaid,
+          due: m.tuitionDue,
+        };
+      }
+      const totalFee = m.tuitionFee + m.transportFee;
+      const totalPaid = m.tuitionPaid + m.transportPaid;
+      const totalDue = m.tuitionDue + m.transportDue;
+      return {
+        ...m,
+        displayFee: totalFee,
+        displayPaid: totalPaid,
+        displayDue: totalDue,
+        fee: totalFee,
+        paid: totalPaid,
+        due: totalDue,
+      };
+    });
+
+  const getStudentTotalDue = (student, includeTransport) =>
+    getDisplayMonths(student, includeTransport).reduce(
+      (sum, m) => sum + m.displayDue,
+      0,
+    );
 
   // Dynamic class list with student counts sorted naturally
   const classOptions = useMemo(() => {
@@ -281,30 +348,62 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
   }, [allDueStudents, selectedClass, searchQuery]);
 
   const totalOutstanding = useMemo(
-    () => filteredStudents.reduce((sum, s) => sum + s.totalDue, 0),
-    [filteredStudents],
+    () =>
+      filteredStudents.reduce((sum, s) => {
+        const inc = s.hasTransport
+          ? includeTransportMap[s.key] !== undefined
+            ? Boolean(includeTransportMap[s.key])
+            : true
+          : false;
+        const studentSum = s.dueMonths.reduce(
+          (acc, m) => acc + (inc ? m.tuitionDue + m.transportDue : m.tuitionDue),
+          0,
+        );
+        return sum + studentSum;
+      }, 0),
+    [filteredStudents, includeTransportMap],
   );
+
+  const handleToggleTransport = (student, checked) => {
+    setIncludeTransportMap((prev) => ({
+      ...prev,
+      [student.key]: checked,
+    }));
+    if (openStudentKey === student.key) {
+      const displayMonths = getDisplayMonths(student, checked);
+      const chosen = displayMonths.filter((m) => checkedMonths[m.month]);
+      setMessageText(
+        buildHindiReminder(student.name, chosen, schoolName, checked),
+      );
+    }
+  };
 
   const handleToggleWhatsApp = (student) => {
     if (openStudentKey === student.key) {
       setOpenStudentKey(null);
       return;
     }
+    const includeTr = isTransportIncluded(student);
+    const displayMonths = getDisplayMonths(student, includeTr);
     const allChecked = {};
-    student.dueMonths.forEach((m) => {
+    displayMonths.forEach((m) => {
       allChecked[m.month] = true;
     });
     setOpenStudentKey(student.key);
     setCheckedMonths(allChecked);
     setMessageText(
-      buildHindiReminder(student.name, student.dueMonths, schoolName),
+      buildHindiReminder(student.name, displayMonths, schoolName, includeTr),
     );
   };
 
   const updateSelection = (student, nextCheckedMap) => {
     setCheckedMonths(nextCheckedMap);
-    const chosen = student.dueMonths.filter((m) => nextCheckedMap[m.month]);
-    setMessageText(buildHindiReminder(student.name, chosen, schoolName));
+    const includeTr = isTransportIncluded(student);
+    const displayMonths = getDisplayMonths(student, includeTr);
+    const chosen = displayMonths.filter((m) => nextCheckedMap[m.month]);
+    setMessageText(
+      buildHindiReminder(student.name, chosen, schoolName, includeTr),
+    );
   };
 
   const handleSendWhatsApp = (student) => {
@@ -579,12 +678,19 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
           ) : (
             <div className="lfes-dl-list">
               {filteredStudents.map((student) => {
+                const includeTransport = isTransportIncluded(student);
+                const displayMonths = getDisplayMonths(student, includeTransport);
+                const studentTotalDue = getStudentTotalDue(student, includeTransport);
+                const transportMonthlyRate =
+                  student.transportFee ||
+                  displayMonths.find((m) => m.transportFee > 0)?.transportFee ||
+                  0;
                 const isWaOpen = openStudentKey === student.key;
                 const selectedMonthsList = isWaOpen
-                  ? student.dueMonths.filter((m) => checkedMonths[m.month])
+                  ? displayMonths.filter((m) => checkedMonths[m.month])
                   : [];
                 const selectedDueTotal = selectedMonthsList.reduce(
-                  (sum, m) => sum + m.due,
+                  (sum, m) => sum + m.displayDue,
                   0,
                 );
                 const hasValidPhone = student.phoneDigits.length === 10;
@@ -627,19 +733,58 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
                       </span>
                     </div>
 
+                    {/* Transport Fee Toggle (shown only for students with transport) */}
+                    {student.hasTransport && (
+                      <label className="lfes-dl-transport-bar">
+                        <input
+                          type="checkbox"
+                          checked={includeTransport}
+                          onChange={(e) =>
+                            handleToggleTransport(student, e.target.checked)
+                          }
+                        />
+                        <span
+                          className={`lfes-dl-transport-box ${
+                            includeTransport ? "is-checked" : ""
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {includeTransport && <Check size={11} strokeWidth={3} />}
+                        </span>
+                        <span className="lfes-dl-transport-label">
+                          Include Transport Fee{" "}
+                          <strong className="lfes-dl-transport-rate">
+                            ({formatToINR(transportMonthlyRate)} / Month)
+                          </strong>
+                        </span>
+                      </label>
+                    )}
+
                     {/* Always-visible Fee Table */}
                     <div className="lfes-dl-table-wrap">
-                      <table className="lfes-dl-table">
+                      <table
+                        className={`lfes-dl-table ${
+                          includeTransport ? "has-transport" : ""
+                        }`}
+                      >
                         <thead>
                           <tr>
                             <th>Month</th>
-                            <th>Fee</th>
+                            {includeTransport ? (
+                              <>
+                                <th>Tuition</th>
+                                <th>Transport</th>
+                                <th>Total</th>
+                              </>
+                            ) : (
+                              <th>Fee</th>
+                            )}
                             <th>Paid</th>
                             <th>Due</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {student.dueMonths.map((m) => (
+                          {displayMonths.map((m) => (
                             <tr key={m.month}>
                               <td>
                                 <span className="lfes-dl-month-full">
@@ -649,12 +794,24 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
                                   {m.short}
                                 </span>
                               </td>
-                              <td>{formatToINR(m.fee)}</td>
+                              {includeTransport ? (
+                                <>
+                                  <td>{formatToINR(m.tuitionFee)}</td>
+                                  <td className="lfes-dl-col-transport">
+                                    {formatToINR(m.transportFee)}
+                                  </td>
+                                  <td className="lfes-dl-col-total">
+                                    {formatToINR(m.displayFee)}
+                                  </td>
+                                </>
+                              ) : (
+                                <td>{formatToINR(m.displayFee)}</td>
+                              )}
                               <td className="lfes-dl-col-paid">
-                                {formatToINR(m.paid)}
+                                {formatToINR(m.displayPaid)}
                               </td>
                               <td className="lfes-dl-col-due">
-                                {formatToINR(m.due)}
+                                {formatToINR(m.displayDue)}
                               </td>
                             </tr>
                           ))}
@@ -704,7 +861,7 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
                           Total Outstanding
                         </span>
                         <span className="lfes-dl-total-amount">
-                          {formatToINR(student.totalDue)}
+                          {formatToINR(studentTotalDue)}
                         </span>
                       </div>
                     </div>
@@ -754,8 +911,36 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
                           </div>
                         </div>
 
+                        {student.hasTransport && (
+                          <label className="lfes-dl-transport-bar lfes-dl-transport-bar--wa">
+                            <input
+                              type="checkbox"
+                              checked={includeTransport}
+                              onChange={(e) =>
+                                handleToggleTransport(student, e.target.checked)
+                              }
+                            />
+                            <span
+                              className={`lfes-dl-transport-box ${
+                                includeTransport ? "is-checked" : ""
+                              }`}
+                              aria-hidden="true"
+                            >
+                              {includeTransport && (
+                                <Check size={11} strokeWidth={3} />
+                              )}
+                            </span>
+                            <span className="lfes-dl-transport-label">
+                              Include Transport Fee in Message{" "}
+                              <strong className="lfes-dl-transport-rate">
+                                ({formatToINR(transportMonthlyRate)} / Month)
+                              </strong>
+                            </span>
+                          </label>
+                        )}
+
                         <div className="lfes-dl-month-chips">
-                          {student.dueMonths.map((m) => {
+                          {displayMonths.map((m) => {
                             const isChecked = Boolean(checkedMonths[m.month]);
                             return (
                               <label
@@ -783,10 +968,10 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
                                   )}
                                 </span>
                                 <span className="lfes-dl-chip-full">
-                                  {m.month} – {formatToINR(m.due)}
+                                  {m.month} – {formatToINR(m.displayDue)}
                                 </span>
                                 <span className="lfes-dl-chip-short">
-                                  {m.short} – {formatToINR(m.due)}
+                                  {m.short} – {formatToINR(m.displayDue)}
                                 </span>
                               </label>
                             );

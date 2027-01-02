@@ -2153,7 +2153,7 @@ class FeeService {
 
     const students = await Student.find(studentQuery)
       .populate('class', 'name section tuitionFee')
-      .select('fullName rollNumber studentId fatherName emergencyContact parentPhone discountPercentage admissionDate createdAt class status')
+      .select('fullName rollNumber studentId fatherName emergencyContact parentPhone transportMode transportFee discountPercentage admissionDate createdAt class status')
       .sort({ rollNumber: 1 })
       .lean();
 
@@ -2213,21 +2213,34 @@ class FeeService {
             m.paidAmount
           );
           if (dynamicStatus !== 'DUE' && dynamicStatus !== 'PARTIAL') continue;
-          const fee = Number(m.amount) || 0;
-          const paid = Number(m.paidAmount) || 0;
-          const due = Math.max(0, fee - paid);
-          if (due <= 0) continue;
+          const tuitionFee = Number(m.amount) || 0;
+          const tuitionPaid = Number(m.paidAmount) || 0;
+          const tuitionDue = Math.max(0, tuitionFee - tuitionPaid);
+          const isTransportExempt = m.transportStatus === 'EXEMPTED';
+          const transportFee = isTransportExempt ? 0 : (Number(m.transportAmount) || 0);
+          const transportPaid = isTransportExempt ? 0 : (Number(m.transportPaidAmount) || 0);
+          const transportDue = Math.max(0, transportFee - transportPaid);
+          if (tuitionDue <= 0) continue;
           dueMonths.push({
             month: m.month,
             short: m.month.slice(0, 3),
-            fee,
-            paid,
-            due,
+            fee: tuitionFee,
+            paid: tuitionPaid,
+            due: tuitionDue,
+            tuitionFee,
+            tuitionPaid,
+            tuitionDue,
+            transportFee,
+            transportPaid,
+            transportDue,
           });
         }
       } else if (student.class && student.class.tuitionFee) {
         const discount = Number(student.discountPercentage) || 0;
         const tuitionBase = Math.round(Number(student.class.tuitionFee) * (1 - discount / 100));
+        const transportBase = student.transportMode === 'School Bus'
+          ? Math.max(0, Number(student.transportFee) || 0)
+          : 0;
         const admissionDate = student.admissionDate || student.createdAt || null;
         const { extractYearMonth } = require('../utils/dateUtils');
         const admYm = admissionDate ? extractYearMonth(admissionDate) : null;
@@ -2257,6 +2270,12 @@ class FeeService {
             fee: tuitionBase,
             paid: 0,
             due: tuitionBase,
+            tuitionFee: tuitionBase,
+            tuitionPaid: 0,
+            tuitionDue: tuitionBase,
+            transportFee: transportBase,
+            transportPaid: 0,
+            transportDue: transportBase,
           });
         }
       }
@@ -2281,6 +2300,8 @@ class FeeService {
         section,
         classLabel,
         parentPhone: student.parentPhone || student.emergencyContact || '-',
+        transportMode: student.transportMode || 'Private',
+        transportFee: student.transportMode === 'School Bus' ? Math.max(0, Number(student.transportFee) || 0) : 0,
         dueMonths,
         totalDue,
       });
