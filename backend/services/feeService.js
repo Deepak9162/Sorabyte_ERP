@@ -2129,219 +2129,9 @@ class FeeService {
   }
 
   /**
-   * Reconcile per-month paid amounts strictly from active 'Paid' FeeTransaction records
-   * (same payment history source displayed in the Finance page's "Fee activity & adjustments").
-   * Never fabricates uncollected money; custom fees and reversed receipts are excluded.
-   */
-  reconcileMonthlyPaidFromTransactions(monthsMeta, paidTransactions = []) {
-    const ACADEMIC_MONTHS = [
-      'April', 'May', 'June', 'July', 'August', 'September',
-      'October', 'November', 'December', 'January', 'February', 'March',
-    ];
-    const monthSet = new Set(ACADEMIC_MONTHS);
-    const metaByMonth = new Map((monthsMeta || []).map((m) => [m.month, m]));
-    const tuPaid = new Map();
-    const trPaid = new Map();
-    ACADEMIC_MONTHS.forEach((m) => {
-      tuPaid.set(m, 0);
-      trPaid.set(m, 0);
-    });
-
-    const allocatedTxs = [];
-    const legacyTxs = [];
-    for (const tx of paidTransactions) {
-      if (!tx || tx.status !== 'Paid') continue;
-      if (Array.isArray(tx.allocations) && tx.allocations.length > 0) {
-        allocatedTxs.push(tx);
-      } else {
-        legacyTxs.push(tx);
-      }
-    }
-
-    // 1. Exact per-month allocations recorded by modern receipts
-    for (const tx of allocatedTxs) {
-      const customFeeSum = Array.isArray(tx.customFees)
-        ? tx.customFees.reduce((sum, cf) => sum + Math.max(0, Number(cf.amount) || 0), 0)
-        : 0;
-      const regularAmount = Math.max(0, (Number(tx.amount) || 0) - customFeeSum);
-      let allocatedTotal = 0;
-      const allocMonths = [];
-      for (const alloc of tx.allocations) {
-        if (!alloc || !monthSet.has(alloc.month)) continue;
-        const tuAmt = Math.max(0, Number(alloc.tuitionAmount) || 0);
-        const trAmt = Math.max(0, Number(alloc.transportAmount) || 0);
-        tuPaid.set(alloc.month, tuPaid.get(alloc.month) + tuAmt);
-        trPaid.set(alloc.month, trPaid.get(alloc.month) + trAmt);
-        allocatedTotal += tuAmt + trAmt;
-        if (!allocMonths.includes(alloc.month)) allocMonths.push(alloc.month);
-      }
-
-      // Guard: if a receipt's collected regular amount exceeds its allocations
-      // (e.g. a transport portion was omitted from allocations), credit the remainder
-      // to the receipt's own months instead of discarding collected money.
-      let unallocated = Math.max(0, regularAmount - allocatedTotal);
-      if (unallocated > 0) {
-        const rawMonths = Array.isArray(tx.month)
-          ? tx.month
-          : String(tx.month || '').split(',');
-        const fallbackMonths = Array.from(
-          new Set([
-            ...allocMonths,
-            ...rawMonths.map((m) => String(m || '').trim()).filter((m) => monthSet.has(m)),
-          ])
-        ).sort((a, b) => ACADEMIC_MONTHS.indexOf(a) - ACADEMIC_MONTHS.indexOf(b));
-
-        for (const mName of fallbackMonths) {
-          if (unallocated <= 0) break;
-          const meta = metaByMonth.get(mName);
-          const trExp = meta ? Math.max(0, Number(meta.transportExpected) || 0) : 0;
-          const trRoom = Math.max(0, trExp - trPaid.get(mName));
-          if (trRoom > 0) {
-            const take = Math.min(trRoom, unallocated);
-            trPaid.set(mName, trPaid.get(mName) + take);
-            unallocated -= take;
-          }
-        }
-        for (const mName of fallbackMonths) {
-          if (unallocated <= 0) break;
-          const meta = metaByMonth.get(mName);
-          const tuExp = meta ? Math.max(0, Number(meta.tuitionExpected) || 0) : 0;
-          const tuRoom = Math.max(0, tuExp - tuPaid.get(mName));
-          if (tuRoom > 0) {
-            const take = Math.min(tuRoom, unallocated);
-            tuPaid.set(mName, tuPaid.get(mName) + take);
-            unallocated -= take;
-          }
-        }
-        if (unallocated > 0 && fallbackMonths.length > 0) {
-          const lastM = fallbackMonths[fallbackMonths.length - 1];
-          tuPaid.set(lastM, tuPaid.get(lastM) + unallocated);
-        }
-      }
-    }
-
-    // 2. Legacy receipts without allocations — process chronologically matching recordPayment order
-    legacyTxs.sort((a, b) => {
-      const da = new Date(a.paymentDate || a.createdAt || 0).getTime();
-      const db = new Date(b.paymentDate || b.createdAt || 0).getTime();
-      if (da !== db) return da - db;
-      return String(a.receiptNumber || '').localeCompare(String(b.receiptNumber || ''));
-    });
-
-    for (const tx of legacyTxs) {
-      const customFeeSum = Array.isArray(tx.customFees)
-        ? tx.customFees.reduce((sum, cf) => sum + Math.max(0, Number(cf.amount) || 0), 0)
-        : 0;
-      const regularAmount = Math.max(0, (Number(tx.amount) || 0) - customFeeSum);
-      if (regularAmount <= 0) continue;
-
-      const rawMonths = Array.isArray(tx.month)
-        ? tx.month
-        : String(tx.month || '').split(',');
-      const validMonths = Array.from(
-        new Set(
-          rawMonths
-            .map((m) => String(m || '').trim())
-            .filter((m) => monthSet.has(m))
-        )
-      ).sort((a, b) => ACADEMIC_MONTHS.indexOf(a) - ACADEMIC_MONTHS.indexOf(b));
-
-      if (validMonths.length === 0) continue;
-
-      if (validMonths.length === 1) {
-        const mName = validMonths[0];
-        const meta = metaByMonth.get(mName);
-        const trExp = meta ? Math.max(0, Number(meta.transportExpected) || 0) : 0;
-        const trRoom = Math.max(0, trExp - trPaid.get(mName));
-        const hintTr = Math.max(0, Number(tx.transportAmount) || 0);
-        const trApply = hintTr > 0
-          ? Math.min(regularAmount, hintTr, trRoom)
-          : 0;
-        const remAfterTr = regularAmount - trApply;
-        trPaid.set(mName, trPaid.get(mName) + trApply);
-
-        const tuExp = meta ? Math.max(0, Number(meta.tuitionExpected) || 0) : 0;
-        const tuRoom = Math.max(0, tuExp - tuPaid.get(mName));
-        const tuApply = Math.min(remAfterTr, tuRoom);
-        tuPaid.set(mName, tuPaid.get(mName) + tuApply);
-
-        let leftover = remAfterTr - tuApply;
-        if (leftover > 0) {
-          const extraTrRoom = Math.max(0, trExp - trPaid.get(mName));
-          const extraTr = Math.min(leftover, extraTrRoom);
-          trPaid.set(mName, trPaid.get(mName) + extraTr);
-          leftover -= extraTr;
-        }
-        if (leftover > 0) {
-          // Preserve genuine overpayment on this single month (due clamps to 0)
-          tuPaid.set(mName, tuPaid.get(mName) + leftover);
-        }
-        continue;
-      }
-
-      // Multi-month legacy receipt:
-      // (a) Apply declared transportAmount pool to transport room first
-      let trPool = Math.min(regularAmount, Math.max(0, Number(tx.transportAmount) || 0));
-      let trAppliedTotal = 0;
-      if (trPool > 0) {
-        for (const mName of validMonths) {
-          if (trPool <= 0) break;
-          const meta = metaByMonth.get(mName);
-          const trExp = meta ? Math.max(0, Number(meta.transportExpected) || 0) : 0;
-          const room = Math.max(0, trExp - trPaid.get(mName));
-          if (room <= 0) continue;
-          const take = Math.min(room, trPool);
-          trPaid.set(mName, trPaid.get(mName) + take);
-          trPool -= take;
-          trAppliedTotal += take;
-        }
-      }
-
-      // (b) Apply remaining amount to tuition room in chronological month order
-      let rem = Math.max(0, regularAmount - trAppliedTotal);
-      for (const mName of validMonths) {
-        if (rem <= 0) break;
-        const meta = metaByMonth.get(mName);
-        const tuExp = meta ? Math.max(0, Number(meta.tuitionExpected) || 0) : 0;
-        const room = Math.max(0, tuExp - tuPaid.get(mName));
-        if (room <= 0) continue;
-        const take = Math.min(room, rem);
-        tuPaid.set(mName, tuPaid.get(mName) + take);
-        rem -= take;
-      }
-
-      // (c) If receipt still has unallocated balance (e.g. legacy transportAmount was 0),
-      //     fill remaining combined room across the receipt's own months
-      if (rem > 0) {
-        for (const mName of validMonths) {
-          if (rem <= 0) break;
-          const meta = metaByMonth.get(mName);
-          const trExp = meta ? Math.max(0, Number(meta.transportExpected) || 0) : 0;
-          const room = Math.max(0, trExp - trPaid.get(mName));
-          if (room <= 0) continue;
-          const take = Math.min(room, rem);
-          trPaid.set(mName, trPaid.get(mName) + take);
-          rem -= take;
-        }
-      }
-
-      if (rem > 0) {
-        const lastMonth = validMonths[validMonths.length - 1];
-        tuPaid.set(lastMonth, tuPaid.get(lastMonth) + rem);
-      }
-    }
-
-    const result = new Map();
-    for (const mName of ACADEMIC_MONTHS) {
-      result.set(mName, tuPaid.get(mName) + trPaid.get(mName));
-    }
-    return result;
-  }
-
-  /**
-   * Read-only Due Ledger generator strictly scoped to the Admin Dashboard "Due Ledger" modal.
-   * Reconciles FeeLedger balances dynamically against active 'Paid' FeeTransaction receipts
-   * so the Due Ledger never shows a paid tuition+transport month as transport-due.
+   * Read-only Due Ledger mirroring the Finance page (getStudentFeeDetails / Statement breakdown).
+   * Uses the exact same FeeLedger.monthlyFees status, amount, paidAmount, and getStatusForMonth
+   * rules as the Finance page — no separate calculation or extra reconciliation logic.
    */
   async getDueLedgerData(options = {}) {
     const nowParts = new Intl.DateTimeFormat('en-US', {
@@ -2356,9 +2146,6 @@ class FeeService {
     const classId = options.classId || 'ALL';
 
     const FeeLedger = require('../models/FeeLedger');
-    const FeeTransaction = require('../models/FeeTransaction');
-    const FeeWaiver = require('../models/FeeWaiver');
-
     const studentQuery = { status: 'Active' };
     if (classId && classId !== 'ALL') {
       studentQuery.class = classId;
@@ -2366,7 +2153,7 @@ class FeeService {
 
     const students = await Student.find(studentQuery)
       .populate('class', 'name section tuitionFee')
-      .select('fullName rollNumber studentId fatherName emergencyContact parentPhone transportMode transportFee discountPercentage admissionDate createdAt class status')
+      .select('fullName rollNumber studentId fatherName emergencyContact parentPhone discountPercentage admissionDate createdAt class status')
       .sort({ rollNumber: 1 })
       .lean();
 
@@ -2378,57 +2165,15 @@ class FeeService {
       };
     }
 
-    const startYear = parseInt(academicYear.split('-')[0], 10) || currentStartYear;
-    const currentAcademicMonthIdx =
-      startYear < currentStartYear
-        ? 11
-        : startYear > currentStartYear
-          ? -1
-          : istMonth >= 3
-            ? istMonth - 3
-            : istMonth + 9;
-
-    if (currentAcademicMonthIdx < 0) {
-      return {
-        academicYear,
-        generatedAt: new Date(),
-        students: [],
-      };
-    }
-
     const studentIds = students.map((s) => s._id);
-    const sessionStart = new Date(`${startYear}-04-01T00:00:00.000Z`);
-    const sessionEnd = new Date(`${startYear + 1}-03-31T23:59:59.999Z`);
-
-    const [ledgers, transactions, officialWaivers] = await Promise.all([
+    const [ledgers, monthlyFeeDueDate] = await Promise.all([
       FeeLedger.find({ academicYear, studentId: { $in: studentIds } }).lean(),
-      FeeTransaction.find({ academicYear, student: { $in: studentIds }, status: 'Paid' })
-        .sort({ paymentDate: 1, createdAt: 1 })
-        .select('student amount month paymentDate createdAt receiptNumber status transportAmount customFees allocations')
-        .lean(),
-      FeeWaiver.find({
-        academicYear,
-        studentId: { $in: studentIds },
-        status: 'Active',
-        effectiveFrom: { $lte: sessionEnd },
-        $or: [{ effectiveUntil: null }, { effectiveUntil: { $gte: sessionStart } }],
-      }).lean(),
+      this.getMonthlyFeeDueDate(),
     ]);
 
     const ledgerMap = new Map(ledgers.map((l) => [String(l.studentId), l]));
-    const txMap = new Map();
-    transactions.forEach((t) => {
-      const key = String(t.student);
-      if (!txMap.has(key)) txMap.set(key, []);
-      txMap.get(key).push(t);
-    });
-    const waiverMap = new Map();
-    officialWaivers.forEach((w) => {
-      const key = String(w.studentId);
-      if (!waiverMap.has(key)) waiverMap.set(key, []);
-      waiverMap.get(key).push(w);
-    });
-
+    const currentDate = new Date();
+    const startYear = parseInt(academicYear.split('-')[0], 10) || currentStartYear;
     const allMonths = [
       'April', 'May', 'June', 'July', 'August', 'September',
       'October', 'November', 'December', 'January', 'February', 'March',
@@ -2451,85 +2196,67 @@ class FeeService {
     const dueStudents = [];
 
     for (const student of students) {
-      const sKey = String(student._id);
-      const ledger = ledgerMap.get(sKey);
-      const studentTxs = txMap.get(sKey) || [];
-      const studentWaivers = waiverMap.get(sKey) || [];
-      const admissionDate = student.admissionDate || student.createdAt || new Date();
-      const monthlyFeeMap = new Map((ledger?.monthlyFees || []).map((item) => [item.month, item]));
-
-      const monthsMeta = allMonths.map((mName) => {
-        const mapping = monthMapping[mName];
-        const monthStartDate = new Date(startYear + mapping.offset, mapping.idx, 1, 0, 0, 0, 0);
-        const monthEndDate = new Date(startYear + mapping.offset, mapping.idx + 1, 0, 23, 59, 59, 999);
-
-        const coveredByWaiver = studentWaivers.some((w) => {
-          const from = new Date(w.effectiveFrom);
-          const until = w.effectiveUntil ? new Date(w.effectiveUntil) : null;
-          return from <= monthEndDate && (!until || until >= monthStartDate);
-        });
-
-        let tuitionExpected = 0;
-        let transportExpected = 0;
-        let ledgerPaid = 0;
-        let exempted = false;
-
-        if (coveredByWaiver) {
-          exempted = true;
-        } else if (ledger && Array.isArray(ledger.monthlyFees)) {
-          const mItem = monthlyFeeMap.get(mName);
-          if (mItem) {
-            tuitionExpected = mItem.status === 'EXEMPTED' ? 0 : Math.max(0, Number(mItem.amount) || 0);
-            transportExpected = mItem.transportStatus === 'EXEMPTED' ? 0 : Math.max(0, Number(mItem.transportAmount) || 0);
-            ledgerPaid =
-              (mItem.status === 'EXEMPTED' ? 0 : Math.max(0, Number(mItem.paidAmount) || 0)) +
-              (mItem.transportStatus === 'EXEMPTED' ? 0 : Math.max(0, Number(mItem.transportPaidAmount) || 0));
-            if (mItem.status === 'EXEMPTED' && (mItem.transportStatus === 'EXEMPTED' || transportExpected === 0)) {
-              exempted = true;
-            }
-          }
-        } else {
-          const isBeforeAdmission = new Date(admissionDate) > monthEndDate;
-          if (isBeforeAdmission) {
-            exempted = true;
-          } else if (student.class && student.class.tuitionFee) {
-            const discount = Math.min(100, Math.max(0, Number(student.discountPercentage) || 0));
-            tuitionExpected = Math.round(Number(student.class.tuitionFee) * (1 - discount / 100));
-            transportExpected = student.transportMode === 'School Bus'
-              ? Math.max(0, Number(student.transportFee) || 0)
-              : 0;
-            if (discount >= 100 && tuitionExpected === 0 && transportExpected === 0) {
-              exempted = true;
-            }
-          }
-        }
-
-        return {
-          month: mName,
-          tuitionExpected,
-          transportExpected,
-          expected: tuitionExpected + transportExpected,
-          ledgerPaid,
-          exempted,
-        };
-      });
-
-      const txPaidByMonth = this.reconcileMonthlyPaidFromTransactions(monthsMeta, studentTxs);
-
+      const ledger = ledgerMap.get(String(student._id));
       const dueMonths = [];
-      for (let idx = 0; idx <= currentAcademicMonthIdx; idx += 1) {
-        const meta = monthsMeta[idx];
-        if (!meta || meta.exempted) continue;
-        const txPaid = Math.max(0, Number(txPaidByMonth.get(meta.month)) || 0);
-        const paid = Math.max(meta.ledgerPaid, txPaid);
-        const due = Math.max(0, meta.expected - paid);
-        if (due > 0) {
+
+      if (ledger && Array.isArray(ledger.monthlyFees)) {
+        const monthlyByName = new Map(ledger.monthlyFees.map((m) => [m.month, m]));
+        for (const mName of allMonths) {
+          const m = monthlyByName.get(mName);
+          if (!m) continue;
+          const dynamicStatus = await this.getStatusForMonth(
+            m.month,
+            ledger.academicYear,
+            m.status,
+            monthlyFeeDueDate,
+            currentDate,
+            m.paidAmount
+          );
+          if (dynamicStatus !== 'DUE' && dynamicStatus !== 'PARTIAL') continue;
+          const fee = Number(m.amount) || 0;
+          const paid = Number(m.paidAmount) || 0;
+          const due = Math.max(0, fee - paid);
+          if (due <= 0) continue;
           dueMonths.push({
-            month: meta.month,
-            short: meta.month.slice(0, 3),
-            fee: meta.expected,
+            month: m.month,
+            short: m.month.slice(0, 3),
+            fee,
             paid,
             due,
+          });
+        }
+      } else if (student.class && student.class.tuitionFee) {
+        const discount = Number(student.discountPercentage) || 0;
+        const tuitionBase = Math.round(Number(student.class.tuitionFee) * (1 - discount / 100));
+        const admissionDate = student.admissionDate || student.createdAt || null;
+        const { extractYearMonth } = require('../utils/dateUtils');
+        const admYm = admissionDate ? extractYearMonth(admissionDate) : null;
+        const admYear = admYm ? admYm.year : (admissionDate ? new Date(admissionDate).getFullYear() : null);
+        const admMonth = admYm ? admYm.month - 1 : (admissionDate ? new Date(admissionDate).getMonth() : null);
+
+        for (const mName of allMonths) {
+          const mapping = monthMapping[mName];
+          const monthYear = startYear + mapping.offset;
+          const isExempted =
+            discount >= 100 ||
+            (admYear !== null && (monthYear < admYear || (monthYear === admYear && mapping.idx < admMonth)));
+          if (isExempted) continue;
+          const dynamicStatus = await this.getStatusForMonth(
+            mName,
+            academicYear,
+            'UNPAID',
+            monthlyFeeDueDate,
+            currentDate,
+            0
+          );
+          if (dynamicStatus !== 'DUE' && dynamicStatus !== 'PARTIAL') continue;
+          if (tuitionBase <= 0) continue;
+          dueMonths.push({
+            month: mName,
+            short: mName.slice(0, 3),
+            fee: tuitionBase,
+            paid: 0,
+            due: tuitionBase,
           });
         }
       }
