@@ -191,6 +191,10 @@ const ReceiptPreview = forwardRef(({ transaction, student, className }, ref) => 
         logging: false,
         allowTaint: true,
         windowWidth: 1024,
+        onclone: (clonedDoc) => {
+          clonedDoc.documentElement.setAttribute("data-theme", "light");
+          clonedDoc.documentElement.classList.remove("dark");
+        },
       });
 
       const imgData = format === "JPEG"

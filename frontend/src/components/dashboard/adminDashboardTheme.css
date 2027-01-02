@@ -174,7 +174,7 @@ body.lfes-admin-active > [role="listbox"] {
   }
 
   body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *),
-  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white\/60 {
+  body.lfes-admin-active > .fixed:not(.lfes-dl-backdrop) [role="dialog"]:not(.lfes-dl-modal) .bg-white\/60:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *) {
     background-color: var(--lfes-bg-card);
   }
 
@@ -3552,16 +3552,7 @@ button.lfes-status-pill:hover {
     border: 1px solid rgba(148, 163, 214, 0.28);
   }
 
-  [data-theme="dark"] .lfes-dash-shell .bg-white:not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *),
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/40,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/50,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/60,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/70,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/75,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/80,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/85,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/90,
-  [data-theme="dark"] .lfes-dash-shell .bg-white\/95 {
+  [data-theme="dark"] .lfes-dash-shell :is(.bg-white, .bg-white\/40, .bg-white\/50, .bg-white\/60, .bg-white\/70, .bg-white\/75, .bg-white\/80, .bg-white\/85, .bg-white\/90, .bg-white\/95):not(#receipt-content):not(#receipt-content *):not(.printable-receipt):not(.printable-receipt *):not(.marksheet-page):not(.marksheet-page *):not(.id-card-print-area):not(.id-card-print-area *) {
     background-color: var(--bg-card);
   }
 

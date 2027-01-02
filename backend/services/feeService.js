@@ -2160,12 +2160,63 @@ class FeeService {
 
     // 1. Exact per-month allocations recorded by modern receipts
     for (const tx of allocatedTxs) {
+      const customFeeSum = Array.isArray(tx.customFees)
+        ? tx.customFees.reduce((sum, cf) => sum + Math.max(0, Number(cf.amount) || 0), 0)
+        : 0;
+      const regularAmount = Math.max(0, (Number(tx.amount) || 0) - customFeeSum);
+      let allocatedTotal = 0;
+      const allocMonths = [];
       for (const alloc of tx.allocations) {
         if (!alloc || !monthSet.has(alloc.month)) continue;
         const tuAmt = Math.max(0, Number(alloc.tuitionAmount) || 0);
         const trAmt = Math.max(0, Number(alloc.transportAmount) || 0);
         tuPaid.set(alloc.month, tuPaid.get(alloc.month) + tuAmt);
         trPaid.set(alloc.month, trPaid.get(alloc.month) + trAmt);
+        allocatedTotal += tuAmt + trAmt;
+        if (!allocMonths.includes(alloc.month)) allocMonths.push(alloc.month);
+      }
+
+      // Guard: if a receipt's collected regular amount exceeds its allocations
+      // (e.g. a transport portion was omitted from allocations), credit the remainder
+      // to the receipt's own months instead of discarding collected money.
+      let unallocated = Math.max(0, regularAmount - allocatedTotal);
+      if (unallocated > 0) {
+        const rawMonths = Array.isArray(tx.month)
+          ? tx.month
+          : String(tx.month || '').split(',');
+        const fallbackMonths = Array.from(
+          new Set([
+            ...allocMonths,
+            ...rawMonths.map((m) => String(m || '').trim()).filter((m) => monthSet.has(m)),
+          ])
+        ).sort((a, b) => ACADEMIC_MONTHS.indexOf(a) - ACADEMIC_MONTHS.indexOf(b));
+
+        for (const mName of fallbackMonths) {
+          if (unallocated <= 0) break;
+          const meta = metaByMonth.get(mName);
+          const trExp = meta ? Math.max(0, Number(meta.transportExpected) || 0) : 0;
+          const trRoom = Math.max(0, trExp - trPaid.get(mName));
+          if (trRoom > 0) {
+            const take = Math.min(trRoom, unallocated);
+            trPaid.set(mName, trPaid.get(mName) + take);
+            unallocated -= take;
+          }
+        }
+        for (const mName of fallbackMonths) {
+          if (unallocated <= 0) break;
+          const meta = metaByMonth.get(mName);
+          const tuExp = meta ? Math.max(0, Number(meta.tuitionExpected) || 0) : 0;
+          const tuRoom = Math.max(0, tuExp - tuPaid.get(mName));
+          if (tuRoom > 0) {
+            const take = Math.min(tuRoom, unallocated);
+            tuPaid.set(mName, tuPaid.get(mName) + take);
+            unallocated -= take;
+          }
+        }
+        if (unallocated > 0 && fallbackMonths.length > 0) {
+          const lastM = fallbackMonths[fallbackMonths.length - 1];
+          tuPaid.set(lastM, tuPaid.get(lastM) + unallocated);
+        }
       }
     }
 

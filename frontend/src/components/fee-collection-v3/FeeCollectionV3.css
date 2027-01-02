@@ -553,6 +553,7 @@
 
 /* Override hardcoded light blue input/row surfaces inside Fee Collection */
 [data-theme="dark"] .fc-v3 .bg-\[\#f7f9ff\],
+[data-theme="dark"] .fc-v3 .bg-\[\#f9fbff\],
 [data-theme="dark"] .fc-v3 .bg-\[\#fbfcff\],
 [data-theme="dark"] .fc-v3 .bg-\[\#f3f6fc\],
 [data-theme="dark"] .fc-v3 .bg-\[\#f1f4fa\],
@@ -561,6 +562,37 @@
   background-color: #161b2f !important;
   border-color: rgba(148, 163, 214, 0.22) !important;
   color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-v3 .hover\:border-\[\#b7c5e8\]:hover {
+  border-color: rgba(124, 136, 239, 0.45) !important;
+}
+
+/* Override light orange transport & custom-fee checkbox banners inside Fee Collection */
+[data-theme="dark"] .fc-v3 .bg-orange-50\/20,
+[data-theme="dark"] .fc-v3 .bg-orange-50\/40 {
+  background-color: #161b2f !important;
+  border-color: rgba(148, 163, 214, 0.24) !important;
+  color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-v3 .border-orange-100 {
+  border-color: rgba(148, 163, 214, 0.24) !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-zinc-700,
+[data-theme="dark"] .fc-v3 .text-zinc-800 {
+  color: #edf0fa !important;
+}
+
+[data-theme="dark"] .fc-v3 .text-orange-600 {
+  color: #93a7ff !important;
+}
+
+[data-theme="dark"] .fc-v3 #include-transport-checkbox {
+  background-color: #1f2542;
+  border-color: rgba(148, 163, 214, 0.38);
+  accent-color: #6b78e6;
 }
 
 [data-theme="dark"] .fc-v3 .hover\:bg-\[\#f7f9ff\]:hover {
