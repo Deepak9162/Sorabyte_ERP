@@ -126,6 +126,9 @@ const updateTeacher = async (req, res, next) => {
     if (updatePayload.employeeId === undefined || updatePayload.employeeId === null || !String(updatePayload.employeeId).trim()) {
       delete updatePayload.employeeId;
     }
+    if (updatePayload.bloodGroup !== undefined) {
+      updatePayload.bloodGroup = updatePayload.bloodGroup ? String(updatePayload.bloodGroup).trim() : '';
+    }
 
     const teacher = await Teacher.findByIdAndUpdate(req.params.id, updatePayload, {
       new: true,

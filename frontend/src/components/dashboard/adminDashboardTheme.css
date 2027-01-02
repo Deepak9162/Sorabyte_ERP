@@ -3502,6 +3502,7 @@ button.lfes-status-pill:hover {
 
   --color-emerald-50: #162f28;
   --color-emerald-100: #1d3f35;
+  --color-emerald-200: #275346;
   --color-emerald-500: #4fd19d;
   --color-emerald-600: #4fd19d;
   --color-emerald-700: #74dbb2;
@@ -3512,11 +3513,33 @@ button.lfes-status-pill:hover {
   --color-rose-600: #f07b8c;
   --color-rose-700: #f5a0ac;
 
+  --color-red-50: #361b22;
+  --color-red-100: #4a232e;
+  --color-red-200: #663040;
+  --color-red-500: #f27c8e;
+  --color-red-600: #f27c8e;
+  --color-red-700: #f6a2af;
+
   --color-amber-50: #312515;
   --color-amber-100: #46341d;
+  --color-amber-200: #614726;
   --color-amber-500: #f2bb5a;
   --color-amber-600: #f2bb5a;
   --color-amber-700: #f6ce83;
+
+  --color-orange-50: #332215;
+  --color-orange-100: #492f1b;
+  --color-orange-200: #634025;
+  --color-orange-500: #f5a662;
+  --color-orange-600: #f5a662;
+  --color-orange-700: #f8c08e;
+
+  --color-blue-50: #16233d;
+  --color-blue-100: #1c2e52;
+  --color-blue-200: #294273;
+  --color-blue-500: #6e9bff;
+  --color-blue-600: #7ca6ff;
+  --color-blue-700: #a3c2ff;
 }
 
 @media screen {
@@ -3720,7 +3743,26 @@ button.lfes-status-pill:hover {
     --color-rose-600: #e11d48;
     --color-amber-50: #fffbeb;
     --color-amber-100: #fef3c7;
+    --color-amber-200: #fde68a;
     --color-amber-600: #d97706;
+    --color-red-50: #fef2f2;
+    --color-red-100: #fee2e2;
+    --color-red-200: #fecaca;
+    --color-red-500: #ef4444;
+    --color-red-600: #dc2626;
+    --color-red-700: #b91c1c;
+    --color-orange-50: #fff7ed;
+    --color-orange-100: #ffedd5;
+    --color-orange-200: #fed7aa;
+    --color-orange-500: #f97316;
+    --color-orange-600: #ea580c;
+    --color-orange-700: #c2410c;
+    --color-blue-50: #eff6ff;
+    --color-blue-100: #dbeafe;
+    --color-blue-200: #bfdbfe;
+    --color-blue-500: #3b82f6;
+    --color-blue-600: #2563eb;
+    --color-blue-700: #1d4ed8;
   }
 
   [data-theme="dark"] #receipt-content thead tr {

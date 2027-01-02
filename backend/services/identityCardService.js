@@ -195,7 +195,7 @@ async function loadSubject(subjectType, subjectId) {
 
   if (subjectType === 'teacher') {
     const teacher = await Teacher.findById(subjectId)
-      .select('firstName lastName subject isActive photo')
+      .select('firstName lastName subject isActive photo bloodGroup')
       .lean();
     if (!teacher) {
       const err = new Error('Teacher not found');

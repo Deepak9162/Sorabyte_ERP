@@ -31,6 +31,18 @@ import { invalidateTeacherQueries } from "../lib/queryClient";
 import "./academicManagement.css";
 import "./staffManagement.css";
 
+const BLOOD_GROUP_OPTIONS = [
+  { value: "", label: "Not specified" },
+  { value: "A+", label: "A+" },
+  { value: "A-", label: "A-" },
+  { value: "B+", label: "B+" },
+  { value: "B-", label: "B-" },
+  { value: "AB+", label: "AB+" },
+  { value: "AB-", label: "AB-" },
+  { value: "O+", label: "O+" },
+  { value: "O-", label: "O-" },
+];
+
 const getTeacherFullName = (t) =>
   [t?.firstName, t?.lastName].filter(Boolean).join(" ").trim() || "Unnamed Teacher";
 
@@ -135,6 +147,7 @@ const TeacherManagement = () => {
     phone: "",
     subject: "",
     qualification: "",
+    bloodGroup: "",
     assignedClasses: [],
   });
   const [errors, setErrors] = useState({});
@@ -248,6 +261,7 @@ const TeacherManagement = () => {
         phone: teacher.phone || "",
         subject: teacher.subject || "",
         qualification: teacher.qualification || "",
+        bloodGroup: teacher.bloodGroup || "",
         assignedClasses: Array.isArray(teacher.assignedClasses)
           ? [...teacher.assignedClasses]
           : [],
@@ -261,6 +275,7 @@ const TeacherManagement = () => {
         phone: "",
         subject: "",
         qualification: "",
+        bloodGroup: "",
         assignedClasses: [],
       });
     }
@@ -298,6 +313,7 @@ const TeacherManagement = () => {
         phone: formData.phone.trim(),
         subject: formData.subject.trim(),
         qualification: formData.qualification.trim(),
+        bloodGroup: (formData.bloodGroup || "").trim(),
       };
       if (selectedTeacher) {
         const res = await api.put(`/teachers/${selectedTeacher._id}`, cleaned);
@@ -851,6 +867,12 @@ const TeacherManagement = () => {
                       : getOnlineStatus(profileTeacher.user).lastSeenText || "Offline"}
                   </div>
                 </div>
+                <div className="sm-detail-box">
+                  <div className="sm-detail-label">Blood Group</div>
+                  <div className="sm-detail-val">
+                    {profileTeacher.bloodGroup || "Not provided"}
+                  </div>
+                </div>
                 <div className="sm-detail-box" style={{ gridColumn: "1 / -1" }}>
                   <div className="sm-detail-label">Email</div>
                   <div className="sm-detail-val" style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -1023,6 +1045,20 @@ const TeacherManagement = () => {
                     }
                   />
                 </div>
+              </div>
+
+              <div className="am-field-group">
+                <span className="am-field-label">Blood Group</span>
+                <AcademicSelect
+                  value={formData.bloodGroup}
+                  onChange={(val) =>
+                    setFormData((p) => ({ ...p, bloodGroup: val || "" }))
+                  }
+                  options={BLOOD_GROUP_OPTIONS}
+                  placeholder="Select blood group"
+                  searchable={false}
+                  ariaLabel="Blood group"
+                />
               </div>
 
               <div className="am-field-group">

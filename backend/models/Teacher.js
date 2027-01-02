@@ -58,6 +58,15 @@ const teacherSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    bloodGroup: {
+      type: String,
+      trim: true,
+      enum: {
+        values: ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'],
+        message: '{VALUE} is not a valid blood group',
+      },
+      default: '',
+    },
     joiningDate: {
       type: Date,
       default: Date.now,
