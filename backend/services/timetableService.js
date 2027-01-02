@@ -72,42 +72,99 @@ exports.getTeacherAssignedClasses = async (userId) => {
  * Converts "HH:MM AM/PM" to minutes from midnight
 ... (rest of the timeToMinutes function)
  */
+const makeHttpError = (message, statusCode = 400) => {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
+
+/**
+ * Safely converts "09:00 AM", "09:00AM", "9:00 am", or "14:30" to minutes from midnight.
+ * Returns null if unparseable.
+ */
 const timeToMinutes = (timeStr) => {
-  const [time, modifier] = timeStr.split(' ');
-  let [hours, minutes] = time.split(':').map(Number);
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const cleaned = timeStr.trim().toUpperCase();
+  const match = cleaned.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/);
+  if (!match) return null;
+
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const modifier = match[3] || null;
+
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || minutes < 0 || minutes > 59) return null;
 
   if (modifier === 'PM' && hours < 12) hours += 12;
   if (modifier === 'AM' && hours === 12) hours = 0;
+  if (!modifier && (hours < 0 || hours > 23)) return null;
 
   return hours * 60 + minutes;
 };
 
-/**
- * Checks if two time ranges overlap
-... (rest of the functions)
- */
 const isOverlap = (start1, end1, start2, end2) => {
   const s1 = timeToMinutes(start1);
   const e1 = timeToMinutes(end1);
   const s2 = timeToMinutes(start2);
   const e2 = timeToMinutes(end2);
-
+  if (s1 === null || e1 === null || s2 === null || e2 === null) return false;
   return s1 < e2 && s2 < e1;
 };
 
+const sanitizeWeeklySchedulePayload = (weeklySchedule) => {
+  if (!Array.isArray(weeklySchedule)) return [];
+  return weeklySchedule.map((daySchedule) => {
+    const cleanDay = {
+      day: String(daySchedule?.day || '').trim(),
+      slots: (Array.isArray(daySchedule?.slots) ? daySchedule.slots : []).map((slot) => {
+        const isBreak = slot?.type === 'Break';
+        const rawSubj = isBreak ? null : slot?.subject?._id || slot?.subject || null;
+        const rawTch = isBreak ? null : slot?.teacher?._id || slot?.teacher || null;
+        const cleanSlot = {
+          startTime: String(slot?.startTime || '').trim(),
+          endTime: String(slot?.endTime || '').trim(),
+          type: slot?.type || 'Theory',
+          label: slot?.label ? String(slot.label).trim() : '',
+          room: slot?.room ? String(slot.room).trim() : '',
+          subjectCode: slot?.subjectCode ? String(slot.subjectCode).trim().toUpperCase() : '',
+        };
+        if (rawSubj && mongoose.isValidObjectId(String(rawSubj))) {
+          cleanSlot.subject = rawSubj;
+        }
+        if (rawTch && mongoose.isValidObjectId(String(rawTch))) {
+          cleanSlot.teacher = rawTch;
+        }
+        if (slot?._id && mongoose.isValidObjectId(String(slot._id))) {
+          cleanSlot._id = slot._id;
+        }
+        return cleanSlot;
+      }),
+    };
+    if (daySchedule?._id && mongoose.isValidObjectId(String(daySchedule._id))) {
+      cleanDay._id = daySchedule._id;
+    }
+    return cleanDay;
+  });
+};
+
 const checkTeacherClash = async (teacherId, day, startTime, endTime, classId) => {
-  const otherTimetables = await Timetable.find({
-    class: { $ne: classId },
+  const query = {
     'weeklySchedule.day': day,
-    isActive: true
-  }).populate('class', 'name');
+    isActive: true,
+  };
+  if (classId && mongoose.isValidObjectId(String(classId))) {
+    query.class = { $ne: classId };
+  }
+
+  const otherTimetables = await Timetable.find(query).populate('class', 'name').lean();
 
   for (const tt of otherTimetables) {
-    const daySchedule = tt.weeklySchedule.find(ds => ds.day === day);
+    if (!tt.class) continue;
+    const daySchedule = (tt.weeklySchedule || []).find((ds) => ds.day === day);
+    if (!daySchedule || !Array.isArray(daySchedule.slots)) continue;
     for (const slot of daySchedule.slots) {
       if (slot.teacher && slot.teacher.toString() === teacherId.toString()) {
         if (isOverlap(startTime, endTime, slot.startTime, slot.endTime)) {
-          return tt.class.name;
+          return tt.class.name || 'another class';
         }
       }
     }
@@ -116,80 +173,112 @@ const checkTeacherClash = async (teacherId, day, startTime, endTime, classId) =>
 };
 
 const validateSchedule = async (weeklySchedule, classId) => {
+  if (!Array.isArray(weeklySchedule)) {
+    throw makeHttpError('Weekly schedule must be an array.', 400);
+  }
+
   for (const daySchedule of weeklySchedule) {
-    const slots = daySchedule.slots;
-    
-    // Check for internal overlaps and mandatory fields
+    const slots = Array.isArray(daySchedule.slots) ? daySchedule.slots : [];
+
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      
-      // 1. Mandatory Field Checks
-      if (slot.type === 'Break') {
-        if (!slot.label) throw new Error(`Break label is required on ${daySchedule.day} at ${slot.startTime}`);
-      } else {
-        if (!slot.subject) throw new Error(`Subject is required for ${slot.type} slot on ${daySchedule.day} at ${slot.startTime}`);
-        if (!slot.teacher) throw new Error(`Teacher is required for ${slot.type} slot on ${daySchedule.day} at ${slot.startTime}`);
-      }
 
-      // 2. Internal Overlap Check
-      for (let j = i + 1; j < slots.length; j++) {
-        if (isOverlap(slot.startTime, slot.endTime, slots[j].startTime, slots[j].endTime)) {
-          throw new Error(`Overlap detected on ${daySchedule.day} between slot ${i + 1} and slot ${j + 1}`);
+      if (slot.type === 'Break') {
+        if (!slot.label) {
+          throw makeHttpError(`Break label is required on ${daySchedule.day} at ${slot.startTime}`, 400);
+        }
+      } else {
+        if (!slot.subject) {
+          throw makeHttpError(`Subject is required for ${slot.type} slot on ${daySchedule.day} at ${slot.startTime}`, 400);
+        }
+        if (!slot.teacher) {
+          throw makeHttpError(`Teacher is required for ${slot.type} slot on ${daySchedule.day} at ${slot.startTime}`, 400);
         }
       }
 
-      // 3. Global Teacher Clash Check
+      for (let j = i + 1; j < slots.length; j++) {
+        if (isOverlap(slot.startTime, slot.endTime, slots[j].startTime, slots[j].endTime)) {
+          throw makeHttpError(`Overlap detected on ${daySchedule.day} between period ${i + 1} and period ${j + 1}`, 409);
+        }
+      }
+
       if (slot.teacher) {
         const clashClass = await checkTeacherClash(slot.teacher, daySchedule.day, slot.startTime, slot.endTime, classId);
         if (clashClass) {
-          throw new Error(`Teacher clash on ${daySchedule.day}: Faculty is already assigned to Class ${clashClass} during ${slot.startTime} - ${slot.endTime}`);
-        }
-      }
-
-      // 4. Consecutive Subject Check (Warning logic could be here, but using Error for strict validation)
-      if (i > 0 && slot.type !== 'Break' && slots[i-1].type !== 'Break') {
-        if (slot.subject.toString() === slots[i-1].subject.toString()) {
-          // Allowing consecutive if intended, but could add a rule here if needed.
-          // For now, just handling the "Subject repetition" as "ensure it's valid".
+          throw makeHttpError(
+            `Teacher clash on ${daySchedule.day}: Faculty is already assigned to Class ${clashClass} during ${slot.startTime} - ${slot.endTime}`,
+            409
+          );
         }
       }
     }
   }
 };
 
-
 exports.createTimetable = async (timetableData) => {
-  await validateSchedule(timetableData.weeklySchedule, timetableData.class);
-
-  
-  const existing = await Timetable.findOne({
-    class: timetableData.class,
-    academicYear: timetableData.academicYear,
-    semester: timetableData.semester
-  });
-  
-  if (existing) {
-    throw new Error('A timetable already exists for this class and semester.');
+  const cleanSchedule = sanitizeWeeklySchedulePayload(timetableData.weeklySchedule);
+  const classId = timetableData.class?._id || timetableData.class;
+  if (!classId || !mongoose.isValidObjectId(String(classId))) {
+    throw makeHttpError('A valid class is required to save the timetable.', 400);
   }
 
-  const timetable = await Timetable.create(timetableData);
+  await validateSchedule(cleanSchedule, classId);
+
+  const payload = {
+    class: classId,
+    academicYear: String(timetableData.academicYear || new Date().getFullYear()).trim(),
+    semester: String(timetableData.semester || 'Annual Term').trim(),
+    weeklySchedule: cleanSchedule,
+    isActive: true,
+  };
+
+  // Timetable.class has unique: true — update & reactivate cleanly if an inactive/existing doc exists.
+  const existingForClass = await Timetable.findOne({ class: classId });
+  if (existingForClass) {
+    existingForClass.academicYear = payload.academicYear;
+    existingForClass.semester = payload.semester;
+    existingForClass.weeklySchedule = payload.weeklySchedule;
+    existingForClass.isActive = true;
+    await existingForClass.save();
+    return existingForClass;
+  }
+
+  const timetable = await Timetable.create(payload);
   return timetable;
 };
 
 exports.updateTimetable = async (id, updateData) => {
-  if (updateData.weeklySchedule) {
-    await validateSchedule(updateData.weeklySchedule, updateData.class || (await Timetable.findById(id))?.class);
+  if (!id || !mongoose.isValidObjectId(String(id))) {
+    throw makeHttpError('Invalid timetable ID.', 400);
   }
 
+  const existing = await Timetable.findById(id);
+  if (!existing) {
+    throw makeHttpError('Timetable not found', 404);
+  }
 
-  const timetable = await Timetable.findByIdAndUpdate(id, updateData, {
+  const classId = updateData.class?._id || updateData.class || existing.class;
+  const patch = {};
+
+  if (updateData.academicYear !== undefined) {
+    patch.academicYear = String(updateData.academicYear).trim();
+  }
+  if (updateData.semester !== undefined) {
+    patch.semester = String(updateData.semester).trim();
+  }
+  if (updateData.isActive !== undefined) {
+    patch.isActive = Boolean(updateData.isActive);
+  }
+  if (updateData.weeklySchedule !== undefined) {
+    const cleanSchedule = sanitizeWeeklySchedulePayload(updateData.weeklySchedule);
+    await validateSchedule(cleanSchedule, classId);
+    patch.weeklySchedule = cleanSchedule;
+  }
+
+  const timetable = await Timetable.findByIdAndUpdate(id, patch, {
     new: true,
     runValidators: true,
   });
-
-  if (!timetable) {
-    throw new Error('Timetable not found');
-  }
 
   return timetable;
 };

@@ -57,6 +57,7 @@ export const queryKeys = {
     all: ["fees"],
     summary: (filters = {}) => ["fees", "summary", filters],
     reports: (filters = {}) => ["fees", "reports", filters],
+    dueLedger: (academicYear) => ["fees", "due-ledger", academicYear],
   },
   attendance: {
     all: ["attendance"],

@@ -19,21 +19,6 @@ import { formatToINR } from "../../utils/format";
 import { STALE_TIMES, queryKeys } from "../../lib/queryKeys";
 import "./dueLedger.css";
 
-const ACADEMIC_MONTH_ORDER = [
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-  "January",
-  "February",
-  "March",
-];
-
 const getCurrentAcademicSession = () => {
   const now = new Date();
   const startYear =
@@ -43,11 +28,6 @@ const getCurrentAcademicSession = () => {
     label: `${startYear}–${startYear + 1}`,
     short: `${startYear}–${String(startYear + 1).slice(-2)}`,
   };
-};
-
-const getCurrentAcademicMonthIdx = () => {
-  const m = new Date().getMonth();
-  return m >= 3 ? m - 3 : m + 9;
 };
 
 const extractPhoneDigits = (raw) => {
@@ -126,7 +106,6 @@ const buildHindiReminder = (studentName, selectedMonths, schoolName) => {
 
 const DueLedgerModal = ({ isOpen, onClose }) => {
   const session = useMemo(() => getCurrentAcademicSession(), []);
-  const currentMonthIdx = useMemo(() => getCurrentAcademicMonthIdx(), []);
 
   const [selectedClass, setSelectedClass] = useState("ALL");
   const [isClassMenuOpen, setIsClassMenuOpen] = useState(false);
@@ -186,25 +165,15 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
     };
   }, [isOpen, isClassMenuOpen, onClose]);
 
-  const reportParams = useMemo(
-    () => ({
-      academicYear: session.full,
-      classId: "ALL",
-      month: "ALL",
-      reportType: "class-month-detail",
-      paymentStatus: "ALL",
-    }),
-    [session.full],
-  );
-
-  // Reuse live Fee Reports backend endpoint (single source of truth)
+  // Dynamic Due Ledger endpoint reconciled directly with active paid FeeTransactions
   const reportQuery = useQuery({
-    queryKey: queryKeys.fees.reports(reportParams),
-    staleTime: STALE_TIMES.ANALYTICS,
+    queryKey: queryKeys.fees.dueLedger(session.full),
+    staleTime: STALE_TIMES.LIVE,
+    refetchOnMount: "always",
     enabled: isOpen,
     queryFn: async ({ signal }) => {
-      const res = await api.get("/fees/reports", {
-        params: reportParams,
+      const res = await api.get("/fees/due-ledger", {
+        params: { academicYear: session.full },
         signal,
       });
       if (!res?.data?.success) {
@@ -228,63 +197,43 @@ const DueLedgerModal = ({ isOpen, onClose }) => {
   const schoolName =
     profileQuery.data?.schoolName || document.title.replace(/\s*ERP.*$/i, "").trim() || "School Office";
 
-  // Build normalized due ledger records directly from live monthBreakdown
+  // Build normalized due ledger records directly from reconciled Finance data
   const allDueStudents = useMemo(() => {
-    const details = reportQuery.data?.details;
-    if (!Array.isArray(details)) return [];
+    const students = reportQuery.data?.students;
+    if (!Array.isArray(students)) return [];
 
-    const records = [];
-    for (const s of details) {
-      const rawMonths = Array.isArray(s.monthBreakdown) ? s.monthBreakdown : [];
-      const dueMonths = rawMonths
-        .filter((mb) => {
-          const idx = ACADEMIC_MONTH_ORDER.indexOf(mb.month);
-          if (idx === -1 || idx > currentMonthIdx) return false;
-          if (mb.status === "EXEMPTED") return false;
-          const fee = Number(mb.expected) || 0;
-          const paid = Number(mb.paid) || 0;
-          return Math.max(0, fee - paid) > 0;
-        })
-        .map((mb) => {
-          const fee = Number(mb.expected) || 0;
-          const paid = Number(mb.paid) || 0;
-          const due = Math.max(0, fee - paid);
-          return {
-            month: mb.month,
-            short: String(mb.month || "").slice(0, 3),
-            fee,
-            paid,
-            due,
-          };
-        });
+    return students
+      .filter((s) => Array.isArray(s.dueMonths) && s.dueMonths.length > 0 && Number(s.totalDue) > 0)
+      .map((s) => {
+        const phoneDigits = extractPhoneDigits(s.parentPhone);
+        const classLabel =
+          s.classLabel ||
+          (s.section && s.section !== "-" && !String(s.className || "").includes(s.section)
+            ? `${s.className}-${s.section}`
+            : s.className || "N/A");
 
-      const totalDue = dueMonths.reduce((sum, m) => sum + m.due, 0);
-      if (totalDue <= 0) continue;
-
-      const phoneDigits = extractPhoneDigits(s.parentPhone);
-      const classLabel =
-        s.section && s.section !== "-" && !String(s.className || "").includes(s.section)
-          ? `${s.className}-${s.section}`
-          : s.className || "N/A";
-
-      records.push({
-        key: String(s.id || s.studentId),
-        id: s.id,
-        studentId: s.studentId || "—",
-        roll: s.rollNumber || "-",
-        name: s.fullName || "Unnamed Student",
-        fatherName: s.fatherName || "—",
-        className: s.className || "N/A",
-        classLabel,
-        phoneDisplay: phoneDigits || "—",
-        phoneDigits,
-        dueMonths,
-        totalDue,
+        return {
+          key: String(s.id || s.studentId),
+          id: s.id,
+          studentId: s.studentId || "—",
+          roll: s.rollNumber || "-",
+          name: s.fullName || "Unnamed Student",
+          fatherName: s.fatherName || "—",
+          className: s.className || "N/A",
+          classLabel,
+          phoneDisplay: phoneDigits || "—",
+          phoneDigits,
+          dueMonths: s.dueMonths.map((m) => ({
+            month: m.month,
+            short: m.short || String(m.month || "").slice(0, 3),
+            fee: Number(m.fee) || 0,
+            paid: Number(m.paid) || 0,
+            due: Math.max(0, Number(m.due) || 0),
+          })),
+          totalDue: Number(s.totalDue) || 0,
+        };
       });
-    }
-
-    return records;
-  }, [reportQuery.data, currentMonthIdx]);
+  }, [reportQuery.data]);
 
   // Dynamic class list with student counts sorted naturally
   const classOptions = useMemo(() => {

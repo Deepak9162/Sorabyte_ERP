@@ -18,6 +18,8 @@ import { holidayOverlapsDateKey, toISTDateKey } from "../../utils/holidayUtils";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import TeacherShell from "../../components/teacher-portal/TeacherShell";
+import LocationPermissionModal from "../../components/teacher-portal/LocationPermissionModal";
+import { requestAttendanceLocation } from "../../utils/geolocationHelper";
 import {
   SCHOOL_TIMEZONE,
   formatSchoolDate,
@@ -121,6 +123,7 @@ const MyAttendance = () => {
   );
   const [loading, setLoading] = useState(() => !initialCached);
   const [markingState, setMarkingState] = useState("idle");
+  const [locationIssue, setLocationIssue] = useState(null);
 
   // Modals
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -345,37 +348,34 @@ const MyAttendance = () => {
     year: "numeric",
   }).format(new Date(viewMonth.year, viewMonth.month, 1));
 
-  const handleMarkPresent = () => {
+  const handleMarkPresent = async () => {
     if (isTodayHoliday || todayRecord || markingState !== "idle") return;
-    if (!navigator.geolocation) {
-      addToast("Geolocation is not supported by your browser.", "error");
+    setLocationIssue(null);
+    setMarkingState("locating");
+
+    const geo = await requestAttendanceLocation();
+    if (!geo.ok) {
+      setMarkingState("idle");
+      setLocationIssue(geo);
+      addToast(geo.title || "Location access denied or unavailable.", "error");
       return;
     }
-    setMarkingState("locating");
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          setMarkingState("marking");
-          const res = await api.post("/attendance/staff/self-mark", {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-          });
-          if (res.data?.success) {
-            addToast(res.data.message || "Attendance marked successfully.", "success");
-            await fetchAll(viewMonth.year);
-          }
-        } catch (err) {
-          addToast(err.response?.data?.message || "Failed to mark attendance.", "error");
-        } finally {
-          setMarkingState("idle");
-        }
-      },
-      () => {
-        setMarkingState("idle");
-        addToast("Location access denied or unavailable. Please enable GPS.", "error");
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+
+    try {
+      setMarkingState("marking");
+      const res = await api.post("/attendance/staff/self-mark", {
+        latitude: geo.latitude,
+        longitude: geo.longitude,
+      });
+      if (res.data?.success) {
+        addToast(res.data.message || "Attendance marked successfully.", "success");
+        await fetchAll(viewMonth.year);
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to mark attendance.", "error");
+    } finally {
+      setMarkingState("idle");
+    }
   };
 
   const handleSubmitLeave = async (e) => {
@@ -960,6 +960,15 @@ const MyAttendance = () => {
           </section>
         </div>
       )}
+      <LocationPermissionModal
+        issue={locationIssue}
+        retrying={markingState !== "idle"}
+        onClose={() => setLocationIssue(null)}
+        onRetry={() => {
+          setLocationIssue(null);
+          handleMarkPresent();
+        }}
+      />
     </TeacherShell>
   );
 };

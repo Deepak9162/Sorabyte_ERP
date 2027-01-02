@@ -32,6 +32,7 @@ const {
   verifyReceiptToken,
   getStudentFeesByMonth,
   getPendingFeesStudents,
+  getDueLedger,
   getMonthlyFinancialSummary,
   updateTransportFee,
   getFeeReport,
@@ -63,6 +64,7 @@ router.get('/receipt/:transactionId/verify-qr', getReceiptVerifyQr);
 router.get('/receipt/:transactionId', downloadReceipt);
 router.get('/whatsapp-status/:transactionId', getWhatsAppNotificationStatus);
 router.get('/pending-students', getPendingFeesStudents);
+router.get('/due-ledger', getDueLedger);
 router.get('/monthly-summary', getMonthlyFinancialSummary);
 
 // Waiver management (Admin only)

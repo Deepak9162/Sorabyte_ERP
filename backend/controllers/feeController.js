@@ -928,6 +928,24 @@ const verifyReceiptToken = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Get live Due Ledger reconciled dynamically with active paid FeeTransactions
+ * @route   GET /api/fees/due-ledger
+ * @access  Protected (Admin only)
+ */
+const getDueLedger = async (req, res, next) => {
+  try {
+    const { academicYear, classId } = req.query;
+    const data = await feeService.getDueLedgerData({
+      academicYear,
+      classId: classId || 'ALL',
+    });
+    return successResponse(res, data, 'Due ledger fetched successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getWhatsAppNotificationStatus,
   getFeeWaiverStudents,
@@ -943,6 +961,7 @@ module.exports = {
   verifyReceiptToken,
   getStudentFeesByMonth,
   getPendingFeesStudents,
+  getDueLedger,
   getMonthlyFinancialSummary,
   updateTransportFee,
   getFeeReport,

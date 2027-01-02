@@ -849,22 +849,42 @@ const TimetableManagement = () => {
     try {
       setSaving(true);
       setIsConfirmModalOpen(false);
-      const sanitizedWeeklySchedule = timetable.weeklySchedule.map((day) => ({
-        ...day,
-        slots: day.slots.map((slot) => ({
-          ...slot,
-          subject: slot.type === "Break" ? null : getEntityId(slot.subject) || null,
-          teacher: slot.type === "Break" ? null : getEntityId(slot.teacher) || null,
-        })),
-      }));
+      const isObjectId = (v) => typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v);
+      const sanitizedWeeklySchedule = timetable.weeklySchedule.map((day) => {
+        const cleanDay = {
+          day: day.day,
+          slots: (day.slots || []).map((slot) => {
+            const cleanSlot = {
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+              type: slot.type || "Theory",
+              label: slot.label || "",
+              room: slot.room || "",
+              subjectCode: slot.subjectCode || "",
+            };
+            if (slot.type !== "Break") {
+              const sid = getEntityId(slot.subject);
+              const tid = getEntityId(slot.teacher);
+              if (sid) cleanSlot.subject = sid;
+              if (tid) cleanSlot.teacher = tid;
+            }
+            if (isObjectId(slot._id)) cleanSlot._id = slot._id;
+            return cleanSlot;
+          }),
+        };
+        if (isObjectId(day._id)) cleanDay._id = day._id;
+        return cleanDay;
+      });
 
       const payload = {
-        ...timetable,
         class: getEntityId(timetable.class),
+        academicYear: timetable.academicYear,
+        semester: timetable.semester,
+        isActive: timetable.isActive !== false,
         weeklySchedule: sanitizedWeeklySchedule,
       };
 
-      if (timetable._id) {
+      if (timetable._id && isObjectId(String(timetable._id))) {
         await api.put(`/admin/timetable/${timetable._id}`, payload);
         addToast("Timetable updated successfully!", "success");
       } else {
@@ -875,7 +895,11 @@ const TimetableManagement = () => {
       setHasUnsavedChanges(false);
       void invalidateTimetableQueries(selectedClass);
     } catch (error) {
-      addToast(error.response?.data?.message || "Failed to save timetable", "error");
+      const apiData = error.response?.data;
+      const detail = Array.isArray(apiData?.errors) && apiData.errors.length > 0
+        ? apiData.errors[0].message
+        : "";
+      addToast(detail || apiData?.message || "Failed to save timetable", "error");
     } finally {
       setSaving(false);
     }
